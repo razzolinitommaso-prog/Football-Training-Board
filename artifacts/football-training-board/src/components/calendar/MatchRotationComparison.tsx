@@ -273,7 +273,7 @@ export function MatchRotationComparison({
       <div className={renderPitch ? "match-comparison-layout match-comparison-layout--editor" : "match-comparison-layout"}>
         <div className="min-w-0 space-y-3">
           {roster && <MatchCallupRoster roster={roster} onCallup={onCallup} />}
-          <section className="min-w-0 rounded-xl border bg-background p-2 sm:p-3">
+          <section className="match-minute-panel min-w-0 rounded-xl border bg-background p-2 sm:p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold">{title}</h4>
               {onStatus && automatic && (
@@ -327,11 +327,11 @@ export function MatchRotationComparison({
               <Button type="button" size="sm" variant="outline" disabled={page === lastPage} onClick={() => setUnitPage(page + 1)}>Successive</Button>
             </nav>}
             <div className="match-minute-scroll" role="region" aria-label="Tabella dei minuti, scorribile orizzontalmente" tabIndex={0}>
-            <table className="match-minute-grid w-full border-collapse text-xs" style={{"--match-visible-units":units.length} as CSSProperties}>
+            <table className={`match-minute-grid w-full border-collapse text-xs${units.length>6?" match-minute-grid--dense":""}`} style={{"--match-visible-units":units.length} as CSSProperties}>
               <thead>
                 <tr className="bg-muted/40 text-left">
                   <th rowSpan={2} className="match-player-column p-2">Giocatore</th>
-                  {periodHeadings.map(group => <th key={group.key} colSpan={group.count} scope="colgroup" className="border-l p-1 text-center text-[10px]">{group.label}</th>)}
+                  {periodHeadings.map(group => <th key={group.key} colSpan={group.count} scope="colgroup" aria-label={group.label} className="border-l p-1 text-center text-[10px]"><span className="match-period-full">{group.label}</span><span className="match-period-short" aria-hidden="true">{group.key.slice(1)}° t.</span></th>)}
                   <th rowSpan={2} className="match-planned-column p-1 text-center">Previsti</th>
                   <th rowSpan={2} className="match-eq-column p-1 text-center">Tempi eq.</th>
                   {hasActual && <th rowSpan={2} className="match-actual-column p-1 text-center">Eff.′</th>}
@@ -427,7 +427,7 @@ export function MatchRotationComparison({
               </tbody>
             </table>
             </div>
-            <p className="match-mobile-only mt-2 text-xs text-muted-foreground">Scorri i tempi ↔ · Nomi e minuti restano visibili.</p>
+            <p className="match-mobile-only mt-2 text-xs text-muted-foreground">Nomi e minuti sempre visibili. Se le frazioni non entrano, scorri i tempi ↔.</p>
             <p className="mt-2 text-xs text-muted-foreground">
               T = titolare · P = panchina · — = non assegnato. Le lettere indicano
               le frazioni di ogni tempo. {showActual ? "I minuti effettivi provengono dal resoconto." : "Consulta gli effettivi nella sezione Resoconto."}

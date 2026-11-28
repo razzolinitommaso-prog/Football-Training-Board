@@ -2,6 +2,8 @@ import {test,expect} from '@playwright/test';
 for(const width of [390,1280])test(`Independent match solutions ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});
  await page.goto('/calendari/11?role=coach&openMatchId=901&scenario=match-solutions');
+ // The local audit toolbar is not part of the app and must not cover Save.
+ await page.addStyleTag({content:'[data-prelaunch-tools]{display:none!important}'});
  if(width<640)await page.getByRole('combobox',{name:'Sezione della partita',exact:true}).selectOption('schieramenti');
  else await page.getByRole('button',{name:'Schieramenti',exact:true}).click();
  const solutions=page.getByRole('region',{name:'Soluzioni della partita'});

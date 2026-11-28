@@ -23,6 +23,7 @@
 .match-mobile-only {
   display: none;
 }
+.match-period-short { display: none; }
 .match-comparison-pitches [role="img"] ~ p,
 .match-comparison-pitches [role="img"] ~ label {
   display: none;
@@ -36,13 +37,30 @@
   }
 }
 @media (max-width: 767px) {
+  /* Remove the three nested frames around the mobile lineup editor. */
+  .match-lineup-workspace .match-workspace-body,
+  .match-lineup-workspace .match-plan-editor,
+  .match-minute-panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
   .match-minute-grid {
+    --match-player-width: clamp(6rem, 30vw, 7.5rem);
+    --match-unit-width: 2rem;
     table-layout: fixed;
-    width: max(100%, calc(7.5rem + var(--match-visible-units, 1) * 3rem));
-    min-width: max(100%, calc(7.5rem + var(--match-visible-units, 1) * 3rem));
+    width: max(100%, calc(var(--match-player-width) + var(--match-visible-units, 1) * var(--match-unit-width)));
+    min-width: max(100%, calc(var(--match-player-width) + var(--match-visible-units, 1) * var(--match-unit-width)));
     border-collapse: separate;
     border-spacing: 0;
   }
+  .match-minute-grid--dense {
+    --match-player-width: clamp(5rem, 25vw, 6.25rem);
+    --match-unit-width: 1.625rem;
+  }
+  .match-period-full { display: none; }
+  .match-period-short { display: inline; }
   .match-comparison-layout:not(.match-comparison-layout--editor) .match-pitch-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -52,16 +70,17 @@
     position: sticky;
     left: 0;
     z-index: 2;
-    width: 7.5rem;
-    min-width: 7.5rem;
-    padding: 0.5rem;
+    width: var(--match-player-width);
+    min-width: var(--match-player-width);
+    padding: 0.375rem 0.25rem;
     background: hsl(var(--background));
     box-shadow: 1px 0 0 hsl(var(--border));
     font-size: 0.75rem;
     overflow-wrap: break-word;
   }
   .match-minute-grid .match-player-column { z-index: 3; }
-  .match-minute-grid .match-unit-column { width: 3rem; min-width: 3rem; }
+  .match-minute-grid .match-unit-column { width: var(--match-unit-width); min-width: var(--match-unit-width); }
+  .match-minute-grid thead th[scope="colgroup"] { white-space: normal; padding-inline: 1px; }
   .match-minute-grid tbody td,
   .match-minute-grid tbody th {
     border-bottom: 1px solid hsl(var(--border));
@@ -74,7 +93,7 @@
   .match-minute-grid button {
     padding-inline: 0;
     min-height: 44px;
-    font-size: 0.875rem;
+    font-size: 0.75rem;
   }
   .match-minute-grid .match-mobile-equivalent,
   .match-minute-grid .match-planned-column,

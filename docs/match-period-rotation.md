@@ -151,3 +151,11 @@ Applicata la proposta mobile: a larghezze fino a 767 px il confronto mantiene tu
 Nessuna modifica ai calcoli, alle soluzioni, agli endpoint o ai permessi. Essendo il confronto un componente condiviso, la leggibilità è aggiornata anche nelle sue viste di consultazione, che rimangono in sola lettura.
 
 Verifiche eseguite: typecheck frontend e script, build web, cinque test Chromium della griglia a 320/390/767/1280 px e della vista con un solo giocatore e minuti effettivi; due test dell'interfaccia delle quattro soluzioni a 390/1280 px. Verificati nomi fissi dopo scorrimento, clic T/P anche sull'ultima frazione, intestazioni comuni, assenza di overflow della pagina e colonne desktop originali. Ispezionati gli screenshot locali a 390/767 px. Solo dati sintetici; nessuna prova su telefono fisico o attesa deploy.
+
+## Mobile: spazio pieno e tempi visibili senza scorrimento laterale
+
+Rimossi soltanto su mobile i tre involucri attorno alla preparazione: pannello del workspace Schieramenti, contenitore dell'editor e cornice interna del confronto. La tabella usa la larghezza così recuperata. Celle più strette, altezza di tocco mantenuta a 44 px; colonna nomi adattiva e intestazioni dei tempi compatte con etichette accessibili complete. Per sette/otto frazioni si applica una densità aggiuntiva, conservando celle larghe almeno 24 px nei casi verificati. Desktop invariato. Nomi e minuti restano fissi nell'eventuale scorrimento residuo dovuto a impostazioni di testo/spazio diverse; non vengono nascosti tempi o giocatori. La paginazione oltre otto frazioni resta quella esistente.
+
+La verifica locale comprende la scheda partita completa a 320/390 px senza padding/bordi intermedi e senza overflow della tabella nei programmi a tre/quattro tempi; inoltre il confronto con otto giocatori e fino a otto frazioni a 320/390/767 px, clic delle celle, consultazione e vista desktop. Nessuna modifica a calcoli, selezioni, resoconti o salvataggi.
+
+Esito finale: 13 test Chromium superati (40,1 secondi), build e controlli tipi superati.

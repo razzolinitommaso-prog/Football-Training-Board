@@ -3085,7 +3085,7 @@ function MatchCard({
               </MatchWorkspacePanel>
             </div>}
             {planOpen && canManageMatchPlan && (
-              <div className="rounded-md border border-border/60 bg-muted/20 p-1 sm:p-3 space-y-3">
+              <div className="match-plan-editor rounded-md border border-border/60 bg-muted/20 p-1 sm:p-3 space-y-3">
                 <MatchWorkspacePanel active={activePanel("gara")}>
                 <section className="rounded-xl border bg-background p-3 space-y-3" aria-label="Partita e ritrovo">
                   <h4 className="text-sm font-semibold">Partita e ritrovo</h4>
@@ -4054,7 +4054,7 @@ function MatchCard({
 
   return (<>
     {workspace ? (
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className={cn("mx-auto max-w-6xl space-y-4",workspaceSection==="schieramenti"&&"match-lineup-workspace")}>
         <header ref={workspaceHeader} data-testid="match-workspace-header" className="relative space-y-2 rounded-xl border bg-background p-3 shadow-sm sm:p-4 lg:sticky lg:top-0 lg:z-20">
           <Button type="button" variant="ghost" size="sm" className="gap-2 pl-0" onClick={workspace.onBack}>
             <ArrowLeft className="h-4 w-4" /> Torna al calendario
@@ -4077,7 +4077,7 @@ function MatchCard({
             </select>
           </label>
         </header>
-        <div className="min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-5">{body}</div>
+        <div className="match-workspace-body min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-5">{body}</div>
       </div>
     ) : (
       <Card ref={cardRef} id={`match-${match.id}`} className={cn("compact-match-card min-w-0 max-w-full", statusColor,
