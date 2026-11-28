@@ -143,3 +143,11 @@ La tabella desktop resta invariata. Per la griglia mobile è stato prodotto un m
 Verifiche dedicate: test-match-solutions.cjs (snapshot indipendenti, minutaggi della sola soluzione attiva, riapertura, frazioni/portieri/vincoli/disegni, compatibilità, aggiornamento reale della frazione da lavagna e blocco quarto effettivo); test-match-rotation-access.cjs @electric-sql/pglite --match-solutions (API reali, DB isolato, quattro snapshot, scelta, conservazione resoconto, viste dirigente e permessi); due casi Playwright su interfaccia locale a 390/1280 px. Solo dati sintetici.
 
 Typecheck workspace e build web/API superati. Superate le regressioni dei calcoli/viste e la suite HTTP generale. Sei casi Chromium eseguiti e superati: due sulle soluzioni e quattro sul titolo partita (320/390/768/1024 px). Nessuna verifica su telefono fisico né attesa del deploy.
+
+## Griglia mobile globale approvata
+
+Applicata la proposta mobile: a larghezze fino a 767 px il confronto mantiene tutti i giocatori in una tabella, con intestazioni condivise per tempi e frazioni. Nomi e minuti previsti rimangono nella colonna fissa a sinistra; gli effettivi, se disponibili, restano distinti sotto al nome e nelle celle. Le colonne dei tempi scorrono all'interno della tabella quando necessario. T/P conserva le azioni esistenti, con bersagli di almeno 44 px; i totali e i tempi equivalenti desktop restano nelle colonne originali. Le etichette dei tempi non vengono più ripetute per ciascun giocatore. La paginazione già presente per oltre otto frazioni rimane disponibile e i riepiloghi continuano a riferirsi all'intera partita.
+
+Nessuna modifica ai calcoli, alle soluzioni, agli endpoint o ai permessi. Essendo il confronto un componente condiviso, la leggibilità è aggiornata anche nelle sue viste di consultazione, che rimangono in sola lettura.
+
+Verifiche eseguite: typecheck frontend e script, build web, cinque test Chromium della griglia a 320/390/767/1280 px e della vista con un solo giocatore e minuti effettivi; due test dell'interfaccia delle quattro soluzioni a 390/1280 px. Verificati nomi fissi dopo scorrimento, clic T/P anche sull'ultima frazione, intestazioni comuni, assenza di overflow della pagina e colonne desktop originali. Ispezionati gli screenshot locali a 390/767 px. Solo dati sintetici; nessuna prova su telefono fisico o attesa deploy.

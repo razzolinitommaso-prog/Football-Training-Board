@@ -36,37 +36,47 @@
   }
 }
 @media (max-width: 767px) {
-  .match-minute-grid { min-width: 0; }
+  .match-minute-grid {
+    table-layout: fixed;
+    width: max(100%, calc(7.5rem + var(--match-visible-units, 1) * 3rem));
+    min-width: max(100%, calc(7.5rem + var(--match-visible-units, 1) * 3rem));
+    border-collapse: separate;
+    border-spacing: 0;
+  }
   .match-comparison-layout:not(.match-comparison-layout--editor) .match-pitch-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .match-minute-grid,
-  .match-minute-grid tbody {
-    display: block;
+  .match-minute-grid .match-player-column,
+  .match-minute-grid .match-player-cell {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    width: 7.5rem;
+    min-width: 7.5rem;
+    padding: 0.5rem;
+    background: hsl(var(--background));
+    box-shadow: 1px 0 0 hsl(var(--border));
+    font-size: 0.75rem;
+    overflow-wrap: break-word;
   }
-  .match-minute-grid tbody tr {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.5rem;
-    padding: 0.75rem 0;
-  }
-  .match-minute-grid th,
-  .match-minute-grid td {
-    min-width: 0;
-    padding: 0;
-  }
+  .match-minute-grid .match-player-column { z-index: 3; }
+  .match-minute-grid .match-unit-column { width: 3rem; min-width: 3rem; }
+  .match-minute-grid tbody td,
   .match-minute-grid tbody th {
-    grid-column: 1 / -1;
-    font-size: 0.9375rem;
-    overflow-wrap: anywhere;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .match-minute-grid tbody tr:last-child > * { border-bottom: 0; }
+  .match-minute-grid .match-player-cell .match-mobile-only {
+    font-size: 0.6875rem;
+    line-height: 1.4;
   }
   .match-minute-grid button {
     padding-inline: 0;
-    min-height: 40px;
+    min-height: 44px;
     font-size: 0.875rem;
   }
-  .match-minute-grid thead,
+  .match-minute-grid .match-mobile-equivalent,
   .match-minute-grid .match-planned-column,
   .match-minute-grid .match-eq-column,
   .match-minute-grid .match-actual-column {

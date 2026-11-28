@@ -1,5 +1,5 @@
 import { eligibilityLabels } from "@/components/dashboard/CallupRulesCard";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type CSSProperties } from "react";
 import type {
   MatchRotationSummary,
   RotationSummaryUnit,
@@ -327,7 +327,7 @@ export function MatchRotationComparison({
               <Button type="button" size="sm" variant="outline" disabled={page === lastPage} onClick={() => setUnitPage(page + 1)}>Successive</Button>
             </nav>}
             <div className="match-minute-scroll" role="region" aria-label="Tabella dei minuti, scorribile orizzontalmente" tabIndex={0}>
-            <table className="match-minute-grid w-full border-collapse text-xs">
+            <table className="match-minute-grid w-full border-collapse text-xs" style={{"--match-visible-units":units.length} as CSSProperties}>
               <thead>
                 <tr className="bg-muted/40 text-left">
                   <th rowSpan={2} className="match-player-column p-2">Giocatore</th>
@@ -346,11 +346,11 @@ export function MatchRotationComparison({
               <tbody>
                 {summary.rows.map((row) => (
                   <tr key={row.playerId} className="border-b last:border-0">
-                    <th scope="row" className="break-words p-1 text-left font-medium sm:p-2">
+                    <th scope="row" className="match-player-cell break-words p-1 text-left font-medium sm:p-2">
                       {row.name}
                       <span className="match-mobile-only mt-1 text-xs font-normal text-muted-foreground">
                         <strong className="font-semibold text-foreground">{matchMinutesLabel(row.plannedMinutes, true)} previsti</strong>
-                        {" · "}{number(row.plannedPeriods)} tempi eq.
+                        <span className="match-mobile-equivalent">{" · "}{number(row.plannedPeriods)} tempi eq.</span>
                         {hasActual && (
                           <span>
                             {" "}
@@ -362,12 +362,8 @@ export function MatchRotationComparison({
                         )}
                       </span>
                     </th>
-                    {row.cells.slice(page * pageSize, (page + 1) * pageSize).map((cell, index) => (
+                    {row.cells.slice(page * pageSize, (page + 1) * pageSize).map((cell) => (
                       <td key={cell.key} className="p-0.5 text-center">
-                        <span className="match-mobile-only mb-1 text-xs font-medium" aria-hidden="true">
-                          {units[index]?.label.replace(" tempo", "")}
-                          <span className="block font-normal text-muted-foreground">{units[index] && matchMinutesLabel(units[index].minutes, true)}</span>
-                        </span>
                         <button
                           type="button"
                           disabled={!onStatus}
@@ -431,6 +427,7 @@ export function MatchRotationComparison({
               </tbody>
             </table>
             </div>
+            <p className="match-mobile-only mt-2 text-xs text-muted-foreground">Scorri i tempi ↔ · Nomi e minuti restano visibili.</p>
             <p className="mt-2 text-xs text-muted-foreground">
               T = titolare · P = panchina · — = non assegnato. Le lettere indicano
               le frazioni di ogni tempo. {showActual ? "I minuti effettivi provengono dal resoconto." : "Consulta gli effettivi nella sezione Resoconto."}

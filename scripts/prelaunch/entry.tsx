@@ -12,6 +12,7 @@ import { mockResponse } from "./fixtures";
 import { AccessibilityAudit } from "./accessibility";
 import { ReportEditorFixture } from "./report-editor";
 import {ExportDownloadsFixture} from "./export-downloads";
+import {RotationGridFixture} from "./rotation-grid";
 window.fetch = mockResponse;
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider
@@ -28,7 +29,7 @@ createRoot(document.getElementById("root")!).render(
         <TooltipProvider>
           <TechnicalScopeProvider>
             <AppErrorBoundary>
-              {location.pathname === "/__export-downloads" ? <ExportDownloadsFixture/> : location.pathname === "/__report-editor" ? <ReportEditorFixture/> : <App />}
+              {location.pathname === "/__rotation-grid" ? <RotationGridFixture/> : location.pathname === "/__export-downloads" ? <ExportDownloadsFixture/> : location.pathname === "/__report-editor" ? <ReportEditorFixture/> : <App />}
             </AppErrorBoundary>
           </TechnicalScopeProvider>
           <Toaster />
