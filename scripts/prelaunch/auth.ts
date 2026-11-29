@@ -6,8 +6,8 @@ export function useAuth() {
   const params=new URLSearchParams(location.search);const returning=new URL(params.get("returnTo")||"/",location.origin);
   const role = params.get("role") || returning.searchParams.get("role") || initialRole || "secretary";
   return {
-    user,
-    club,
+    user:role==="anonymous"?null:user,
+    club:role==="anonymous"?null:club,
     role,
     profileKey: "test:1",
     section: "scuola-calcio",

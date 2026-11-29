@@ -1,3 +1,4 @@
+import {PasswordInput} from "@/components/ui/password-input";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { CreditCard, KeyRound, Monitor, UserRound } from "lucide-react";
@@ -5,7 +6,6 @@ import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useAccountAppearance } from "@/components/layout/appearance-menu";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { withApi } from "@/lib/api-base";
 
@@ -98,7 +98,7 @@ export default function AccountProfile() {
             { name: "password", label: "Nuova password", autoComplete: "new-password", max: 72 },
             { name: "confirmPassword", label: "Conferma password", autoComplete: "new-password", max: 72 },
           ].map(field => <div className="space-y-1.5" key={field.name}><Label htmlFor={field.name}>{field.label}</Label>
-            <Input id={field.name} name={field.name} type="password" autoComplete={field.autoComplete} required maxLength={field.max}
+            <PasswordInput id={field.name} name={field.name}  autoComplete={field.autoComplete} required maxLength={field.max}
               minLength={field.name === "currentPassword" ? undefined : 8} /></div>)}
           <div className="space-y-2 sm:col-span-3">
             <p className="text-xs text-muted-foreground">Nuova password da 8 caratteri fino a 72 byte.</p>

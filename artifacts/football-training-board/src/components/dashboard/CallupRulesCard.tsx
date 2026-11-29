@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardCheck } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import {useToast} from "@/hooks/use-toast";
 import { withApi } from "@/lib/api-base";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -24,6 +25,7 @@ async function request<T>(path: string, method = "GET", body?: Rule): Promise<T>
 
 export function CallupRulesCard({ teamId, section, role }: { teamId?: number | null; section?: string | null; role?: string | null }) {
   const auth = useAuth();
+  const {toast}=useToast();
   const currentRole = role ?? auth.role;
   const enabled = ["technical_director", "director", "sporting_director", "coach", "fitness_coach", "athletic_director", "team_manager"].includes(currentRole ?? "");
   const queryClient = useQueryClient();
@@ -38,22 +40,26 @@ export function CallupRulesCard({ teamId, section, role }: { teamId?: number | n
   const { data, isPending, isError } = useQuery<Rules>({ queryKey: ["/api/callup-rules", auth.club?.id, auth.user?.id, currentRole, search], queryFn: () => request(search ? "?" + search : ""), enabled: enabled && !!auth.user });
   const teams = data?.teams.filter(team => !section || section === team.section) ?? [];
   const team = teams.find(item => item.id === selectedTeam) ?? teams[0];
-  const update = useMutation({ mutationFn: async (action: "preview" | "save") => {
-    if (!team || !draft) return;
+  const update = useMutation({ mutationFn: async (action: "preview" | "save" | "remove") => {
+    if (!team || (!draft&&action!=="remove")) return;
     setError("");
-    if (action === "preview") { setPreview(await request<Preview | null>("/" + team.id + "/preview", "POST", draft)); return; }
-    await request("/" + team.id, "PUT", draft);
+    if (action === "preview") { setPreview(await request<Preview | null>("/" + team.id + "/preview", "POST", draft!)); return; }
+    await request("/" + team.id, action==="remove"?"DELETE":"PUT", action==="remove"?undefined:draft!);
     await Promise.all([queryClient.invalidateQueries({ queryKey: ["/api/callup-rules"] }), queryClient.invalidateQueries({ queryKey: ["/api/matches"] })]);
     setDraft(null);
+    setPreview(undefined);
+    toast({title:action==="remove"?"Regola eliminata · Nessuna regola attiva":"Regola salvata"});
   }, onError: (err: Error) => setError(err.message) });
   if (!enabled) return null;
   return <section className="mb-4 space-y-3 rounded-xl border bg-card p-4 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold"><ClipboardCheck className="h-4 w-4 text-primary" aria-hidden="true" />Regole convocazioni</h2>
     {teams.length > 1 && <select aria-label="Annata" className="min-h-9 rounded-lg border bg-background px-2" value={team?.id ?? ""} onChange={event => setSelectedTeam(Number(event.target.value))}>{teams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}</div>
     {isPending ? <p role="status">Caricamento regole…</p> : isError ? <p role="alert">Regole non disponibili.</p> : team ? <>
-      <div className="grid gap-3 rounded-lg bg-muted/40 px-3 py-2 sm:grid-cols-2"><div><span className="block text-xs text-muted-foreground">{team.name} · Allenamenti settimanali</span><strong>{team.rule ? team.rule.minimum + " presenze su " + team.rule.sessions + " allenamenti" : "Regola non impostata"}</strong></div>
+      <div className="grid gap-3 rounded-lg bg-muted/40 px-3 py-2 sm:grid-cols-2"><div><span className="block text-xs text-muted-foreground">{team.name} · Allenamenti settimanali</span><strong>{team.rule ? team.rule.minimum + " presenze su " + team.rule.sessions + " allenamenti" : "Nessuna regola"}</strong></div>
       {team.rule && <div><span className="block text-xs text-muted-foreground">Condotta ammessa</span><strong>{team.rule.allowUnratedConduct ? "Da verificare, Buona o Ottima" : "Buona o Ottima"}</strong><span className="block text-xs text-muted-foreground">Insufficiente: non convocabile</span></div>}</div>
       {data?.canEdit && <Button size="sm" variant="outline" onClick={() => { setDraft(team.rule ?? { sessions: 2, minimum: 1 }); setPreview(undefined); setError(""); }}>{team.rule ? "Modifica regola" : "Imposta regola"}</Button>}
+      {data?.canEdit&&team.rule&&<Button className="ml-2" size="sm" variant="outline" disabled={update.isPending} onClick={()=>{if(window.confirm(`Eliminare la regola di ${team.name}? Non verranno più applicati i vincoli di presenze e condotta. Restano gli altri controlli di disponibilità.`))update.mutate("remove");}}>Elimina regola</Button>}
+      {error&&!draft&&<p role="alert" className="text-sm text-destructive">{error}</p>}
     </> : <p className="text-muted-foreground">Nessuna annata disponibile in questo ambito.</p>}
     <Dialog open={draft !== null} onOpenChange={open => { if (!open && !update.isPending) setDraft(null); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>Regole convocazioni · {team?.name}</DialogTitle><DialogDescription>Imposta presenze minime e gestione della condotta per questa annata.</DialogDescription></DialogHeader>
@@ -67,7 +73,7 @@ export function CallupRulesCard({ teamId, section, role }: { teamId?: number | n
           {preview === null && <p className="text-sm text-muted-foreground">Nessuna prossima partita in calendario.</p>}
           {preview && <div className="space-y-2 text-sm"><h3 className="font-medium">Anteprima · {preview.opponent}</h3><ul className="max-h-56 divide-y overflow-auto rounded-lg border px-3">{preview.rows.map(row => <li className="grid gap-1 py-2" key={row.id}><div className="flex flex-wrap justify-between gap-2"><strong>{row.name}</strong><span>{eligibilityLabels[row.state]}</span></div><span className="text-xs text-muted-foreground">{[row.present + "/" + preview.rule.sessions + " presenze", ...row.reasons].join(" · ")}</span></li>)}</ul></div>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={update.isPending} onClick={() => update.mutate("preview")}>Vedi anteprima</Button><Button disabled={preview === undefined || update.isPending} onClick={() => update.mutate("save")}>Salva regola</Button></div>
+          <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={update.isPending} onClick={()=>{if(!team?.rule||window.confirm(`Impostare Nessuna regola per ${team.name}?`))update.mutate("remove");}}>Nessuna regola</Button><Button variant="outline" disabled={update.isPending} onClick={() => update.mutate("preview")}>Vedi anteprima</Button><Button disabled={preview === undefined || update.isPending} onClick={() => update.mutate("save")}>Salva regola</Button></div>
         </div>}
       </DialogContent>
     </Dialog>

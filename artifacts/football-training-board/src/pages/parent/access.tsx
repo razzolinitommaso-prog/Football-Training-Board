@@ -1,8 +1,8 @@
+import {PasswordInput} from "@/components/ui/password-input";
 import { normalizeParentAccessCode, PARENT_ACCESS_CODE_MAX_LENGTH, PARENT_ACCESS_CODE_MIN_LENGTH, validateParentAccessCode } from "@workspace/api-zod";
 import { useEffect, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { withApi } from "@/lib/api-base";
@@ -152,10 +152,10 @@ export default function ParentAccess() {
 
         <div className="space-y-2">
           <Label htmlFor="parent-current-code">{hasPersonal ? "Chiave attuale" : "Codice iniziale ricevuto"}</Label>
-          <Input
+          <PasswordInput
             value={currentCode}
             id="parent-current-code"
-            type="password"
+
             autoComplete="current-password"
             maxLength={PARENT_ACCESS_CODE_MAX_LENGTH}
             onChange={(e) => setCurrentCode(e.target.value)}
@@ -166,10 +166,10 @@ export default function ParentAccess() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="parent-new-code">Nuova chiave</Label>
-            <Input
+            <PasswordInput
               value={newCode}
               id="parent-new-code"
-              type="password"
+
               autoComplete="new-password"
               maxLength={PARENT_ACCESS_CODE_MAX_LENGTH}
               onChange={(e) => setNewCode(e.target.value)}
@@ -179,10 +179,10 @@ export default function ParentAccess() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="parent-confirm-code">Conferma nuova chiave</Label>
-            <Input
+            <PasswordInput
               value={confirmCode}
               id="parent-confirm-code"
-              type="password"
+
               autoComplete="new-password"
               maxLength={PARENT_ACCESS_CODE_MAX_LENGTH}
               onChange={(e) => setConfirmCode(e.target.value)}

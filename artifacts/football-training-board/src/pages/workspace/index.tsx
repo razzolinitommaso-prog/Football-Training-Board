@@ -50,6 +50,13 @@ export default function WorkspacePage() {
 
   const SECTIONS = [
     {
+      key:"genitori",label:language==="it"?"Genitori":"Parents",
+      description:language==="it"?"Presenze, disponibilità, comunicazioni e percorso di tuo figlio":"Attendance, availability, messages and your child's progress",
+      icon:Heart,iconBg:"bg-emerald-500/10",iconColor:"text-emerald-400",
+      border:"border-emerald-500/20 hover:border-emerald-400/40",gradient:"from-emerald-600/20 to-emerald-600/5",glow:"hover:shadow-emerald-500/10",
+      href:directClubId?`/accesso-genitori?clubId=${directClubId}`:"/accesso-genitori",
+    },
+    {
       key: "scuola-calcio",
       label: "Scuola Calcio",
       description: language === "it" ? "Allenatori, segreteria e staff tecnico" : "Coaches, secretary and technical staff",
@@ -100,7 +107,7 @@ export default function WorkspacePage() {
   ];
 
   return (
-    <div className="mobile-safe-screen bg-[#080d18] text-white">
+    <div className="mobile-safe-screen relative overflow-x-clip bg-[#080d18] text-white">
       <div className="absolute inset-0 bg-gradient-to-br from-slate-900/60 via-[#080d18] to-slate-900/40 pointer-events-none" />
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
 
@@ -167,8 +174,7 @@ export default function WorkspacePage() {
 
         <div className="mb-6 grid gap-3 sm:grid-cols-2">
           {[
-            { path: "/accesso-genitori", icon: Heart, title: language === "it" ? "Accedi come genitore" : "Parent sign-in" },
-            { path: "/accesso-membri", icon: Users, title: language === "it" ? "Accedi come membro" : "Staff sign-in" },
+            { path: "/dirigenti/login", icon: Users, title: language === "it" ? "Accedi come dirigente" : "Team manager sign-in" },
           ].map(({ path, icon: Icon, title }) => (
             <Link key={path} href={directClubId ? `${path}?clubId=${directClubId}` : path}
               className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 font-medium hover:bg-emerald-500/20">

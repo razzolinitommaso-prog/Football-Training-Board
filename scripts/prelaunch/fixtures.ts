@@ -3,6 +3,7 @@ const attachmentFetch=window.fetch.bind(window);
 const initialScenario = new URLSearchParams(location.search).get("scenario");
 let lateReplyStatus = "available";
 let solutionFixturePlan:Record<string,unknown>|null=null;
+let fixtureCallupRule:{sessions:number;minimum:number;allowUnratedConduct:boolean}|null={sessions:2,minimum:1,allowUnratedConduct:true};
 const team = {
   id: 11,
   clubId: 999,
@@ -152,6 +153,15 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(p==="/api/clubs/public/search")return Response.json([{id:999,name:'Società di collaudo',city:'Collaudo'}]);
+  if(scenario==="activation-eye"&&p==="/api/auth/activation/status")return Response.json({kind:'parent',clubId:999,choosePassword:true});
+  if(scenario==="motor-summary"&&p==="/api/motor-tests")return Response.json({teams:[team],sessions:[{...motorSession,results:{101:{height:133,weight:27,tests:Object.fromEntries(motorTestCatalog.slice(1,5).map(test=>[test.id,{measurement:10,score:7,notes:'Rilevazione di collaudo'}]))}}}],canRecord:false,recordTeamIds:[]});
+  if(scenario==="rules-edit"&&p.startsWith('/api/callup-rules')){
+    if(init?.method==='DELETE'){fixtureCallupRule=null;return new Response(null,{status:204});}
+    if(init?.method==='PUT'){fixtureCallupRule=JSON.parse(String(init.body));return new Response(null,{status:204});}
+    if(p.endsWith('/preview'))return Response.json(null);
+    return Response.json({canEdit:true,teams:[{id:11,name:'Primi Calci · collaudo',section:'scuola_calcio',rule:fixtureCallupRule}]});
+  }
   if(scenario==="match-solutions"&&p==="/api/matches/901/plan"&&init?.method==="PUT"){
     solutionFixturePlan=JSON.parse(String(init.body)).matchPlan;
     sessionStorage.setItem('ftb-test-solution-payload',JSON.stringify(solutionFixturePlan));

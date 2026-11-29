@@ -1,3 +1,4 @@
+import {PasswordInput} from "@/components/ui/password-input";
 import { withApi } from "@/lib/api-base";
 import { MemberWorkspace } from "@/components/members/member-workspace";
 import { memberApi, memberViewRoles, memberExpenseRoles, type MemberIndex } from "@/lib/member-services";
@@ -577,10 +578,10 @@ export default function MembersList() {
                 {inviteForm.watch("activationChannel") === "direct" ? (
                   <div className="grid gap-2 sm:grid-cols-2">
                     <label className="space-y-1 text-sm">Password iniziale
-                      <Input type="password" autoComplete="new-password" {...inviteForm.register("password")} />
+                      <PasswordInput  autoComplete="new-password" {...inviteForm.register("password")} />
                     </label>
                     <label className="space-y-1 text-sm">Conferma password
-                      <Input type="password" autoComplete="new-password" {...inviteForm.register("confirmPassword")} />
+                      <PasswordInput  autoComplete="new-password" {...inviteForm.register("confirmPassword")} />
                     </label>
                     <p className="text-xs text-muted-foreground sm:col-span-2">Il membro accede subito con email e password iniziale. Usa un’email nuova.</p>
                   </div>
@@ -814,13 +815,13 @@ export default function MembersList() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="edit-new-password">Nuova password</Label>
-                <Input id="edit-new-password" type="password" autoComplete="new-password" placeholder="Facoltativa" aria-invalid={!!editForm.formState.errors.newPassword} aria-describedby="edit-password-hint edit-password-error" {...editForm.register("newPassword")} />
+                <PasswordInput id="edit-new-password"  autoComplete="new-password" placeholder="Facoltativa" aria-invalid={!!editForm.formState.errors.newPassword} aria-describedby="edit-password-hint edit-password-error" {...editForm.register("newPassword")} />
                 <p id="edit-password-hint" className="text-xs text-muted-foreground">Almeno 6 caratteri. Lascia vuoti entrambi i campi per mantenere la password attuale.</p>
                 {editForm.formState.errors.newPassword && <p id="edit-password-error" role="alert" className="text-xs text-destructive">{editForm.formState.errors.newPassword.message}</p>}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="edit-confirm-password">Conferma nuova password</Label>
-                <Input id="edit-confirm-password" type="password" autoComplete="new-password" aria-invalid={!!editForm.formState.errors.confirmNewPassword} aria-describedby="edit-confirm-password-error" {...editForm.register("confirmNewPassword")} />
+                <PasswordInput id="edit-confirm-password"  autoComplete="new-password" aria-invalid={!!editForm.formState.errors.confirmNewPassword} aria-describedby="edit-confirm-password-error" {...editForm.register("confirmNewPassword")} />
                 {editForm.formState.errors.confirmNewPassword && <p id="edit-confirm-password-error" role="alert" className="text-xs text-destructive">{editForm.formState.errors.confirmNewPassword.message}</p>}
               </div>
             </div>

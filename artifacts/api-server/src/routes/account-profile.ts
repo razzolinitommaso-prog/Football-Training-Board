@@ -22,6 +22,7 @@ router.get("/account/profile", requireAuth, async (req, res): Promise<void> => {
     const [delegate] = await db.select({
       firstName: playerParentDelegatesTable.firstName, lastName: playerParentDelegatesTable.lastName,
       email: playerParentDelegatesTable.email, phone: playerParentDelegatesTable.phone,
+      personalHash:playerParentDelegatesTable.personalAccessCodeHash,resetAt:playerParentDelegatesTable.resetRequestedAt,
       loginHash: activations.loginHash, loginContact: activations.destination,
     }).from(playerParentDelegatesTable)
       .leftJoin(activations, and(eq(activations.kind, "parent"), eq(activations.clubId, playerParentDelegatesTable.clubId),
@@ -29,9 +30,9 @@ router.get("/account/profile", requireAuth, async (req, res): Promise<void> => {
       .where(and(eq(playerParentDelegatesTable.clubId, clubId ?? 0), eq(playerParentDelegatesTable.id, parentDelegateId ?? 0),
         eq(playerParentDelegatesTable.isActive, true)));
     if (!delegate) { res.sendStatus(404); return; }
-    const { loginHash, loginContact, ...details } = delegate;
-    profile = { ...details, loginContact: loginHash ? loginContact : null };
-    directParentLogin = Boolean(loginHash);
+    const { loginHash, loginContact, personalHash,resetAt,...details } = delegate;
+    directParentLogin = Boolean(loginHash&&!personalHash&&!resetAt);
+    profile = { ...details, loginContact: directParentLogin ? loginContact : null };
   } else {
     const [staff] = await db.select({ firstName: usersTable.firstName, lastName: usersTable.lastName,
       email: usersTable.email, phone: clubMembershipsTable.phone,
@@ -72,7 +73,7 @@ router.post("/account/password", requireAuth, async (req, res): Promise<void> =>
         eq(playerParentDelegatesTable.id, parentDelegateId), eq(playerParentDelegatesTable.clubId, clubId),
         eq(playerParentDelegatesTable.isActive, true),
       )).for("update");
-      if (!delegate || delegate.accessVersion !== (parentAccessVersion ?? null)) return "invalid";
+      if (!delegate || delegate.personalAccessCodeHash || delegate.resetRequestedAt || delegate.accessVersion !== (parentAccessVersion ?? null)) return "invalid";
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`parent-login:${clubId}:${account.destination}`}))`);
       const others = await tx.select({ hash: activations.loginHash }).from(activations).where(and(
         eq(activations.kind, "parent"), eq(activations.clubId, clubId), eq(activations.destination, account.destination),

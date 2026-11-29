@@ -30,3 +30,13 @@ in consultazione. La famiglia invia file dal profilo del figlio attivo.
 L’invio è visibile alla società e non modifica la scadenza del certificato.
 Gli allegati del resoconto salvati con il nuovo flusso sono scaricabili.
 Le vecchie righe con il solo nome richiedono di allegare il file di nuovo.
+
+## Ingressi Genitori e Dirigenti, compatibilità delle credenziali
+
+Il workspace presenta Genitori come card dell'area, con descrizione e collegamento alla società selezionata. Il precedente collegamento generico Accedi come membro è sostituito da Accedi come dirigente verso il login specifico dei dirigenti, mantenendo gli altri ingressi di settore e le vecchie URL utilizzabili.
+
+L'accesso diretto genitori con recapito e password riconosce anche la chiave personale già impostata con il percorso storico. Prima la verifica interrogava soltanto le password da attivazione, escludendo quei genitori. Il codice iniziale personale del referente può essere usato con il suo recapito soltanto se non sostituito da credenziali attive, oppure durante un reset previsto dal flusso esistente; in quel caso viene richiesta l'impostazione della chiave personale. I codici generali della società non sono password personali. Conservati chiave da sei caratteri, normalizzazione dei recapiti, limite tentativi, delegato attivo, ambito società e richiesta di specificare la società in caso di credenziali ambigue. Password e chiavi sostituite non vengono riabilitate. Il profilo distingue la modalità attualmente utilizzabile senza esporre hash.
+
+PasswordInput aggiunge mostra/nascondi nei campi che ne erano privi: accesso/attivazione genitori, chiavi personali, profilo account, creazione/modifica membri e creazione amministratori di società. I controlli già esistenti sugli altri login e sulla registrazione restano disponibili. Comandi type=button, etichette accessibili e aria-controls; i due campi nuova password/conferma mantengono stato indipendente e valore invariato.
+
+Collaudo: API con database isolato e regressioni generali superate; cinque prove Chromium su card desktop/mobile, link, password attuale e nuova/conferma e regole. Typecheck e build superati. Nessuna verifica del deploy.

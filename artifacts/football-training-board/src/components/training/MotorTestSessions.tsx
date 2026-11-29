@@ -5,7 +5,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react/custom-fetch";
-import { motorTestCatalog, motorTestCycles, motorTestCompletion, motorCompletionLabels, summarizeMotorTests, trainingLocalDate, type MotorPlayerResult, type MotorTestId, type MotorTestResult, type MotorTestSession } from "@workspace/api-zod";
+import { motorTestCatalog, motorTestCycles, motorTestCompletion, motorCompletionLabels, motorResultLines, summarizeMotorTests, trainingLocalDate, type MotorPlayerResult, type MotorTestId, type MotorTestResult, type MotorTestSession } from "@workspace/api-zod";
 import { useAuth } from "@/hooks/use-auth";
 import { useMotorTestDraft } from "@/hooks/use-motor-test-draft";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export function MotorTestSessions({ canEdit, scopedTeam, playerFilter="all" }: {
   const [workingDate,setWorkingDate]=useState(trainingLocalDate());
   const [workingSession,setWorkingSession]=useState<number|null>(null);
   const [focusIssue, setFocusIssue] = useState<MotorDraftIssue>();
+  useEffect(()=>{if(playerFilter!=="all"){setPlayerId(Number(playerFilter));setShowAllPlayers(true);}},[playerFilter]);
   const collection = useQuery({
     queryKey: ["/api/motor-tests", club?.id, user?.id, role],
     queryFn: () => customFetch<Collection>("/api/motor-tests"),
@@ -93,7 +94,8 @@ export function MotorTestSessions({ canEdit, scopedTeam, playerFilter="all" }: {
     const opened=openDraft(session);
     setWorkingDate(opened.dirty ? opened.session.workingDate??opened.session.date : session.revision>0?trainingLocalDate():session.date);
     setWorkingSession(opened.dirty ? opened.session.workingTrainingSessionId??null : null);
-    setPlayerId(undefined); setStage("session"); setShowAllPlayers(false); setNewItem(undefined); setActiveTest(undefined); setNotice("");
+    const focused=playerFilter!=="all"?Number(playerFilter):undefined;
+    setPlayerId(focused); setStage(focused?"results":"session"); setShowAllPlayers(!!focused); setNewItem(undefined); setActiveTest(undefined); setNotice("");
   }
   function updatePlayer(patch: Partial<MotorPlayerResult>) {
     if (draft && selected && !assessmentReadOnly) setDraft({ ...draft, workingDate, workingTrainingSessionId:effectiveSession??null, results: { ...draft.results, [selected.id]: { ...result, ...patch } } });
@@ -123,13 +125,23 @@ export function MotorTestSessions({ canEdit, scopedTeam, playerFilter="all" }: {
       <Button type="button" variant="outline" onClick={() => open(sessions.find(s => s.id === session.id) ?? session)}>Riprendi compilazione</Button>
     </div>)}
     {!draft && !collection.isPending && !collection.isError && (sessions.length ? <ul className="divide-y rounded-lg border px-3">
-      {sessions.map(session => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={session.id}>
+      {sessions.map(session => { const selectedResult=playerFilter!=="all"?session.results[Number(playerFilter)]:undefined;
+        const completion=motorTestCompletion(session.tests,selectedResult);
+        return <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={session.id}>
         <div><strong>{names.get(session.teamId)} · {dateLabel(session.date)}</strong><p className="text-xs text-muted-foreground">{motorTestCycles[session.cycle]} · {session.tests.length} prove</p>
 <p className={"mt-1 text-xs " + (session.stationId ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>
 {session.stationId ? "Stazione inserita nella seduta" : Object.keys(session.exerciseIds).length ? "Prove singole inserite nella seduta" : "Programma da inserire nella seduta"}
-</p></div>
+</p>{playerFilter!=="all"&&<p className="mt-2 text-sm font-semibold">{motorCompletionLabels[completion.status]} · {completion.completed}/{completion.total} prove eseguite</p>}</div>
         <Button type="button" variant="outline" size="sm" onClick={() => open(session)}>{canEdit ? "Apri sessione" : "Consulta"}</Button>
-      </li>)}
+        {selectedResult&&<details className="w-full basis-full rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Risultati del giocatore · {completion.completed}/{completion.total} prove eseguite</summary>
+          <ul className="mt-2 divide-y">{session.tests.map(test=>{const info=motorTestCatalog.find(item=>item.id===test.id),value=selectedResult.tests[test.id],done=motorTestCompletion([test],selectedResult);
+            const lines=test.id==="anthropometry"?[...(selectedResult.height!=null?[`Statura: ${selectedResult.height} cm`]:[]),...(selectedResult.weight!=null?[`Peso: ${selectedResult.weight} kg`]:[])]:motorResultLines(test.id,value);
+            return <li className="py-2" key={test.id}><strong>{info?.title??test.id}</strong><span className="ml-2 text-xs text-muted-foreground">{done.completed?"Eseguita":done.status==="partial"?"In corso":"Da eseguire"}</span>
+              {value?.measurement!=null&&<p>Misura: {value.measurement} {info?.unit}</p>}{value?.score!=null&&<p>Voto registrato: {value.score}/10</p>}
+              {lines.map((line,index)=><p className="break-words text-xs text-muted-foreground" key={index}>{line}</p>)}{value?.notes&&<p className="mt-1 whitespace-pre-wrap break-words text-xs">Note: {value.notes}</p>}
+            </li>;})}</ul>
+        </details>}
+      </li>;})}
     </ul> : <p className="text-sm text-muted-foreground">Nessuna sessione di test motori nell’ambito selezionato.</p>)}
     {draft && <>
       {saveStatus && <div role={saveStatus.error ? "alert" : "status"} aria-live="polite" className={"flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm " + (saveStatus.error ? "border-amber-400 bg-amber-50 text-amber-950" : "bg-muted/30")}>

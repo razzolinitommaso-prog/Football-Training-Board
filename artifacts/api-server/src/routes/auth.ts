@@ -447,9 +447,10 @@ router.post("/auth/activation", limitActivationAttempts(15), async (req, res): P
 });
 
 router.post("/auth/parent-sign-in", limitActivationAttempts(12), async (req, res): Promise<void> => {
+  res.set("Cache-Control","no-store");
   const { contact, password, clubId } = req.body ?? {};
   const recipient = typeof contact === "string" && contact.length <= 254 ? activationContact(contact, contact) : null;
-  if (!recipient || !validAccountPassword(password) || (clubId !== undefined && (!Number.isSafeInteger(clubId) || clubId <= 0))) {
+  if (!recipient || typeof password!=="string" || !password.length || Buffer.byteLength(password,"utf8")>72 || (clubId !== undefined && (!Number.isSafeInteger(clubId) || clubId <= 0))) {
     res.status(401).json({ error: "Recapito o password non validi." });
     return;
   }
@@ -458,22 +459,37 @@ router.post("/auth/parent-sign-in", limitActivationAttempts(12), async (req, res
   const accounts = await db.select({ delegate: playerParentDelegatesTable, hash: activations.loginHash })
     .from(activations)
     .innerJoin(playerParentDelegatesTable, and(eq(activations.subjectId, playerParentDelegatesTable.id), eq(activations.clubId, playerParentDelegatesTable.clubId)))
-    .where(and(eq(activations.kind, "parent"), eq(activations.destination, recipient.destination), isNotNull(activations.loginHash),
+    .where(and(eq(activations.kind, "parent"), eq(activations.destination, recipient.destination), isNotNull(activations.loginHash),sql`${activations.status} <> 'revoked'`,
       eq(playerParentDelegatesTable.isActive, true), clubId ? eq(activations.clubId, clubId) : undefined));
-  const matches = [];
+  const matches = new Map<number,{delegate:typeof playerParentDelegatesTable.$inferSelect;initial:boolean;reset:boolean}>();
   for (const { delegate, hash } of accounts) {
-    if (hash && await bcrypt.compare(password, hash)) matches.push(delegate);
+    // A legacy personal-key change must not leave the previous invite password usable.
+    if (!delegate.personalAccessCodeHash && !delegate.resetRequestedAt && hash && await bcrypt.compare(password, hash))
+      matches.set(delegate.id,{delegate,initial:false,reset:false});
   }
-  if (matches.length !== 1) {
-    res.status(matches.length ? 409 : 401).json({ error: matches.length
+  const code=normalizeParentAccessCode(password);
+  if(!validateParentAccessCode(code)){
+    const candidates=await db.select({delegate:playerParentDelegatesTable,hash:activations.loginHash})
+      .from(playerParentDelegatesTable).leftJoin(activations,and(eq(activations.kind,"parent"),eq(activations.clubId,playerParentDelegatesTable.clubId),eq(activations.subjectId,playerParentDelegatesTable.id)))
+      .where(and(eq(playerParentDelegatesTable.isActive,true),clubId?eq(playerParentDelegatesTable.clubId,clubId):undefined,
+        recipient.channel==="email"?sql`lower(trim(${playerParentDelegatesTable.email})) = ${recipient.destination}`:
+        sql`regexp_replace(regexp_replace(${playerParentDelegatesTable.phone}, '[^0-9]', '', 'g'), '^00', '') = ${recipient.destination.replace(/\D/g,"")}`));
+    for(const {delegate,hash} of candidates){
+      const personal=delegate.personalAccessCodeHash&&await bcrypt.compare(code,delegate.personalAccessCodeHash);
+      const initial=code===delegate.accessCode&&(!hash&&!delegate.personalAccessCodeHash||!!delegate.resetRequestedAt);
+      if(personal||initial)matches.set(delegate.id,{delegate,initial:!!initial,reset:!!initial&&!!delegate.resetRequestedAt});
+    }
+  }
+  if (matches.size !== 1) {
+    res.status(matches.size ? 409 : 401).json({ error: matches.size
       ? "Apri il link di accesso della tua società e riprova."
       : "Recapito o password non validi." });
     return;
   }
-  const delegate = matches[0];
+  const {delegate,initial,reset} = [...matches.values()][0];
   const [club] = await db.select().from(clubsTable).where(eq(clubsTable.id, delegate.clubId));
   if (!club) { res.sendStatus(401); return; }
-  await startParentSession(req, res, club, delegate, false, false);
+  await startParentSession(req, res, club, delegate, initial, reset);
 });
 
 router.post("/auth/parent-login", async (req, res): Promise<void> => {

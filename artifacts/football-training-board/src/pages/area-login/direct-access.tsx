@@ -1,3 +1,4 @@
+import {PasswordInput} from "@/components/ui/password-input";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getCurrentUser, getGetCurrentUserQueryKey } from "@workspace/api-client-react";
@@ -51,7 +52,7 @@ export function DirectParentLogin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const clubId = Number(new URLSearchParams(location.search).get("clubId"));
-  const legacyUrl = "/parent/login";
+  const legacyUrl = clubId?`/parent/login?clubId=${clubId}`:"/parent/login";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -63,18 +64,18 @@ export function DirectParentLogin() {
       });
       setAuthToken(result.authToken);
       queryClient.setQueryData(getGetCurrentUserQueryKey(), await getCurrentUser());
-      navigate("/parent-dashboard");
+      navigate(result.parentDelegate?.requiresPersonalAccessCode?"/parent/access":"/parent-dashboard");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Accesso non riuscito.");
     } finally { setBusy(false); }
   }
   if (user) return <Redirect to={role === "parent" ? "/parent-dashboard" : "/dashboard"} />;
-  return <AccessCard title="Accedi come genitore" subtitle="Usa il recapito su cui hai ricevuto l’invito e la password che hai scelto.">
+  return <AccessCard title="Accedi come genitore" subtitle="Usa la tua email o il cellulare e la password oppure la chiave personale già impostata. Al primo accesso puoi usare il codice personale ricevuto dalla società.">
     <form className="space-y-4" onSubmit={submit}>
       <div className="space-y-1.5"><Label htmlFor="family-contact">Email o numero di cellulare</Label>
         <Input id="family-contact" name="contact" autoComplete="username" autoCapitalize="none" required maxLength={254} /></div>
-      <div className="space-y-1.5"><Label htmlFor="family-password">Password</Label>
-        <Input id="family-password" name="password" type="password" autoComplete="current-password" required maxLength={72} /></div>
+      <div className="space-y-1.5"><Label htmlFor="family-password">Password o chiave personale</Label>
+        <PasswordInput id="family-password" name="password"  autoComplete="current-password" required maxLength={72} /></div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button className="w-full gap-2" disabled={busy || isLoading}><Heart className="h-4 w-4" />{busy ? "Accesso in corso…" : "Accedi"}</Button>
     </form>
@@ -121,10 +122,10 @@ export function ActivateAccess() {
       : invite ? <form className="space-y-4" onSubmit={submit}>
           {invite.choosePassword ? <>
             <div className="space-y-1.5"><Label htmlFor="activation-password">Scegli una password</Label>
-              <Input id="activation-password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={72} />
+              <PasswordInput id="activation-password" name="password"  autoComplete="new-password" required minLength={8} maxLength={72} />
               <p className="text-xs text-muted-foreground">Almeno 8 caratteri, fino a 72 byte.</p></div>
             <div className="space-y-1.5"><Label htmlFor="activation-confirm">Conferma password</Label>
-              <Input id="activation-confirm" name="confirmPassword" type="password" autoComplete="new-password" required minLength={8} maxLength={72} /></div>
+              <PasswordInput id="activation-confirm" name="confirmPassword"  autoComplete="new-password" required minLength={8} maxLength={72} /></div>
           </> : <p className="text-sm">Conferma l’invito alla nuova società. Potrai continuare a usare la tua password FTB.</p>}
           <Button disabled={busy} className="w-full gap-2"><ShieldCheck className="h-4 w-4" />{busy ? "Attivazione in corso…" : "Attiva accesso"}</Button>
         </form> : !error && <p role="status" className="text-sm">Verifica dell’invito…</p>}

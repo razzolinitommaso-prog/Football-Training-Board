@@ -13,3 +13,7 @@ Restano i controlli distinti:
 Il calcolo server è condiviso dalla verifica di convocabilità e dai controlli di salvataggio/pubblicazione. La registrazione di un appello invalida anche la verifica partite in cache. Nella lista si esplicita la modalità di sola lettura e il motivo della riga è associato alla casella anche per le tecnologie assistive.
 
 Regressione: `node scripts/test-match-rotation-access.cjs @electric-sql/pglite --callup-rules`. Dati sintetici, PostgreSQL isolato: fallimento riprodotto prima della correzione; dopo, minimo 1/2 con condotta ammessa e seconda seduta futura consentito; 2/2 incompleto e condotta da verificare non ammessa ancora pendenti; insufficiente ancora bloccante. Conservate le prove su ruoli, annate separate e deduplicazione notifiche. Prove UI aggiunte a 390/1024 px nella suite prelaunch; la loro aggiunta non certifica il futuro esito CI.
+
+## Eliminazione e assenza di regole
+
+DT, DS e DG, entro l'ambito già autorizzato, possono usare Elimina regola nella card o Nessuna regola nella finestra. Le due scelte eliminano la regola di quell'annata tramite DELETE /api/callup-rules/:teamId. Richiesta conferma quando è presente una regola, messaggio di esito e aggiornamento delle verifiche in cache. Senza record la regola risulta assente e non impone limiti di presenze/condotta; restano validi disponibilità amministrativa, risposte dei genitori e gli altri controlli. Nessun allargamento dei ruoli abilitati. Una regola può essere reinserita in seguito.

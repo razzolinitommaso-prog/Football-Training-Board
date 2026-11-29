@@ -1,3 +1,4 @@
+import {PasswordInput} from "@/components/ui/password-input";
 import { useState, useEffect, useCallback } from "react";
 import { useLocation } from "wouter";
 import {
@@ -690,7 +691,7 @@ function CreateClubDialog({ open, onClose, onCreated }: {
                 <Input value={form.adminEmail} onChange={set("adminEmail")} type="email" placeholder="presidente@club.it" className={inputClass} />
               </FieldRow>
               <FieldRow label="Password">
-                <Input value={form.adminPassword} onChange={set("adminPassword")} type="password" placeholder="Min. 6 caratteri" className={inputClass} />
+                <PasswordInput value={form.adminPassword} onChange={set("adminPassword")}  placeholder="Min. 6 caratteri" className={inputClass} />
               </FieldRow>
             </div>
 
@@ -949,7 +950,7 @@ function EditClubDialog({ club, onClose, onUpdated }: { club: Club; onClose: () 
               <Input value={form.adminEmail} onChange={set("adminEmail")} type="email" placeholder="presidente@club.it" className={inputClass} />
             </FieldRow>
             <FieldRow label="Nuova password">
-              <Input value={form.adminPassword} onChange={set("adminPassword")} type="password" placeholder="Min. 6 caratteri" className={inputClass} />
+              <PasswordInput value={form.adminPassword} onChange={set("adminPassword")}  placeholder="Min. 6 caratteri" className={inputClass} />
             </FieldRow>
           </div>
 

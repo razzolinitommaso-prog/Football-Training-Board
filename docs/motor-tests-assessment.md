@@ -62,3 +62,11 @@ Altezza e peso ammettono decimali. La correzione dei dati d'ingresso è disponib
 Impaginazione: programma con titolo leggibile e comandi a capo in contenitori stretti, intestazione senza nomi verticali; tabella minutaggi scorrevole con intestazioni integre e campi più larghi secondo lo spazio disponibile.
 
 Verifiche: test dei salvataggi parziali, copie locali, concorrenza e tentativi; handler HTTP con PostgreSQL isolato per misure cronologiche, decimali, correzioni, storico e permessi; regressioni dati atletici e transizioni stagionali; TypeScript e build frontend/API. Verifica browser dei componenti reali con dati simulati: conferma Salva sessione, dialogo eliminazione, campi marcia, confronto bilaterale e impaginazione telefono/tablet. Nessuna misura o sessione reale è stata modificata per il collaudo. Nessuna verifica del deploy, come richiesto dall'utente.
+
+## Riepilogo individuale nella lista Performance Giocatori
+
+Il filtro Giocatore mostra per ogni sessione il suo completamento calcolato con motorTestCompletion, ad esempio Test parziale · 5/9 prove eseguite, e un dettaglio espandibile con prove, misure, voti già registrati, tentativi e note. Consulta apre direttamente Presenze e valutazioni sul giocatore selezionato. Il vecchio riquadro vuoto Nessuna rilevazione singola registrata è stato rimosso: si riferiva al registro fitness separato e dava l'impressione che mancassero anche i risultati delle sessioni. Le rilevazioni fitness aggiuntive restano visibili quando esistono.
+
+Modifica comune a tutti i profili già abilitati a Performance/Test, senza estendere lettura o scrittura. Nessun ricalcolo dei voti, duplicazione delle rilevazioni o modifica ai test salvati.
+
+Verificati con Chromium gli otto profili autorizzati: admin, Presidente, DG, DT, DS, allenatore, preparatore e responsabile atletico. Conteggio 5/9, dettaglio misure e apertura del giocatore selezionato verificati con dati sintetici; nessun record reale modificato.

@@ -54,6 +54,15 @@ router.put("/callup-rules/:teamId", requireAuth, async (req, res) => {
   res.sendStatus(204);
 });
 
+router.delete("/callup-rules/:teamId",requireAuth,async(req,res)=>{
+  const teamId=Number(req.params.teamId);
+  const access=Number.isSafeInteger(teamId)&&teamId>0?await ruleTeams(req,teamId):null;
+  if(!access?.canEdit||!access.teams.length){res.sendStatus(403);return;}
+  await ensureCallupRulesStorage();
+  await db.execute(sql`DELETE FROM match_callup_rules WHERE club_id = ${req.session.clubId} AND team_id = ${teamId}`);
+  res.sendStatus(204);
+});
+
 router.post("/callup-rules/:teamId/preview", requireAuth, async (req, res) => {
   const teamId = Number(req.params.teamId);
   const access = Number.isSafeInteger(teamId) && teamId > 0 ? await ruleTeams(req, teamId) : null;

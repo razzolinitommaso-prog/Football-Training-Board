@@ -405,15 +405,7 @@ export default function PlayerPerformance() {
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
-      ) : entries.length === 0 ? (
-        <Card>
-          <CardContent className="py-16 text-center">
-            <Activity className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
-            <p className="font-medium">Nessuna rilevazione singola registrata.</p>
-            {canEdit && <p className="text-sm text-muted-foreground mt-1">Le sessioni di test motori sono consultabili nella sezione qui sopra.</p>}
-          </CardContent>
-        </Card>
-      ) : (
+      ) : entries.length === 0 ? null : (
         <div className="space-y-3">
           {entries.map(entry => (
             <Card key={entry.id}>
