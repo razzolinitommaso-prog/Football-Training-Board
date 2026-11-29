@@ -169,6 +169,22 @@ export function SupervisionOverview({
   const reviewed = regular.filter(
     (s) => data?.facts[s.id]?.review && !data.facts[s.id].review!.stale,
   ).length;
+  const staffGroups = Array.from(new Set(staff.map((person) => person.teamId)))
+    .map((teamId) => {
+      const assignments = staff.filter((person) => person.teamId === teamId);
+      const members = Array.from(
+        new Set(assignments.map((person) => person.userId)),
+      ).map((userId) => {
+        const roles = assignments.filter((person) => person.userId === userId);
+        return {
+          userId,
+          name: roles[0].name,
+          roles: [...new Set(roles.map(supervisionStaffRole))],
+        };
+      });
+      return { teamId, name: assignments[0].teamName, members };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "it", { numeric: true }));
   const metrics = [
     {
       title: "Sedute registrate",
@@ -194,9 +210,9 @@ export function SupervisionOverview({
   return (
     <section
       aria-label="Quadro annata e staff"
-      className="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
+      className="min-w-0 w-full max-w-full space-y-4 rounded-xl border bg-card p-3 sm:p-5 [overflow-wrap:anywhere]"
     >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex min-w-0 flex-col gap-4">
         <div>
           <h2 className="font-semibold">Quadro annata e staff</h2>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -204,7 +220,7 @@ export function SupervisionOverview({
             oggi
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid min-w-0 w-full max-w-md grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor="supervision-from" className="text-xs">
               Dal
@@ -235,9 +251,9 @@ export function SupervisionOverview({
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))]">
             {metrics.map((m) => (
-              <div key={m.title} className="rounded-lg border bg-muted/15 p-3">
+              <div key={m.title} className="min-w-0 rounded-lg bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">{m.title}</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {m.value}
@@ -257,34 +273,7 @@ export function SupervisionOverview({
             </p>
           ) : (
             <>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-3">
-                  <h3 className="text-sm font-semibold">Staff assegnato</h3>
-                  {staff.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      Nessun incarico tecnico assegnato alle annate selezionate.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {staff.map((p) => (
-                        <div
-                          key={`${p.userId}-${p.teamId}`}
-                          className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b pb-2 text-sm"
-                        >
-                          <span className="font-medium">
-                            {p.name}
-                            <span className="block text-xs font-normal text-muted-foreground">
-                              {p.teamName}
-                            </span>
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            {supervisionStaffRole(p)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              <div className="grid min-w-0 gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))]">
                 <div className="space-y-3 rounded-lg bg-muted/20 p-3">
                   <h3 className="text-sm font-semibold">
                     Continuità di compilazione
@@ -323,36 +312,99 @@ export function SupervisionOverview({
                     attribuisce un voto al mister.
                   </p>
                 </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border p-3 text-sm">
-                  <strong>{proposals.length}</strong> linee guida
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {
-                      proposals.filter(
-                        (s) => (data?.facts[s.id]?.adoptions ?? 0) > 0,
-                      ).length
-                    }{" "}
-                    con stazioni riprese in sedute operative
+
+                <div className="min-w-0 space-y-2 p-3">
+                  <h3 className="text-sm font-semibold">Ambito selezionato</h3>
+                  <p className="text-sm">
+                    {staffGroups.length} {staffGroups.length === 1 ? "annata" : "annate"} · {users.size} {users.size === 1 ? "membro distinto" : "membri distinti"}
                   </p>
-                </div>
-                <div className="rounded-lg border p-3 text-sm">
-                  <strong>{relevantDirectives.length}</strong> direttive allo
-                  staff
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Lettura e seguito non tracciati
-                  </p>
-                </div>
-                <div className="rounded-lg border p-3 text-sm">
-                  <strong>
-                    {reviewed} / {regular.length}
-                  </strong>{" "}
-                  sedute valutate
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Valutazioni del direttore · escluse quelle da riverificare
+                  <p className="text-xs text-muted-foreground">
+                    Un membro con più incarichi conta una sola volta nel totale.
+                    Lo staff indicato è quello assegnato oggi.
                   </p>
                 </div>
               </div>
+              <div className="min-w-0 border-t pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Staff per annata</h3>
+                  <span className="text-xs text-muted-foreground">
+                    {staff.length} {staff.length === 1 ? "incarico" : "incarichi"}
+                  </span>
+                </div>
+                {staffGroups.length === 0 ? (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Nessun incarico tecnico assegnato alle annate selezionate.
+                  </p>
+                ) : (
+                  staffGroups.map((group, index) => (
+                    <details
+                      key={group.teamId}
+                      open={staffGroups.length === 1 || index === 0}
+                      className="min-w-0 border-b py-3"
+                    >
+                      <DisclosureSummary className="min-h-11 text-sm">
+                        <span className="min-w-0">
+                          <span className="block font-medium">
+                            {group.name}
+                          </span>
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {group.members.length} {group.members.length === 1 ? "membro assegnato" : "membri assegnati"}
+                          </span>
+                        </span>
+                      </DisclosureSummary>
+                      <ul className="mt-2 min-w-0 divide-y">
+                        {group.members.map((member) => (
+                          <li
+                            key={member.userId}
+                            className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)] items-start gap-3 py-3 text-sm"
+                          >
+                            <span className="min-w-0 font-medium">
+                              {member.name}
+                            </span>
+                            <span className="min-w-0 text-right text-xs text-muted-foreground">
+                              {member.roles.join(" · ")}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ))
+                )}
+              </div>
+              <details className="min-w-0 border-b py-3">
+                <DisclosureSummary className="min-h-11 text-sm font-medium">
+                  Linee guida, direttive e valutazioni
+                </DisclosureSummary>
+                <div className="mt-3 grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
+                  <div className="rounded-lg border p-3 text-sm">
+                    <strong>{proposals.length}</strong> linee guida
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {
+                        proposals.filter(
+                          (s) => (data?.facts[s.id]?.adoptions ?? 0) > 0,
+                        ).length
+                      }{" "}
+                      con stazioni riprese in sedute operative
+                    </p>
+                  </div>
+                  <div className="rounded-lg border p-3 text-sm">
+                    <strong>{relevantDirectives.length}</strong> direttive allo
+                    staff
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Lettura e seguito non tracciati
+                    </p>
+                  </div>
+                  <div className="rounded-lg border p-3 text-sm">
+                    <strong>
+                      {reviewed} / {regular.length}
+                    </strong>{" "}
+                    sedute valutate
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Valutazioni del direttore · escluse quelle da riverificare
+                    </p>
+                  </div>
+                </div>
+              </details>
               <details>
                 <DisclosureSummary className="text-xs text-muted-foreground">
                   Come leggere questi indicatori

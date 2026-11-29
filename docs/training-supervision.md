@@ -4,6 +4,8 @@ Nelle pagine **Sedute del mister** e **Linee guida sedute**, il direttore tecnic
 
 ## Significato dei dati
 
+Il riepilogo si adatta alla larghezza del contenitore, anche con una sidebar aperta: indicatori e continuità si dispongono su più righe. Lo staff è raggruppato in elenchi espandibili per annata; per ogni membro della stessa annata si mostrano insieme i ruoli. Il totale delle persone distinte è separato dal numero degli incarichi correnti. Le stesse persone possono comparire in più annate senza essere duplicate nel totale membri. Linee guida, direttive e valutazioni sono raccolte in un dettaglio espandibile. Restano invariati filtri temporali, formule e permessi dei dati.
+
 - Le sedute registrate sono schede operative salvate, comprese quelle future; le annullate non entrano negli indicatori. Non rappresentano un controllo dell'esistenza di tutti gli appuntamenti dell'orario.
 - Complete: stazioni con titolo presenti nelle tre fasi, secondo la regola già usata dal calendario. Da impostare: bozza automatica senza stazioni, obiettivo o descrizione. Le altre sono da completare; preparazione mancante resta non rilevabile.
 - La continuità di compilazione è la quota delle sedute già terminate oggi complete. Usa la durata della seduta, non penalizza le future e non dimostra che la preparazione fosse pronta prima dell'inizio. L'assenza di uno storico completo è dichiarata, senza attribuzioni retroattive ai tecnici.
