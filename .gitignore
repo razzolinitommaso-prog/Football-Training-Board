@@ -58,3 +58,4 @@ Thumbs.db
 .vite-dev.log
 artifacts/db-export/
 .tools/
+test-results/

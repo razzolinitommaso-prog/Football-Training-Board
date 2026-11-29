@@ -1,4 +1,8 @@
-import { motorTestCatalog } from "@workspace/api-zod";
+import { motorTestCatalog, writeGuideline, DIRECTIVE_TYPES } from "@workspace/api-zod";
+const guideExample={section:"scuola_calcio" as const,principle:"ftb1:scuola_calcio:8d68906558ae",objective:"Obiettivo del DT da preservare",method:"Giochi e situazioni",observe:"Scelte del giocatore"};
+const guideExamples:any[]=[{id:940,title:"Guida per principio",description:guideExample.objective,objectives:guideExample.principle,notes:writeGuideline(guideExample),scheduledAt:"2020-01-01T12:00:00Z",durationMinutes:60,teamId:null,sessionKind:"tipo",sentToUserIds:[1],createdByUserId:2,canEdit:false,status:"scheduled"}];
+const directiveTypes= DIRECTIVE_TYPES.map(([value,label])=>({value:String(value),label:String(label)}));
+const directiveExamples:any[]=[];
 const attachmentFetch=window.fetch.bind(window);
 const initialScenario = new URLSearchParams(location.search).get("scenario");
 let lateReplyStatus = "available";
@@ -153,6 +157,23 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(scenario==="guidelines"){
+    if(p==="/api/training-supervision")return Response.json({staff:[],facts:{}});
+    if(p==="/api/training-directive-types"){
+      if(init?.method==="POST"){const label=JSON.parse(String(init.body)).label.trim();directiveTypes.push({value:label,label});return Response.json({value:label,label},{status:201});}
+      return Response.json(directiveTypes);
+    }
+    if(p==="/api/training-directives"){
+      if(init?.method==="POST"){const body=JSON.parse(String(init.body));const record={...body,id:90,createdAt:new Date().toISOString(),scheduledFor:JSON.stringify(body.period)};directiveExamples.push(record);return Response.json(record,{status:201});}
+      return Response.json(directiveExamples);
+    }
+    if(p==="/api/training-sessions"){
+      if(init?.method==="POST"){const body=JSON.parse(String(init.body));const record={...body,id:941,notes:writeGuideline(body.guideline),objectives:body.guideline.principle,description:body.guideline.objective,scheduledAt:new Date().toISOString(),teamId:null,createdByUserId:1,sentToUserIds:[1],canEdit:true,status:"scheduled"};guideExamples.push(record);return Response.json(record,{status:201});}
+      return Response.json(guideExamples);
+    }
+    if(/\/api\/training-sessions\/\d+\/planning/.test(p))return Response.json({recoveries:[0,0],rotations:{},timings:{}});
+    if(/\/api\/training-sessions\/\d+\/exercises/.test(p))return Response.json([]);
+  }
   if(p==="/api/clubs/public/search")return Response.json([{id:999,name:'Società di collaudo',city:'Collaudo'}]);
   if(scenario==="activation-eye"&&p==="/api/auth/activation/status")return Response.json({kind:'parent',clubId:999,choosePassword:true});
   if(scenario==="motor-summary"&&p==="/api/motor-tests")return Response.json({teams:[team],sessions:[{...motorSession,results:{101:{height:133,weight:27,tests:Object.fromEntries(motorTestCatalog.slice(1,5).map(test=>[test.id,{measurement:10,score:7,notes:'Rilevazione di collaudo'}]))}}}],canRecord:false,recordTeamIds:[]});

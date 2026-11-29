@@ -28,10 +28,24 @@ Verifica UI della build reale con API locali fittizie: navigazione, cambio setto
 
 Nella scheda Linee guida proposte il DT trova cinque modelli di riferimento per fascia. La transizione Esordienti–Giovanissimi è descritta nella guida degli Esordienti. Ogni modello include indicazioni per il mister, un comportamento da osservare e cinque blocchi nelle tre fasi già usate in FTB. Il modello Prima Squadra è una traccia del club da adattare al suo contesto.
 
-Il DT può avviare una proposta da un modello, scegliere l’annata e i destinatari e confermare. Le stazioni nascono insieme alla proposta e i loro minuti vengono adattati alla durata impostata. Lo staff consulta le proposte ricevute e può adottare stazioni nella propria seduta con il flusso esistente.
+Il DT può avviare una guida da un modello, scegliere il settore e il principio, spiegare l’obiettivo e confermare. Le stazioni del modello nascono insieme alla guida e i loro minuti vengono adattati alla durata indicativa impostata. Lo staff del settore consulta le guide e può adottare stazioni nella propria seduta con il flusso esistente.
 
 La seduta ha un solo obiettivo prevalente. Condizionale si aggiunge per Settore Giovanile e Prima Squadra. In ogni stazione si può scegliere il catalogo oppure usare un principio, sottoprincipio o dettaglio libero. Salva come mia voce lo rende riutilizzabile dal proprio account nella stessa società e nello stesso settore. Con la palla e Senza palla si possono selezionare insieme.
 
 ## Annullamento dell’appello
 
 Richiesto indica che il giocatore è richiesto da un’altra squadra. È uno stato dell’appello e non invia una richiesta o una notifica. Un secondo clic sullo stato attivo cancella la registrazione staff e la condotta associata. Le risposte dei genitori sono separate. L’annullamento agisce sul registro corrente. Eventuali comunicazioni già inviate e rimozioni di assegnazioni alle stazioni richiedono una gestione separata.
+
+## Guide per principio e direttive con periodo
+
+Le nuove guide sono modelli senza giorno, data, orario, luogo o appello. La scheda raccoglie settore, principio del catalogo pertinente, titolo, obiettivo spiegato, modalità di proposta e comportamento da osservare. La durata è indicativa dell’esempio. Sotto si preparano stazioni, esercitazioni e lavagne con gli editor esistenti. Il calendario continua a usare soltanto le sedute operative regolari.
+
+Si conserva `sessionKind=tipo` e il timestamp tecnico richiesto dal registro storico, senza presentarlo come appuntamento. I contenuti strutturati hanno il marcatore versionato `FTB_GUIDELINE_V1` nelle note. Le guide non sono escluse dai filtri temporali delle sedute; seguono invece settore e annata selezionati. Le guide storiche restano consultabili e le stazioni non vengono migrate o cancellate.
+
+Un tecnico assegnato al settore può consultare anche una guida pubblicata prima del suo incarico. **Prepara una mia proposta** crea un modello indipendente, con riferimento immutabile alla guida originale, modificabile dall’autore e consultabile dal DT. Non modifica la guida del direttore né la rende una seduta in calendario. Il mister adotta poi tutte o alcune stazioni nella seduta effettiva che sceglie. Il server verifica società, settore, incarichi e autorizzazioni anche nella lettura delle stazioni e nell’adozione.
+
+Le direttive hanno titolo, tipologia, messaggio, destinatari e periodo obbligatorio dal/al, senza orari. È facoltativo collegare una guida accessibile ai destinatari. Il periodo è conservato come struttura versionabile nel campo testuale storico `scheduledFor`; le vecchie date singole restano leggibili. Le date impossibili e i periodi invertiti sono rifiutati.
+
+Il menu comprende lavoro su principio, tattico, tecnico, motorio/coordinativo, preparazione atletica, allenamento, test, organizzazione, generale e altro. **Salva tipologia** memorizza nuove voci per società nella tabella `training_directive_types`, inizializzata in modo idempotente; spazi e differenze di maiuscole non creano duplicati. Le voci restano disponibili dopo l’eliminazione di una direttiva. Il salvataggio mostra conferma o errore.
+
+Collaudo dedicato: `node scripts/test-match-rotation-access.cjs <percorso-pglite> --training-guidelines`; UI: `pnpm exec playwright test --config playwright.prelaunch.config.ts scripts/prelaunch/training-guidelines.spec.ts --project chromium --workers 1`. Solo dati sintetici.

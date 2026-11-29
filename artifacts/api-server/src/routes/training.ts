@@ -1,3 +1,5 @@
+import { canReadUniversalGuide } from "../lib/training-guideline-access";
+import { guidelineSchema, readGuideline, writeGuideline, GUIDELINE_MARKER, DIRECTIVE_TYPES, directivePeriodSchema, directiveDate } from "@workspace/api-zod";
 import { isArchivedPlayer } from "@workspace/api-zod";
 import { stationSources, TRAINING_METHOD_GUIDES } from "@workspace/api-zod";
 import { programParticipants, PROGRAM_MARKER } from "../lib/joint-training-program";
@@ -16,7 +18,7 @@ import { AUTO_TRAINING_MARKER } from "../lib/automatic-training-drafts";
 import { Router, type IRouter } from "express";
 import { db, trainingSessionsTable, trainingDirectivesTable, teamsTable, teamStaffAssignmentsTable, playersTable, usersTable, clubMembershipsTable, exercisesTable, trainingSessionExercisesTable } from "@workspace/db";
 import { prepareReusedBoard } from "@workspace/api-zod";
-import { eq, and, gte, desc, inArray, sql, or } from "drizzle-orm";
+import { eq, and, gte, desc, inArray, sql, or, isNull } from "drizzle-orm";
 import {
   ListTrainingSessionsResponse,
   ListTrainingSessionsQueryParams,
@@ -104,6 +106,7 @@ async function canAccessTeamForRestrictedRole(clubId: number, userId: number, te
   const assignedTeamIds = await getAssignedTeamIds(clubId, userId);
   return assignedTeamIds.includes(teamId);
 }
+
 
 async function canManageSession(
   session: typeof trainingSessionsTable.$inferSelect,
@@ -208,20 +211,23 @@ router.get("/training-sessions", requireAuth, async (req, res): Promise<void> =>
     ? sectionTeams.length ? inArray(trainingSessionsTable.teamId, sectionTeams.map(team => team.id)) : sql`false`
     : undefined;
 
+  const guideScope = and(eq(trainingSessionsTable.sessionKind,"tipo"),isNull(trainingSessionsTable.teamId),sql`${trainingSessionsTable.notes} LIKE ${GUIDELINE_MARKER+"%"}`);
+  const effectiveSectionScope = sectionScope ? or(sectionScope,guideScope) : undefined;
   const queryParams = ListTrainingSessionsQueryParams.safeParse(req.query);
   let sessions: (typeof trainingSessionsTable.$inferSelect)[] = [];
+  let staffGuideSections: string[]=[];
 
   if (canViewAllClubTrainingSessions(role)) {
     let conditions: ReturnType<typeof eq>[] = [eq(trainingSessionsTable.clubId, clubId) as any];
     if (queryParams.success && queryParams.data.teamId) {
       conditions.push(sessionTeamScope(queryParams.data.teamId) as any);
     }
-    if (sectionScope) conditions.push(sectionScope as any);
+    if (effectiveSectionScope) conditions.push(effectiveSectionScope as any);
     if (!requestedSection && req.session.section && !isClubWideListRole(role)) {
       const sTeams = await db.select({ id: teamsTable.id }).from(teamsTable)
         .where(and(eq(teamsTable.clubId, clubId), eq(teamsTable.clubSection, req.session.section)));
       const ids = sTeams.map(t => t.id);
-      conditions.push((ids.length > 0 ? inArray(trainingSessionsTable.teamId, ids) : sql`false`) as any);
+      conditions.push(or(ids.length > 0 ? inArray(trainingSessionsTable.teamId, ids) : sql`false`,guideScope) as any);
     }
     sessions = await db
       .select()
@@ -232,6 +238,9 @@ router.get("/training-sessions", requireAuth, async (req, res): Promise<void> =>
     // coach, fitness_coach, athletic_director: sessions for assigned teams/annate
     // (plus own sessions and tipo sessions addressed to them)
     const assignedTeamIds = await getAssignedTeamIds(clubId, userId);
+    const guideTeams=assignedTeamIds.length?await db.select({section:teamsTable.clubSection}).from(teamsTable).where(and(eq(teamsTable.clubId,clubId),inArray(teamsTable.id,assignedTeamIds))):[];
+    const membershipSections=await resolveAllowedClubSections(req,undefined);
+    staffGuideSections=[...new Set(guideTeams.map(team=>team.section).filter(section=>!membershipSections||membershipSections.includes(section)))];
     const teamScope =
       assignedTeamIds.length > 0
         ? or(or(...assignedTeamIds.map(sessionTeamScope)), sql`${trainingSessionsTable.teamId} is null`)
@@ -251,11 +260,12 @@ router.get("/training-sessions", requireAuth, async (req, res): Promise<void> =>
       .where(
         and(
           eq(trainingSessionsTable.clubId, clubId),
-          sectionScope,
+          effectiveSectionScope,
           teamScope as any,
           or(
             assignedSessionsScope as any,
             eq(trainingSessionsTable.createdByUserId, userId),
+            guideScope,
             collaboratorScope as any,
             and(
               eq(trainingSessionsTable.sessionKind, "tipo"),
@@ -267,6 +277,7 @@ router.get("/training-sessions", requireAuth, async (req, res): Promise<void> =>
       .orderBy(desc(trainingSessionsTable.scheduledAt));
   }
 
+  sessions=sessions.filter(session=>{const guide=readGuideline(session.notes);return !guide || (!requestedSection || guide.section===requestedSection) && (canViewAllClubTrainingSessions(role) || (guide.sourceGuideId ? session.createdByUserId===userId||session.sentToUserIds?.includes(userId) : staffGuideSections.includes(guide.section)));});
   sessions=sessions.filter(session=>![AUTO_TRAINING_MARKER+" GROUPED",AUTO_TRAINING_MARKER+" PROGRAM"].includes(session.notes??""));
   const [teamRows,creatorRows,primaryIds,assignedIds]=await Promise.all([
     db.select({id:teamsTable.id,name:teamsTable.name}).from(teamsTable).where(and(eq(teamsTable.clubId,clubId),inArray(teamsTable.id,[...new Set(sessions.flatMap(session=>session.teamId?[session.teamId]:[]))]))),
@@ -312,6 +323,33 @@ router.post("/training-sessions", requireAuth, async (req, res): Promise<void> =
     return;
   }
 
+  const isTemplate = role === "technical_director" || req.body.sessionKind === "tipo";
+  const rawGuide = req.body.guideline;
+  if (rawGuide !== undefined) {
+    const guide = guidelineSchema.safeParse(rawGuide);
+    if (!guide.success || !isTemplate) { res.status(400).json({error: "Completa principio e obiettivo della linea guida del settore"}); return; }
+    const sections = await resolveAllowedClubSections(req, guide.data.section);
+    if (!sections?.includes(guide.data.section)) { res.sendStatus(403); return; }
+    if (role !== "technical_director") {
+      if (!STAFF_RESTRICTED_ROLES.includes(role) || !guide.data.sourceGuideId) { res.sendStatus(403); return; }
+      const [source] = await db.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,req.session.clubId!),eq(trainingSessionsTable.id,guide.data.sourceGuideId)));
+      const sourceGuide=readGuideline(source?.notes);
+      if (!source || source.sessionKind!=="tipo" || !(await canReadUniversalGuide(req,source)) || sourceGuide?.sourceGuideId || sourceGuide?.section!==guide.data.section || sourceGuide.principle!==guide.data.principle) { res.status(403).json({error:"Linea guida di riferimento non accessibile"}); return; }
+    } else if (guide.data.sourceGuideId) { res.status(400).json({error:"Il DT crea linee guida originali"}); return; }
+    // The timestamp is retained only as storage compatibility, never a guide calendar slot.
+    req.body.scheduledAt = new Date().toISOString();
+    req.body.status = "scheduled";
+    req.body.teamId = null;
+    req.body.location = null;
+    req.body.objectives = guide.data.principle;
+    req.body.description = guide.data.objective;
+    req.body.notes = writeGuideline(guide.data);
+    const members = await db.select({ id: clubMembershipsTable.userId, role: clubMembershipsTable.role }).from(clubMembershipsTable).where(eq(clubMembershipsTable.clubId, req.session.clubId!));
+    const assigned = await db.select({ id: teamStaffAssignmentsTable.userId }).from(teamStaffAssignmentsTable).innerJoin(teamsTable,eq(teamsTable.id,teamStaffAssignmentsTable.teamId)).where(and(eq(teamStaffAssignmentsTable.clubId,req.session.clubId!),eq(teamsTable.clubSection,guide.data.section)));
+    const coaches = await db.select({ id: teamsTable.coachId }).from(teamsTable).where(and(eq(teamsTable.clubId,req.session.clubId!),eq(teamsTable.clubSection,guide.data.section)));
+    const allowed = new Set([...assigned.map(row=>row.id),...coaches.map(row=>row.id)]);
+    req.body.sentToUserIds = [...new Set(members.filter(member => role === "technical_director" ? STAFF_RESTRICTED_ROLES.includes(member.role)&&allowed.has(member.id) : member.role==="technical_director").map(member=>member.id))];
+  } else if (isTemplate && typeof req.body.notes === "string" && req.body.notes.includes(GUIDELINE_MARKER)) { res.status(400).json({error:"Invia i dati strutturati della linea guida"}); return; }
   const parsed = CreateTrainingSessionBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -326,7 +364,7 @@ router.post("/training-sessions", requireAuth, async (req, res): Promise<void> =
     [key: string]: unknown;
   };
   if (role === "technical_director") body.sessionKind = "tipo";
-  else if (body.sessionKind && body.sessionKind !== "regular") { res.status(400).json({ error: "Lo staff prepara sedute operative; le linee guida sono proposte dal direttore tecnico" }); return; }
+  else if (body.sessionKind && body.sessionKind !== "regular" && !(body.sessionKind === "tipo" && rawGuide !== undefined)) { res.status(400).json({ error: "Lo staff prepara sedute operative; le linee guida sono proposte dal direttore tecnico" }); return; }
 
   if (STAFF_RESTRICTED_ROLES.includes(role)) {
     const hasTeamAccess = await canAccessTeamForRestrictedRole(req.session.clubId!, userId, body.teamId ?? null);
@@ -342,7 +380,7 @@ router.post("/training-sessions", requireAuth, async (req, res): Promise<void> =
   }
   if(!await validSessionTeams(req,body.teamId??null,parsed.data.notes)){res.status(403).json({error:"Unione di annate non autorizzata o non configurata"});return;}
   const guide = TRAINING_METHOD_GUIDES.find(item => item.id === body.methodGuideId);
-  if (body.methodGuideId !== undefined) {
+  if (body.methodGuideId !== undefined && rawGuide === undefined) {
     if (role !== "technical_director") { res.sendStatus(403); return; }
     const [team] = await db.select({ section: teamsTable.clubSection }).from(teamsTable).where(and(
       eq(teamsTable.id, body.teamId ?? 0), eq(teamsTable.clubId, req.session.clubId!),
@@ -362,6 +400,7 @@ router.post("/training-sessions", requireAuth, async (req, res): Promise<void> =
       return;
     }
   }
+  if (rawGuide !== undefined && body.methodGuideId !== undefined && (!guide || guide.section !== rawGuide.section)) { res.status(400).json({error:"Modello non compatibile con il settore"}); return; }
   const [session] = await db.transaction(async tx=>{
     const values={...parsed.data,clubId:req.session.clubId!,createdByUserId:userId,sessionKind:body.sessionKind??"regular",sentToUserIds:body.sentToUserIds??null};
     if(values.sessionKind==="regular"&&!await consolidateSharedDrafts(tx,req.session.clubId!,null,sessionTeamIds(body.teamId,values.notes),parsed.data.scheduledAt,parsed.data.durationMinutes??90))return [];
@@ -406,7 +445,9 @@ router.post("/training-sessions/:id/adopt", requireAuth, async (req, res): Promi
   if (![sourceId, targetId].every(id => Number.isSafeInteger(id) && id > 0) || sourceId === targetId) { res.status(400).json({ error: "Seduta non valida" }); return; }
   const [source] = await db.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.id, sourceId), eq(trainingSessionsTable.clubId, clubId)));
   const target = await planningAccess(req, targetId, true);
-  if (!source || source.sessionKind !== "tipo" || !source.sentToUserIds?.includes(userId) || !target || target.sessionKind !== "regular" || !target.teamId || ["cancelled", "canceled"].includes(target.status)) { res.status(403).json({ error: "Proposta o seduta non accessibile" }); return; }
+  if (!source || source.sessionKind !== "tipo" || !(source.sentToUserIds?.includes(userId) || source.createdByUserId === userId || await canReadUniversalGuide(req,source)) || !target || target.sessionKind !== "regular" || !target.teamId || ["cancelled", "canceled"].includes(target.status)) { res.status(403).json({ error: "Proposta o seduta non accessibile" }); return; }
+  const sourceGuide=readGuideline(source.notes);
+  if(sourceGuide){const [team]=await db.select().from(teamsTable).where(and(eq(teamsTable.clubId,clubId),eq(teamsTable.id,target.teamId!)));if(team?.clubSection!==sourceGuide.section){res.status(403).json({error:"La linea guida appartiene a un altro settore"});return;}}
   if (source.teamId && !sessionTeamIds(target.teamId, target.notes).includes(source.teamId)) { res.status(403).json({ error: "La proposta appartiene a un’altra annata" }); return; }
   const links = await db.select().from(trainingSessionExercisesTable).where(eq(trainingSessionExercisesTable.trainingSessionId, sourceId));
   const requested = req.body.exerciseIds;
@@ -466,7 +507,7 @@ router.get("/training-sessions/:id", requireAuth, async (req, res): Promise<void
       hasTeamAccess &&
       (session.createdByUserId === req.session.userId! ||
         await canManageSession(session, req.session.clubId!, req.session.userId!, role) ||
-        (session.sessionKind === "tipo" && sentToCurrentUser));
+        (session.sessionKind === "tipo" && sentToCurrentUser) || await canReadUniversalGuide(req,session));
     if (!canSeeSession) {
       res.status(403).json({ error: "La seduta non è assegnata al tuo profilo" });
       return;
@@ -524,6 +565,15 @@ router.patch("/training-sessions/:id", requireAuth, async (req, res): Promise<vo
     updateData = { ...parsed.data };
   }
 
+  if ("guideline" in body) {
+    const guide=guidelineSchema.safeParse(body.guideline), old=readGuideline(existing.notes);
+    if(existing.sessionKind!=="tipo" || existing.createdByUserId!==userId || !guide.success || !(await resolveAllowedClubSections(req,guide.success?guide.data.section:undefined))?.includes(guide.success?guide.data.section:"")){res.status(400).json({error:"Linea guida non valida o non modificabile"});return;}
+    if(role!=="technical_director" && (!old || guide.data.sourceGuideId!==old.sourceGuideId || guide.data.principle!==old.principle || guide.data.section!==old.section)){res.sendStatus(403);return;}
+    if(guide.data.sourceGuideId!==old?.sourceGuideId){res.status(400).json({error:"Il collegamento alla linea guida originale non può essere cambiato"});return;}
+    updateData.notes=writeGuideline(guide.data);updateData.objectives=guide.data.principle;updateData.description=guide.data.objective;updateData.teamId=null;delete updateData.scheduledAt;updateData.location=null;
+  } else if(existing.sessionKind==="tipo" && readGuideline(existing.notes)) {
+    if("notes" in body || "objectives" in body || "description" in body || "teamId" in body || "scheduledAt" in body){res.status(400).json({error:"Modifica i contenuti dalla scheda linea guida"});return;}
+  } else if(typeof body.notes==="string"&&body.notes.includes(GUIDELINE_MARKER)){res.status(400).json({error:"Metadati della linea guida non validi"});return;}
   if(updateData.durationMinutes!=null&&(!Number.isInteger(updateData.durationMinutes)||Number(updateData.durationMinutes)<15||Number(updateData.durationMinutes)>300)){res.status(400).json({error:"La durata della seduta deve essere un numero intero tra 15 e 300 minuti"});return;}
   if (Object.keys(updateData).length === 0) {
     const enriched = await enrichSession(existing, { clubId, userId, role });
@@ -599,7 +649,7 @@ async function planningAccess(req: Parameters<typeof resolveAllowedClubSections>
     if(!CAN_CREATE_ROLES.includes(role)||!(await canManageSession(session,clubId,userId,role))) return null;
   } else if(!canViewAllClubTrainingSessions(role)) {
     const assigned=await canAccessTeamForRestrictedRole(clubId,userId,session.teamId)||await assignedTrainingProgram(clubId,userId,session);
-    const visible=session.createdByUserId===userId||await canManageSession(session,clubId,userId,role)||(session.sessionKind==="tipo"&&session.sentToUserIds?.includes(userId));
+    const visible=session.createdByUserId===userId||await canManageSession(session,clubId,userId,role)||(session.sessionKind==="tipo"&&session.sentToUserIds?.includes(userId))||await canReadUniversalGuide(req,session);
     if(!assigned||!visible) return null;
   }
   return session;
@@ -823,6 +873,28 @@ router.delete("/training-sessions/:id",requireAuth,async(req,res):Promise<void>=
 
 // ── Training Directives ──────────────────────────────────────────────────────
 
+let directiveTypesReady: Promise<unknown> | undefined;
+function ensureDirectiveTypes(){return directiveTypesReady ??= db.execute(sql`CREATE TABLE IF NOT EXISTS training_directive_types (club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE, label text NOT NULL, normalized_label text NOT NULL, PRIMARY KEY(club_id,normalized_label))`).catch(error=>{directiveTypesReady=undefined;throw error;});}
+router.get("/training-directive-types",requireAuth,async(req,res)=>{
+  if(req.session.role!=="technical_director"){res.sendStatus(403);return;}
+  await ensureDirectiveTypes();
+  const rows=resultRows<{label:string}>(await db.execute(sql`SELECT label FROM training_directive_types WHERE club_id=${req.session.clubId!} ORDER BY label`));
+  const previous=await db.select({type:trainingDirectivesTable.type}).from(trainingDirectivesTable).where(eq(trainingDirectivesTable.clubId,req.session.clubId!));
+  const defaults=DIRECTIVE_TYPES.map(([value,label])=>({value,label}));
+  const custom=[...rows.map(row=>row.label),...previous.map(row=>row.type)].filter(value=>!defaults.some(item=>item.value===value));
+  res.json([...defaults,...[...new Set(custom)].map(value=>({value,label:value}))]);
+});
+router.post("/training-directive-types",requireAuth,async(req,res)=>{
+  if(req.session.role!=="technical_director"){res.sendStatus(403);return;}
+  const label=typeof req.body.label==="string"?req.body.label.trim().replace(/\s+/g," ").normalize("NFC"):"";
+  if(!label||label.length>80){res.status(400).json({error:"Inserisci una tipologia da 1 a 80 caratteri"});return;}
+  const existing=DIRECTIVE_TYPES.find(([,text])=>text.toLocaleLowerCase("it")===label.toLocaleLowerCase("it"));
+  if(existing){res.json({value:existing[0],label:existing[1]});return;}
+  await ensureDirectiveTypes();
+  const rows=resultRows<{label:string}>(await db.execute(sql`INSERT INTO training_directive_types(club_id,label,normalized_label) VALUES(${req.session.clubId!},${label},${label.toLocaleLowerCase("it")}) ON CONFLICT(club_id,normalized_label) DO UPDATE SET label=training_directive_types.label RETURNING label`));
+  res.status(201).json({value:rows[0].label,label:rows[0].label});
+});
+
 // GET directives (TD gets all they created; others get those sent to them)
 router.get("/training-directives", requireAuth, async (req, res): Promise<void> => {
   const role = req.session.role ?? "";
@@ -877,6 +949,16 @@ router.post("/training-directives", requireAuth, async (req, res): Promise<void>
     return;
   }
 
+  const period=directivePeriodSchema.safeParse(req.body.period);
+  // Old API callers can retain a valid single reference date; new directives require a period.
+  if(!period.success && (req.body.period!==undefined || !directiveDate.safeParse(body.scheduledFor).success)){res.status(400).json({error:"Indica un periodo valido dal/al"});return;}
+  if(typeof body.title!=="string"||!body.title.trim()||body.title.length>160||typeof body.message!=="string"||!body.message.trim()||body.message.length>12000000||!body.sentToUserIds.length||body.sentToUserIds.some(id=>!Number.isSafeInteger(id)||id<=0)||typeof (body.type??"general")!=="string"||(body.type??"").length>80){res.status(400).json({error:"Completa titolo, tipologia, messaggio e destinatari"});return;}
+  const members=await db.select({id:clubMembershipsTable.userId}).from(clubMembershipsTable).where(and(eq(clubMembershipsTable.clubId,req.session.clubId!),inArray(clubMembershipsTable.userId,body.sentToUserIds),inArray(clubMembershipsTable.role,STAFF_RESTRICTED_ROLES)));
+  if(new Set(members.map(row=>row.id)).size!==new Set(body.sentToUserIds).size){res.status(400).json({error:"Destinatari non validi per questa società"});return;}
+  if(period.success&&period.data.guideSessionId){
+    const [source]=await db.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,req.session.clubId!),eq(trainingSessionsTable.id,period.data.guideSessionId)));
+    if(!source||source.sessionKind!=="tipo"||body.sentToUserIds.some(id=>source.createdByUserId!==id&&!source.sentToUserIds?.includes(id))){res.status(400).json({error:"Scegli una linea guida accessibile a tutti i destinatari"});return;}
+  }
   const [directive] = await db
     .insert(trainingDirectivesTable)
     .values({
@@ -886,7 +968,7 @@ router.post("/training-directives", requireAuth, async (req, res): Promise<void>
       message: body.message,
       type: body.type ?? "general",
       sentToUserIds: body.sentToUserIds,
-      scheduledFor: body.scheduledFor ?? null,
+      scheduledFor: period.success ? JSON.stringify(period.data) : body.scheduledFor ?? null,
     })
     .returning();
 

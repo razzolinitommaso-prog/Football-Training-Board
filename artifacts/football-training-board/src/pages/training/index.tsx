@@ -1,3 +1,5 @@
+import { GuidelineEditor, GuidelineContent } from "@/components/training/GuidelineEditor";
+import { readGuideline, directiveGuideId, directivePeriodSchema, directivePeriodLabel, directiveTypeLabel, DIRECTIVE_TYPES } from "@workspace/api-zod";
 import {ExportFileLink} from "@/components/export-file-link";
 import {syncExerciseBoardRoster,boardPlayerIds} from "@workspace/api-zod";
 import { motorTestCatalog, motorDiagramImage, motorTestBoard, type MotorTestId } from "@workspace/api-zod";
@@ -443,7 +445,7 @@ function emptyExerciseFormFromSession(session: TrainingSession, existingCount: n
     playersRequired: "",
     equipment: "",
     teamId: session.teamId ? String(session.teamId) : "",
-    trainingDay: toDateInputValue(session.scheduledAt),
+    trainingDay: session.sessionKind==="tipo"?"":toDateInputValue(session.scheduledAt),
     trainingSession: inheritedTrainingSession,
     trainingPhase: "",
     principio: normalizePrincipio(session.objectives),
@@ -662,7 +664,7 @@ function typeBadge(kind: string) {
 function directiveTypeBadge(t: string) {
   if (t === "test") return <Badge className="bg-purple-100 text-purple-700 border-purple-200 text-[10px]">Test</Badge>;
   if (t === "training") return <Badge className="bg-blue-100 text-blue-700 border-blue-200 text-[10px]">Allenamento</Badge>;
-  return <Badge variant="secondary" className="text-[10px]">Generale</Badge>;
+  return <Badge variant="secondary" className="text-[10px]">{directiveTypeLabel(t)}</Badge>;
 }
 
 function roleLabel(role: string) {
@@ -968,7 +970,7 @@ function SessionCard({
         <div className="space-y-1 text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5">
             <Calendar className="w-3 h-3" />
-            <span>{session.sessionKind === "tipo" ? "Riferimento: " : ""}{fmtDate(session.scheduledAt)}</span>
+            <span>{session.sessionKind === "tipo" ? "Modello riutilizzabile · senza calendario" : fmtDate(session.scheduledAt)}</span>
           </div>
           {session.durationMinutes && (
             <div className="flex items-center gap-1.5">
@@ -1084,7 +1086,13 @@ function RecipientSelector({
 
 // ── Create Session Dialog ──────────────────────────────────────────────────
 
-function CreateSessionDialog({
+function CreateSessionDialog(props: Parameters<typeof OperationalCreateSessionDialog>[0]) {
+  const {section}=useAuth();
+  if(!props.open)return null;
+  if(props.isTD)return <GuidelineEditor section={section} methodGuideId={props.initialDraft?.methodGuideId} onClose={props.onClose} onSaved={created=>{props.onCreated();props.onCreatedSession?.(created);}}/>;
+  return <OperationalCreateSessionDialog {...props}/>;
+}
+function OperationalCreateSessionDialog({
   open, onClose, onCreated, onCreatedSession, members, isTD, teams, initialDraft,
 }: {
   open: boolean;
@@ -1333,7 +1341,12 @@ function CreateSessionDialog({
   );
 }
 
-function EditSessionDialog({
+function EditSessionDialog(props: Parameters<typeof OperationalEditSessionDialog>[0]) {
+  const {section}=useAuth();
+  if(props.session.sessionKind==="tipo")return <GuidelineEditor session={props.session} section={section} inline={props.inline} onDirtyChange={props.onDirtyChange} onClose={props.onClose} onSaved={()=>props.onSaved()}/>;
+  return <OperationalEditSessionDialog {...props}/>;
+}
+function OperationalEditSessionDialog({
   session,
   onClose,
   onSaved,
@@ -1601,11 +1614,25 @@ function DirectiveDialog({
   const [message, setMessage] = useState("");
   const [type, setType] = useState("general");
   const [scheduledFor, setScheduledFor] = useState("");
+  const [validUntil,setValidUntil]=useState("");
+  const [newType,setNewType]=useState("");
+  const [referenceGuide,setReferenceGuide]=useState("");
+  const guideQuery=useQuery<TrainingSession[]>({queryKey:["directive-guidelines"],queryFn:()=>apiFetch("/api/training-sessions"),enabled:open});
+  const qc=useQueryClient();
+  const {club,user}=useAuth();
+  const typeKey=["training-directive-types",club?.id,user?.id];
+  const typeQuery=useQuery<{value:string;label:string}[]>({queryKey:typeKey,queryFn:()=>apiFetch("/api/training-directive-types"),enabled:open});
+  async function addType(){
+    if(!newType.trim()||loading)return;
+    setLoading(true);
+    try{const saved=await apiFetch("/api/training-directive-types",{method:"POST",body:JSON.stringify({label:newType})});qc.setQueryData<{value:string;label:string}[]>(typeKey,old=>[...(old??DIRECTIVE_TYPES.map(([value,label])=>({value,label}))).filter(item=>item.value!==saved.value),saved]);setType(saved.value);setNewType("");toast({title:"Tipologia memorizzata nel menu della società"});}
+    catch(error){toast({title:"Tipologia non salvata",description:error instanceof Error?error.message:undefined,variant:"destructive"});}finally{setLoading(false);}
+  }
   const [recipients, setRecipients] = useState<number[]>([]);
   const [attachments, setAttachments] = useState<DirectiveAttachment[]>([]);
   const [loading, setLoading] = useState(false);
 
-  function reset() { setTitle(""); setMessage(""); setType("general"); setScheduledFor(""); setRecipients([]); setAttachments([]); }
+  function reset() { setTitle(""); setMessage(""); setType("general"); setScheduledFor(""); setValidUntil("");setNewType("");setReferenceGuide(""); setRecipients([]); setAttachments([]); }
 
   async function onFileSelect(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
@@ -1639,7 +1666,9 @@ function DirectiveDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title || !message) return;
+    if (!title.trim() || !message.trim()) return;
+    const period=directivePeriodSchema.safeParse({from:scheduledFor,until:validUntil,...(referenceGuide?{guideSessionId:Number(referenceGuide)}:{})});
+    if(!period.success){toast({title:"Indica un periodo valido dal/al",variant:"destructive"});return;}
     if (recipients.length === 0) {
       toast({ title: "Seleziona almeno un destinatario", variant: "destructive" });
       return;
@@ -1649,7 +1678,7 @@ function DirectiveDialog({
       const payloadMessage = composeDirectiveMessage(message, attachments);
       await apiFetch("/api/training-directives", {
         method: "POST",
-        body: JSON.stringify({ title, message: payloadMessage, type, scheduledFor: scheduledFor || null, sentToUserIds: recipients }),
+        body: JSON.stringify({ title, message: payloadMessage, type, period:period.data, sentToUserIds: recipients }),
       });
       onCreated();
       onClose();
@@ -1672,30 +1701,26 @@ function DirectiveDialog({
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 pt-2">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Titolo <span className="text-destructive">*</span></Label>
               <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Es. Lavoro tattico settimana" required />
             </div>
             <div className="space-y-2">
               <Label>Tipo</Label>
-              <Select value={type} onValueChange={setType}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="general">Generale</SelectItem>
-                  <SelectItem value="training">Allenamento</SelectItem>
-                  <SelectItem value="test">Test / Valutazione</SelectItem>
-                </SelectContent>
-              </Select>
+              <select aria-label="Tipologia direttiva" className="min-h-10 w-full rounded-md border bg-background px-3 text-base" value={type} onChange={e=>setType(e.target.value)}>{(typeQuery.data??DIRECTIVE_TYPES.map(([value,label])=>({value,label}))).map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select>
             </div>
           </div>
+          <div className="flex flex-wrap items-end gap-2"><label className="min-w-0 flex-1 text-sm">Nuova tipologia<Input value={newType} maxLength={80} onChange={e=>setNewType(e.target.value)} placeholder="Aggiungi una voce al menu"/></label><Button type="button" variant="outline" disabled={loading||!newType.trim()} onClick={()=>void addType()}>Salva tipologia</Button></div>
+          {typeQuery.isError&&<p role="alert" className="text-sm text-destructive">Impossibile caricare le tipologie salvate. Riprova riaprendo la scheda.</p>}
+          <label className="block space-y-2 text-sm">Linea guida di riferimento (facoltativa)<select className="min-h-10 w-full rounded-md border bg-background px-3 text-base" value={referenceGuide} onChange={e=>setReferenceGuide(e.target.value)}><option value="">Nessun collegamento</option>{guideQuery.data?.filter(item=>item.sessionKind==="tipo"&&!readGuideline(item.notes)?.sourceGuideId).map(item=><option key={item.id} value={String(item.id)}>{item.title}</option>)}</select></label>
           <div className="space-y-2">
             <Label>Messaggio <span className="text-destructive">*</span></Label>
             <Textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Descrivi le direttive da seguire..." rows={4} required />
           </div>
           <div className="space-y-2">
-            <Label>Data di riferimento (opzionale)</Label>
-            <Input type="date" value={scheduledFor} onChange={e => setScheduledFor(e.target.value)} />
+            <Label>Periodo di validità *</Label>
+            <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Dal<Input type="date" value={scheduledFor} required onChange={e => setScheduledFor(e.target.value)} /></label><label className="text-sm">Al<Input type="date" value={validUntil} min={scheduledFor||undefined} required onChange={e=>setValidUntil(e.target.value)}/></label></div>
           </div>
           <div className="space-y-2">
             <Label className="flex items-center gap-1.5">
@@ -1770,10 +1795,10 @@ function DirectivesBanner({ directives, onDismiss }: { directives: TrainingDirec
                     <p className="text-sm font-semibold">{d.title}</p>
                     {directiveTypeBadge(d.type)}
                     {d.scheduledFor && (
-                      <span className="text-[10px] text-muted-foreground">{fmtShortDate(d.scheduledFor)}</span>
+                      <span className="text-[10px] text-muted-foreground">{directivePeriodLabel(d.scheduledFor)}</span>
                     )}
                   </div>
-                  <p className="text-sm text-foreground/80">{parsed.text}</p>
+                  <p className="whitespace-pre-wrap text-sm text-foreground/80">{parsed.text}</p>{directiveGuideId(d.scheduledFor)&&<Link className="mt-2 inline-block text-sm text-primary underline" href={`/training?sessionId=${directiveGuideId(d.scheduledFor)}`}>Consulta linea guida ed esempio</Link>}
                   {parsed.attachments.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {parsed.attachments.map((file, idx) => (
@@ -2217,7 +2242,7 @@ function SessionDetailsDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Calendar className="w-4 h-4" />
-            Scheda seduta - {session.title}
+            {session.sessionKind==="tipo"?"Linea guida / proposta":"Scheda seduta"} - {session.title}
           </DialogTitle>
           <div className="flex flex-wrap items-center gap-2">
           {session.sessionKind === "regular" && <Button type="button" variant="outline" size="sm" className="w-fit" onClick={openAttendance}><UserCheck className="mr-2 h-4 w-4" />Presenze</Button>}
@@ -2254,6 +2279,7 @@ function SessionDetailsDialog({
           </DialogContent>
         </Dialog>
 
+        {session.sessionKind==="tipo"&&<GuidelineContent notes={session.notes} description={session.description}/>}
         <StationOrganization sessionId={session.sessionKind !== "tipo" ? session.id : undefined} activities={stationActivities} blockedPlayerIds={blockedPlayerIds} attendanceLoading={participants.isLoading||participants.isError} teamId={session.teamId} teamIds={sessionTeamIds(session.teamId,session.notes)} saved={planQuery.data?.rotations} version={planQuery.data?.version} readOnly={readOnly||planQuery.isLoading||planQuery.isError} onDirtyChange={setRotationDirty} onSave={async(rotations,recalculate,version)=>{await apiFetch(`/api/training-sessions/${session.id}/planning`,{method:"PUT",body:JSON.stringify({recoveries,recalculate,rotations,version})});setRecoveriesDirty(false);await qc.invalidateQueries({queryKey:["/api/training-sessions",session.id,"planning"]});toast({title:"Organizzazione delle stazioni salvata"});}} onPreviewChange={setRotationPreview}>
         {({toolbar,stations})=><TrainingSessionOverview
           editor={editingMetadata&&canEditMetadata?<EditSessionDialog key={session.id} inline onDirtyChange={setMetadataDirty} session={session} teams={teams} onClose={()=>{setEditingMetadata(false);setMetadataDirty(false);}} onSaved={()=>{setMetadataDirty(false);void qc.invalidateQueries({queryKey:["/api/training-sessions"]});}}/>:undefined}
@@ -2271,15 +2297,15 @@ function SessionDetailsDialog({
             )}
           </>}
           phaseRecoveries={[0,1].map(index=><div key={index} className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed p-3 text-sm"><Label htmlFor={`recovery-${session.id}-${index}`}>Recupero tra fase {index+1} e {index+2}</Label><Input id={`recovery-${session.id}-${index}`} aria-label={`Recupero tra fase ${index+1} e ${index+2}`} className="w-20" type="number" min={0} max={300} step={1} disabled={readOnly||planQuery.isLoading||planQuery.isError||savePlan.isPending} value={recoveries[index]} onChange={e=>{const value=Number(e.target.value);if(Number.isFinite(value)&&value>=0&&value<=300){setRecoveries(previous=>index===0?[value,previous[1]]:[previous[0],value]);setRecoveriesDirty(true);}}}/><span>min</span></div>)}
-          metadata={editingMetadata&&canEditMetadata?[]:[
+          metadata={editingMetadata&&canEditMetadata?[]:session.sessionKind==="tipo"?[{label:"Modello",value:"Senza data, giorno o orario"},{label:"Durata indicativa",value:`${session.durationMinutes??90} min`}]:[
             { label: "Giorno", value: format(new Date(session.scheduledAt), "EEEE", { locale: itLocale }) },
             { label: "Data", value: format(new Date(session.scheduledAt), "dd/MM/yyyy") },
             { label: "Ora", value: format(new Date(session.scheduledAt), "HH:mm") },
             { label: "Durata seduta", value: session.durationMinutes ? `${session.durationMinutes} min` : "Da indicare" },
           ]}
-          badges={<>{statusBadge(session.status)}{typeBadge(session.sessionKind)}</>}
+          badges={<>{session.sessionKind!=="tipo"&&statusBadge(session.status)}{typeBadge(session.sessionKind)}</>}
           principle={principioLabel(session.objectives) || "Da indicare"}
-          slot={trainingSessionLabel(getSessionTrainingSession(session), t)}
+          slot={session.sessionKind==="tipo"?null:trainingSessionLabel(getSessionTrainingSession(session), t)}
           exercises={linkedExercises.map(link => ({
             id: link.id,
             title: link.exercise?.title ?? "Stazione non trovata",
@@ -2496,7 +2522,7 @@ function SessionDetailsDialog({
 
                 <TabsContent value="info" className="space-y-4 pt-4">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <div className="space-y-2">
+                    <div hidden={session.sessionKind==="tipo"} className="space-y-2">
                       <Label className="flex items-center gap-1.5"><CalendarDays className="w-3.5 h-3.5" /> Giorno allenamento</Label>
                       <Input
                         type="date"
@@ -2504,7 +2530,7 @@ function SessionDetailsDialog({
                         onChange={(e) => setExerciseForm((prev) => ({ ...prev, trainingDay: e.target.value }))}
                       />
                     </div>
-                    <div className="space-y-2">
+                    <div hidden={session.sessionKind==="tipo"} className="space-y-2">
                       <Label className="flex items-center gap-1.5"><CalendarDays className="w-3.5 h-3.5" /> Seduta allenamento</Label>
                       <Select value={exerciseForm.trainingSession || "_none"} onValueChange={(v) => setExerciseForm((prev) => ({ ...prev, trainingSession: v === "_none" ? "" : v }))}>
                         <SelectTrigger><SelectValue placeholder="Seleziona seduta" /></SelectTrigger>
@@ -2944,6 +2970,7 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
   const [commentSession, setCommentSession] = useState<TrainingSession | null>(null);
   const [detailsSession, setDetailsSession] = useState<TrainingSession | null>(null);
   const [directiveOpen, setDirectiveOpen] = useState(false);
+  const [proposalSource,setProposalSource]=useState<TrainingSession|null>(null);
   const [dismissedDirectives, setDismissedDirectives] = useState<number[]>([]);
   const initialSessionHandledRef = useRef(false);
   const initialSessionId = useMemo(() => {
@@ -3011,7 +3038,7 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
   function invalidateSessions() { qc.invalidateQueries({ queryKey: ["/api/training-sessions"] }); }
   function invalidateDirectives() { qc.invalidateQueries({ queryKey: ["/api/training-directives"] }); }
 
-  const sessions = (sessionsQuery.data ?? []).filter(s => !technicalScope.enabled || (s.teamId == null ? !section&&!technicalScope.teamId : technicalScope.teams.some(t => sessionTeamIds(s.teamId,s.notes).includes(t.id)&&(!section||t.clubSection===section)&&(!technicalScope.teamId||t.id===technicalScope.teamId))));
+  const sessions = (sessionsQuery.data ?? []).filter(s => !technicalScope.enabled || (s.teamId == null ? (s.sessionKind==="tipo"&&readGuideline(s.notes)?(!section||readGuideline(s.notes)?.section===section):!section&&!technicalScope.teamId) : technicalScope.teams.some(t => sessionTeamIds(s.teamId,s.notes).includes(t.id)&&(!section||t.clubSection===section)&&(!technicalScope.teamId||t.id===technicalScope.teamId))));
   const directives = directivesQuery.data ?? [];
   const members = membersQuery.data ?? [];
   const teams = (teamsQuery.data ?? []).filter(team => (!section || team.clubSection === section) && (!technicalScope.enabled || technicalScope.teams.some(t=>t.id===team.id)&&(!technicalScope.teamId||team.id===technicalScope.teamId)));
@@ -3075,7 +3102,7 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
   const normalizedTdExerciseSearch = tdExerciseSearch.trim().toLowerCase();
   const filteredSessionsForTD = sessions
     .filter(s => s.sessionKind !== "regular" || s.teamId !== null)
-    .filter(s => { const date = new Date(s.scheduledAt); return Number.isFinite(date.getTime()) && format(date,"yyyy-MM-dd") >= tdFrom && format(date,"yyyy-MM-dd") <= tdTo; })
+    .filter(s => { if(s.sessionKind==="tipo")return true; const date = new Date(s.scheduledAt); return Number.isFinite(date.getTime()) && format(date,"yyyy-MM-dd") >= tdFrom && format(date,"yyyy-MM-dd") <= tdTo; })
     .filter((s) => matchesSessionSearch(s, normalizedTdSessionSearch))
     .filter((s) => {
       if (!normalizedTdExerciseSearch) return true;
@@ -3147,7 +3174,7 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
     return true;
   });
   const tipoReceived = sessions.filter(s =>
-    s.sessionKind === "tipo" && s.sentToUserIds?.includes(userId ?? 0)
+    s.sessionKind === "tipo" && (s.sentToUserIds?.includes(userId ?? 0) || s.createdByUserId === userId || !!readGuideline(s.notes)&&!readGuideline(s.notes)?.sourceGuideId)
   );
 
   function renderSessionsCalendar() {
@@ -3490,10 +3517,10 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
                           <p className="font-semibold text-sm">{d.title}</p>
                           {directiveTypeBadge(d.type)}
                           {d.scheduledFor && (
-                            <span className="text-[10px] text-muted-foreground">Ref: {fmtShortDate(d.scheduledFor)}</span>
+                            <span className="text-[10px] text-muted-foreground">{directivePeriodLabel(d.scheduledFor)}</span>
                           )}
                         </div>
-                        <p className="text-sm text-foreground/80">{d.message}</p>
+                        <p className="whitespace-pre-wrap text-sm text-foreground/80">{parseDirectiveMessage(d.message).text}</p>{directiveGuideId(d.scheduledFor)&&<Link className="inline-block text-sm text-primary underline" href={`/training?sessionId=${directiveGuideId(d.scheduledFor)}`}>Consulta linea guida ed esempio</Link>}
                         <p className="text-[10px] text-muted-foreground">
                           Inviata il {fmtShortDate(d.createdAt)} · {d.sentToUserIds.length} destinatari
                         </p>
@@ -3538,7 +3565,7 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
         )}
         {detailsSession && (
           <SessionDetailsDialog onDeleteSession={()=>deleteMutation.mutate(detailsSession.id)} initialAddPhase={createdPhase} session={detailsSession} onClose={() => {setDetailsSession(null);setCreatedPhase(undefined);if(returnToTests)navigateBack(returnToTests);}} teams={teams}
-            readOnly={isTD ? !(detailsSession.sessionKind === "tipo" && detailsSession.createdByUserId === userId) : detailsSession.sessionKind === "tipo" || !(detailsSession.canEdit === true || detailsSession.createdByUserId === userId)}
+            readOnly={isTD ? !(detailsSession.sessionKind === "tipo" && detailsSession.createdByUserId === userId) : detailsSession.sessionKind === "tipo" && detailsSession.createdByUserId !== userId || !(detailsSession.canEdit === true || detailsSession.createdByUserId === userId)}
             onEditSession={() => { setEditingSession(detailsSession); setDetailsSession(null); }} />
         )}
         {editingSession && (
@@ -3748,7 +3775,8 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
       {tipoReceived.length > 0 && <section className="space-y-3">
         <h2 className="text-lg font-semibold">Proposte del direttore tecnico</h2>
         <p className="text-sm text-muted-foreground">Consulta le linee guida e scegli se adottarle, interamente o per singole stazioni.</p>
-        <div className="grid gap-4 md:grid-cols-2">{tipoReceived.map(source => <Card key={source.id}><CardContent className="space-y-3 p-5"><h3 className="font-semibold">{source.title}</h3><p className="text-xs text-muted-foreground">{source.teamName ?? "Proposta comune"}</p><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setDetailsSession(source)}>Consulta proposta</Button><AdoptTrainingProposal source={source} sessions={sessions} onAdopted={id=>{const target=sessions.find(s=>s.id===id);if(target)setDetailsSession(target);}} /></div></CardContent></Card>)}</div>
+        {proposalSource&&<GuidelineEditor source={proposalSource} section={readGuideline(proposalSource.notes)?.section} onClose={()=>setProposalSource(null)} onSaved={created=>{invalidateSessions();setDetailsSession(created);}}/>}
+        <div className="grid gap-4 md:grid-cols-2">{tipoReceived.map(source => <Card key={source.id}><CardContent className="space-y-3 p-5"><h3 className="font-semibold">{source.title}</h3><p className="text-xs text-muted-foreground">{readGuideline(source.notes)?.sourceGuideId?"La mia proposta sul principio":"Linea guida del DT · senza calendario"}</p><GuidelineContent notes={source.notes} description={source.description}/><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setDetailsSession(source)}>Consulta proposta</Button>{readGuideline(source.notes)&&!readGuideline(source.notes)?.sourceGuideId&&source.createdByUserId!==userId&&<Button variant="outline" onClick={()=>setProposalSource(source)}>Prepara una mia proposta</Button>}<AdoptTrainingProposal source={source} sessions={sessions} onAdopted={id=>{const target=sessions.find(s=>s.id===id);if(target)setDetailsSession(target);}} /></div></CardContent></Card>)}</div>
       </section>}
       <CreateSessionDialog
         open={createOpen} onClose={() => setCreateOpen(false)}
@@ -3766,7 +3794,7 @@ export default function TrainingPage({ section: pageSection }: TrainingPageProps
           session={detailsSession}
           onClose={() => {setDetailsSession(null);setCreatedPhase(undefined);if(returnToTests)navigateBack(returnToTests);}}
           teams={teams}
-          readOnly={isTD ? !(detailsSession.sessionKind === "tipo" && detailsSession.createdByUserId === userId) : detailsSession.sessionKind === "tipo" || !(detailsSession.canEdit === true || detailsSession.createdByUserId === userId)}
+          readOnly={isTD ? !(detailsSession.sessionKind === "tipo" && detailsSession.createdByUserId === userId) : detailsSession.sessionKind === "tipo" && detailsSession.createdByUserId !== userId || !(detailsSession.canEdit === true || detailsSession.createdByUserId === userId)}
           onEditSession={() => { setEditingSession(detailsSession); setDetailsSession(null); }}
         />
       )}

@@ -40,6 +40,12 @@ export const trainingDirectivesTable = pgTable("training_directives", {
 
 export type TrainingDirective = typeof trainingDirectivesTable.$inferSelect;
 
+export const trainingDirectiveTypesTable = pgTable("training_directive_types", {
+  clubId: integer("club_id").notNull().references(() => clubsTable.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  normalizedLabel: text("normalized_label").notNull(),
+}, table => [primaryKey({ columns: [table.clubId, table.normalizedLabel] })]);
+
 export const insertTrainingSessionSchema = createInsertSchema(trainingSessionsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertTrainingSession = z.infer<typeof insertTrainingSessionSchema>;
 export type TrainingSession = typeof trainingSessionsTable.$inferSelect;

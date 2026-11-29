@@ -219,6 +219,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
 
+    if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call});return;}
     if(process.argv.includes("--mobile-downloads")){await require("./test-mobile-downloads.cjs")({base,call});return;}
     if(process.argv.includes("--late-availability")){await require("./test-parent-late-availability.cjs")({pg,base,call});return;}
     if(process.argv.includes("--report-scores")){await require('./test-report-scores.cjs')({pg,base,call,plan});return;}

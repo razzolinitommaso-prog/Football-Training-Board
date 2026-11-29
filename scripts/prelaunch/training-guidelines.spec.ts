@@ -1,0 +1,41 @@
+import {test,expect} from '@playwright/test';
+for(const width of [390,1280])test(`DT timeless guidance and company directive types ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:900});
+  await page.goto('/training?role=technical_director&scenario=guidelines&view=guidelines');
+  // The guide remains visible even though its historical timestamp is outside the current season.
+  await expect(page.getByRole('heading',{name:'Guida per principio',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Nuova linea guida',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.locator('input[type=date],input[type=time]')).toHaveCount(0);
+  await expect(dialog.getByText('Prima dell’appello',{exact:false})).toHaveCount(0);
+  await dialog.getByRole('combobox',{name:'Principio della linea guida'}).selectOption('ftb1:scuola_calcio:8d68906558ae');
+  await dialog.getByLabel('Titolo',{exact:true}).fill('Guida di collaudo');
+  await dialog.getByLabel('Cosa vogliamo sviluppare e perché').fill('Obiettivo spiegato dal DT');
+  await dialog.getByRole('button',{name:'Salva linea guida',exact:true}).click();
+  await expect(page.getByText('Linea guida salvata',{exact:true})).toBeVisible();
+  await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Direttiva',exact:true}).click();
+  const directive=page.getByRole('dialog');
+  await directive.getByLabel('Nuova tipologia',{exact:true}).fill('Tecnica specifica');
+  await directive.getByRole('button',{name:'Salva tipologia',exact:true}).click();
+  await expect(directive.getByRole('combobox',{name:'Tipologia direttiva'})).toHaveValue('Tecnica specifica');
+  await directive.locator('input[placeholder="Es. Lavoro tattico settimana"]').fill('Direttiva di dicembre');
+  await directive.locator('textarea').fill('Indicazioni del periodo');
+  await directive.getByLabel('Dal',{exact:true}).fill('2026-12-01');
+  await directive.getByLabel('Al',{exact:true}).fill('2026-12-15');
+  await directive.getByRole('checkbox').first().check();
+  await directive.getByRole('button',{name:'Invia direttiva',exact:true}).click();
+  await expect(page.getByText('Direttiva inviata',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+2);
+});
+test('Coach creates a separate undated proposal and retains the DT objective',async({page})=>{
+  await page.goto('/training?role=coach&scenario=guidelines');
+  await page.getByRole('button',{name:'Prepara una mia proposta',exact:true}).click();
+  const dialog=page.getByRole('dialog');await expect(dialog.getByText('Obiettivo del DT da preservare',{exact:true})).toBeVisible();
+  await expect(dialog.locator('input[type=date],input[type=time]')).toHaveCount(0);
+  await expect(dialog.getByRole('combobox',{name:'Principio della linea guida'})).toBeDisabled();
+  await dialog.getByLabel('Titolo',{exact:true}).fill('La proposta autonoma');
+  await dialog.getByLabel('Come sviluppo l’obiettivo della linea guida').fill('Le mie attività coerenti col principio');
+  await dialog.getByRole('button',{name:'Salva la mia proposta',exact:true}).click();
+  await expect(page.getByText('Proposta salvata e condivisa con il DT',{exact:true})).toBeVisible();
+});

@@ -1,3 +1,4 @@
+import { canReadUniversalGuide } from "../lib/training-guideline-access";
 import { isArchivedPlayer } from "@workspace/api-zod";
 import { assignedTrainingProgram } from "../lib/training-program-access";
 import { Router, type IRouter } from "express";
@@ -621,7 +622,7 @@ router.get("/training-sessions/:id/exercises", requireAuth, async (req, res): Pr
   if(!session){res.status(403).json({error:"Seduta non accessibile"});return;}
   const sections=await resolveAllowedClubSections(req,undefined);
   if(session.teamId){const [team]=await db.select().from(teamsTable).where(and(eq(teamsTable.id,session.teamId),eq(teamsTable.clubId,clubId)));if(!team||(sections&&!sections.includes(team.clubSection))){res.status(403).json({error:"Seduta non accessibile"});return;}}
-  if(!isClubWideListRole(role)&&(!STAFF_RESTRICTED_ROLES.includes(role)||!(await canAccessTeamForRestrictedRole(clubId,userId,session.teamId)||await assignedTrainingProgram(clubId,userId,session))||(!session.teamId&&session.createdByUserId!==userId&&!session.sentToUserIds?.includes(userId)))){res.status(403).json({error:"Seduta non accessibile"});return;}
+  if(!isClubWideListRole(role)&&(!STAFF_RESTRICTED_ROLES.includes(role)||!(await canAccessTeamForRestrictedRole(clubId,userId,session.teamId)||await assignedTrainingProgram(clubId,userId,session))||(!session.teamId&&session.createdByUserId!==userId&&!session.sentToUserIds?.includes(userId)&&!await canReadUniversalGuide(req,session)))){res.status(403).json({error:"Seduta non accessibile"});return;}
   const attendance=await readSessionEligibility(clubId,session);
   const sharedEditable=STAFF_RESTRICTED_ROLES.includes(role)&&await assignedTrainingProgram(clubId,userId,session);
   const links = await db.select().from(trainingSessionExercisesTable)
