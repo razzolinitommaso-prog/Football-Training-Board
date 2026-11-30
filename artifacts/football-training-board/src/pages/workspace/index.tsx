@@ -50,6 +50,13 @@ export default function WorkspacePage() {
 
   const SECTIONS = [
     {
+      key:"dirigenti",label:language==="it"?"Dirigenti":"Team managers",
+      description:language==="it"?"Convocazioni e verifica dei resoconti partita":"Callups and match report verification",
+      icon:Users,iconBg:"bg-emerald-500/10",iconColor:"text-emerald-400",
+      border:"border-emerald-500/20 hover:border-emerald-400/40",gradient:"from-emerald-600/20 to-emerald-600/5",glow:"hover:shadow-emerald-500/10",
+      href:directClubId?`/dirigenti/login?clubId=${directClubId}`:"/dirigenti/login",
+    },
+    {
       key:"genitori",label:language==="it"?"Genitori":"Parents",
       description:language==="it"?"Presenze, disponibilità, comunicazioni e percorso di tuo figlio":"Attendance, availability, messages and your child's progress",
       icon:Heart,iconBg:"bg-emerald-500/10",iconColor:"text-emerald-400",
@@ -172,29 +179,19 @@ export default function WorkspacePage() {
           </p>
         </div>
 
-        <div className="mb-6 grid gap-3 sm:grid-cols-2">
-          {[
-            { path: "/dirigenti/login", icon: Users, title: language === "it" ? "Accedi come dirigente" : "Team manager sign-in" },
-          ].map(({ path, icon: Icon, title }) => (
-            <Link key={path} href={directClubId ? `${path}?clubId=${directClubId}` : path}
-              className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 font-medium hover:bg-emerald-500/20">
-              <Icon className="h-5 w-5 text-emerald-400" />{title}<ChevronRight className="ml-auto h-4 w-4" />
-            </Link>
-          ))}
-        </div>
         {/* Existing sector-specific entry points */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid auto-rows-fr grid-cols-1 items-stretch gap-4 sm:grid-cols-2">
           {SECTIONS.map((section) => (
-            <Link key={section.key} href={section.href}>
+            <Link key={section.key} href={section.href} className="block h-full min-w-0">
               <div
-                className={`group relative rounded-2xl border ${section.border} bg-gradient-to-br ${section.gradient} p-6 cursor-pointer transition-all duration-200 hover:scale-[1.02] hover:shadow-xl ${section.glow}`}
+                className={`group relative h-full rounded-2xl border ${section.border} bg-gradient-to-br ${section.gradient} p-4 sm:p-6 cursor-pointer transition-all duration-200 hover:scale-[1.02] hover:shadow-xl ${section.glow}`}
               >
                 <div className="flex items-start gap-4">
                   <div className={`w-12 h-12 rounded-xl ${section.iconBg} flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform`}>
                     <section.icon className={`w-6 h-6 ${section.iconColor}`} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-bold text-lg mb-1 text-white">{section.label}</h3>
+                    <h3 className="mb-1 break-words text-lg font-bold text-white [overflow-wrap:anywhere]">{section.label}</h3>
                     <p className="text-gray-400 text-sm leading-relaxed">{section.description}</p>
                   </div>
                   <ChevronRight className={`w-5 h-5 ${section.iconColor} mt-1 group-hover:translate-x-1 transition-transform shrink-0`} />

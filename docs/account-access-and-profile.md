@@ -33,7 +33,7 @@ Le vecchie righe con il solo nome richiedono di allegare il file di nuovo.
 
 ## Ingressi Genitori e Dirigenti, compatibilità delle credenziali
 
-Il workspace presenta Genitori come card dell'area, con descrizione e collegamento alla società selezionata. Il precedente collegamento generico Accedi come membro è sostituito da Accedi come dirigente verso il login specifico dei dirigenti, mantenendo gli altri ingressi di settore e le vecchie URL utilizzabili.
+Il workspace presenta sei card uniformi: Dirigenti, Genitori, Scuola Calcio, Settore Giovanile, Prima Squadra e Amministrazione. Dirigenti usa il login specifico già esistente, con la società selezionata. Tutte le card hanno icona, descrizione e freccia, larghezza e altezza uguali nella stessa griglia; i testi possono andare a capo senza altezze fisse o tagli. Restano gli ingressi di settore e le vecchie URL utilizzabili.
 
 L'accesso diretto genitori con recapito e password riconosce anche la chiave personale già impostata con il percorso storico. Prima la verifica interrogava soltanto le password da attivazione, escludendo quei genitori. Il codice iniziale personale del referente può essere usato con il suo recapito soltanto se non sostituito da credenziali attive, oppure durante un reset previsto dal flusso esistente; in quel caso viene richiesta l'impostazione della chiave personale. I codici generali della società non sono password personali. Conservati chiave da sei caratteri, normalizzazione dei recapiti, limite tentativi, delegato attivo, ambito società e richiesta di specificare la società in caso di credenziali ambigue. Password e chiavi sostituite non vengono riabilitate. Il profilo distingue la modalità attualmente utilizzabile senza esporre hash.
 
