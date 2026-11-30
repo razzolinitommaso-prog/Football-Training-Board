@@ -16,13 +16,13 @@ export async function prepareExportDownload(blob:Blob,filename:string):Promise<D
   const {withApi}=await import("./api-base");
   const {getAuthToken}=await import("./auth-token");
   const token=getAuthToken();
-  const response=await fetch(withApi("/api/export-downloads"),{method:"POST",credentials:"include",headers:{"Content-Type":"application/octet-stream","X-Export-Filename":encodeURIComponent(filename)},body:blob});
+  const response=await fetch(withApi("/api/export-downloads"),{method:"POST",credentials:"include",headers:{"Content-Type":"application/octet-stream","X-Export-Filename":encodeURIComponent(filename),...(token?{Authorization:`Bearer ${token}`}:{})},body:blob});
   const data=await response.json().catch(()=>null);
   if(!response.ok)throw Error(data?.error??"Impossibile preparare il download. Riprova.");
   if(token!==getAuthToken())throw Error("Il profilo è cambiato durante la generazione. Ripeti l’esportazione.");
-  if(typeof data?.url!=="string"||!/^\/api\/export-downloads\/[a-f0-9]{64}$/.test(data.url))throw Error("Il server non ha restituito un file scaricabile.");
-  const url=withApi(data.url);
-  return {url,filename:data.filename,expiresAt:data.expiresAt,previewUrl:/\.pdf$/i.test(filename)?url+"?disposition=inline":undefined};
+  if(typeof data?.downloadUrl!=="string"||!/^\/api\/export-downloads\/[a-f0-9]{64}\?ticket=[a-f0-9]{64}$/.test(data.downloadUrl))throw Error("Il server non ha restituito un file scaricabile. Aggiorna la pagina e riprova.");
+  const url=withApi(data.downloadUrl);
+  return {url,filename:data.filename,expiresAt:data.expiresAt,previewUrl:/\.pdf$/i.test(filename)?url+"&disposition=inline":undefined};
 }
 export function releaseExport(artifact?:DownloadArtifact){if(artifact?.local)URL.revokeObjectURL(artifact.url);}
 export function activateLocalExport(artifact:DownloadArtifact){

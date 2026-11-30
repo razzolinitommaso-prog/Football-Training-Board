@@ -185,6 +185,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     app.use(req("express").json());
     app.use((request, _res, next) => {
       request.sessionID="synthetic-test-session";
+      if(request.headers["x-no-session"]){request.session={};return next();}
       if (request.headers.authorization) {
         request.session = { save: callback => callback() };
         return routes.attachBearerSession(request, _res, next);

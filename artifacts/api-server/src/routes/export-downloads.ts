@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Router, raw, type Request } from "express";
 import { requireAuth } from "../lib/auth";
 
 // A short-lived HTTP attachment, as with callup PDFs. No documents on disk.
-const files = new Map<string, {owner:string;filename:string;type:string;bytes:Buffer;expires:number}>();
+const files = new Map<string, {owner:string;filename:string;type:string;bytes:Buffer;expires:number;ticket:string}>();
 const TTL = 10 * 60_000, MAX_FILE = 20 * 1024 * 1024, MAX_TOTAL = 100 * 1024 * 1024;
 const types:Record<string,string> = {pdf:"application/pdf",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",csv:"text/csv;charset=utf-8",json:"application/json",gz:"application/gzip",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",heic:"image/heic",heif:"image/heif"};
 const owner = (req:Request) => JSON.stringify([req.session.clubId,req.session.userId,req.session.role,req.session.section,req.session.parentPlayerId,req.session.parentDelegateId]);
@@ -31,14 +31,25 @@ router.post("/export-downloads", requireAuth, (req,res,next)=>{
   let total=[...files.values()].reduce((sum,file)=>sum+file.bytes.length,0);
   while(total+bytes.length>MAX_TOTAL&&files.size){const [key,file]=files.entries().next().value!;total-=file.bytes.length;files.delete(key);}
   const token=randomBytes(32).toString("hex"),expires=Date.now()+TTL;
-  files.set(token,{owner:identity,filename,type,bytes,expires});
+  const ticket=randomBytes(32).toString("hex");
+  files.set(token,{owner:identity,filename,type,bytes,expires,ticket});
   res.setHeader("Cache-Control","no-store");
-  res.status(201).json({url:`/api/export-downloads/${token}`,filename,expiresAt:new Date(expires).toISOString()});
+  res.status(201).json({url:`/api/export-downloads/${token}`,downloadUrl:`/api/export-downloads/${token}?ticket=${ticket}`,filename,expiresAt:new Date(expires).toISOString()});
 });
-router.get("/export-downloads/:token",requireAuth,(req,res)=>{
+router.get("/export-downloads/:token",(req,res,next)=>{
+  res.setHeader("Cache-Control","private, no-store");
+  res.setHeader("Referrer-Policy","no-referrer");
+  // Browser navigation cannot carry the app's Bearer header. The ticket authorizes
+  // this one generated file only, for its short lifetime; it is never an account token.
+  if(req.query.ticket===undefined){requireAuth(req,res,next);return;}
+  const ticket=req.query.ticket,file=files.get(String(req.params.token));
+  if(typeof ticket!=="string"||!/^[a-f0-9]{64}$/.test(ticket)||!file||file.expires<=Date.now()||!timingSafeEqual(Buffer.from(ticket,"hex"),Buffer.from(file.ticket,"hex"))){res.status(404).json({error:"File non disponibile o scaduto: genera nuovamente l’esportazione."});return;}
+  res.locals.exportTicket=true;
+  next();
+},(req,res)=>{
   clean();
   const file=files.get(String(req.params.token));
-  if(!file||file.owner!==owner(req)){res.status(404).json({error:"File non disponibile o scaduto: genera nuovamente l’esportazione."});return;}
+  if(!file||(!res.locals.exportTicket&&file.owner!==owner(req))){res.status(404).json({error:"File non disponibile o scaduto: genera nuovamente l’esportazione."});return;}
   res.setHeader("Content-Type",file.type);
   res.setHeader("X-Content-Type-Options","nosniff");
   res.setHeader("Cache-Control","private, no-store");

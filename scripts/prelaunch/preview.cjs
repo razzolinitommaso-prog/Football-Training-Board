@@ -61,11 +61,11 @@ const fs = require("node:fs"),
   await createRequire(web.resolve("vite"))("esbuild").build({
     stdin:{contents:"export {default} from './artifacts/api-server/src/routes/export-downloads';",resolveDir:root,loader:"ts"},
     outfile:exportBundle,bundle:true,platform:"node",format:"cjs",packages:"external",
-    plugins:[{name:"fixture-auth",setup(b){b.onResolve({filter:/^\.\.\/lib\/auth$/},()=>({path:"auth",namespace:"fixture-auth"}));b.onLoad({filter:/.*/,namespace:"fixture-auth"},()=>({contents:"export function requireAuth(req,res,next){next();}",loader:"js"}));}}],
+    plugins:[{name:"fixture-auth",setup(b){b.onResolve({filter:/^\.\.\/lib\/auth$/},()=>({path:"auth",namespace:"fixture-auth"}));b.onLoad({filter:/.*/,namespace:"fixture-auth"},()=>({contents:"export function requireAuth(req,res,next){if(!req.session?.userId){res.status(401).json({error:'Not authenticated'});return;}next();}",loader:"js"}));}}],
     nodePaths:[path.join(root,"artifacts/api-server/node_modules")],
   });
   const Module=require("node:module").Module,compiled=new Module(exportBundle,module);compiled.filename=exportBundle;compiled.paths=[path.join(root,"artifacts/api-server/node_modules")];compiled._compile(fs.readFileSync(exportBundle,"utf8"),exportBundle);
-  const downloadApp=apiRequire("express")();downloadApp.use((req,_res,next)=>{req.session={userId:1,clubId:999,role:"coach"};next();});downloadApp.use("/api",compiled.exports.default);
+  const downloadApp=apiRequire("express")();downloadApp.use((req,_res,next)=>{req.session=req.method==="POST"?{userId:1,clubId:999,role:"coach"}:{};next();});downloadApp.use("/api",compiled.exports.default);
   http
     .createServer((req, res) => {
       if (req.url.startsWith("/api/")) {
