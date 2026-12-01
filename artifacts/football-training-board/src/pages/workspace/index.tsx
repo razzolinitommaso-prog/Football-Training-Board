@@ -22,7 +22,6 @@ export default function WorkspacePage() {
 
   const [club, setClub] = useState<ClubInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [directClubId, setDirectClubId] = useState<number | null>(null);
 
   useEffect(() => {
     if (clubSlug) {
@@ -31,14 +30,12 @@ export default function WorkspacePage() {
     if (!clubNameFromUrl) return;
     const controller = new AbortController();
     setLoading(true);
-    setDirectClubId(null);
     fetch(withApi(`/api/clubs/public/search?name=${encodeURIComponent(clubNameFromUrl)}`), { credentials: "include", signal: controller.signal })
       .then((r) => r.json())
       .then((data: ClubInfo[]) => {
         if (Array.isArray(data) && data.length > 0) {
           const exact = data.filter(item => normalizeClubName(item.name) === normalizeClubName(clubNameFromUrl));
           const selected = exact.length === 1 ? exact[0] : data[0];
-          if (exact.length === 1) setDirectClubId(selected.id);
           setClub(selected);
           localStorage.setItem("ftb-workspace-club-id", String(selected.id));
         } else setClub({ id: 0, name: clubNameFromUrl });
@@ -49,13 +46,6 @@ export default function WorkspacePage() {
   }, [clubNameFromUrl, clubSlug]);
 
   const SECTIONS = [
-    {
-      key:"dirigenti",label:language==="it"?"Dirigenti":"Team managers",
-      description:language==="it"?"Convocazioni e verifica dei resoconti partita":"Callups and match report verification",
-      icon:Users,iconBg:"bg-emerald-500/10",iconColor:"text-emerald-400",
-      border:"border-emerald-500/20 hover:border-emerald-400/40",gradient:"from-emerald-600/20 to-emerald-600/5",glow:"hover:shadow-emerald-500/10",
-      href:directClubId?`/dirigenti/login?clubId=${directClubId}`:"/dirigenti/login",
-    },
     {
       key: "scuola-calcio",
       label: "Scuola Calcio",
