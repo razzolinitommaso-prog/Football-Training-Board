@@ -24,7 +24,7 @@ test('Ambiguous clubs require an explicit choice',async({page})=>{
   await select.selectOption('1000');await page.getByLabel('Nome Club',{exact:true}).fill('Nuovo nome');await expect(select).toHaveCount(0);
 });
 test('First access opens the existing three-code form',async({page})=>{
-  await openParents(page);await page.getByLabel('Nome Club',{exact:true}).fill('Società di collaudo');await page.getByRole('button',{name:'Primo accesso? Usa i dati ricevuti dal club',exact:true}).click();
+  await openParents(page);await page.getByLabel('Nome Club',{exact:true}).fill('Società di collaudo');await page.getByRole('button',{name:'Primo accesso? Accedi con i codici della società',exact:true}).click();
   await expect(page).toHaveURL(/\/parent\/login\?clubId=999$/);await expect(page.getByText('Codice Club',{exact:true})).toBeVisible();await expect(page.getByText('Codice Genitori',{exact:true})).toBeVisible();await expect(page.getByText('Codice Delegato',{exact:true})).toBeVisible();
 });
 test('Parent errors remain visible and company is mandatory',async({page})=>{

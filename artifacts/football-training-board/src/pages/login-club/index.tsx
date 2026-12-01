@@ -482,8 +482,8 @@ export default function LoginClubPage() {
               className="mt-4 min-h-11 text-left text-sm font-medium text-emerald-400 hover:text-emerald-300"
             >
               {language === "it"
-                ? "Primo accesso? Usa i dati ricevuti dal club"
-                : "First sign-in? Use the details provided by your club"}
+                ? "Primo accesso? Accedi con i codici della società"
+                : "First sign-in? Use the codes provided by your club"}
             </button>
           )}
 
