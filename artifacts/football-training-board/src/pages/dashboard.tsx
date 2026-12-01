@@ -189,6 +189,7 @@ type DashboardCalendarItem =
       key: string;
       date: Date;
       dateEnd?: Date;
+      calendarDates: Date[];
       time: string;
       title: string;
       subtitle: string;
@@ -1467,6 +1468,10 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
         key: `tournament-${key}`,
         date: combineLocalDateAndTime(displayStart, "09:00"),
         dateEnd: displayEnd,
+        calendarDates: sorted.flatMap(match => {
+          const date = parseLocalDateTime(match.date);
+          return date ? [date] : [];
+        }),
         time: "Tutto il giorno",
         title: normalCompetition(first.competition).replace(/^torneo:\s*/i, "Torneo: ") || "Torneo",
         subtitle: tournamentSubtitle,
@@ -1575,10 +1580,8 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
   const dashboardEventsByDay = useMemo(() => {
     const map = new Map<string, DashboardCalendarItem[]>();
     dashboardCalendarItems.forEach((item) => {
-      const itemStart = startOfDay(item.date);
-      const itemEnd = item.kind === "tournament" && item.dateEnd ? startOfDay(item.dateEnd) : itemStart;
-      eachDayOfInterval({ start: itemStart <= itemEnd ? itemStart : itemEnd, end: itemEnd >= itemStart ? itemEnd : itemStart }).forEach((day) => {
-        const key = format(day, "yyyy-MM-dd");
+      const dates = item.kind === "tournament" ? item.calendarDates : [item.date];
+      new Set(dates.map(date => format(date, "yyyy-MM-dd"))).forEach((key) => {
         const list = map.get(key) ?? [];
         list.push(item);
         map.set(key, list);
@@ -1656,9 +1659,8 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
     const weekEnd = endOfWeek(today, { weekStartsOn: 1 });
     return dashboardCalendarItems
       .filter((item) => {
-        const itemStart = startOfDay(item.date);
-        const itemEnd = item.kind === "tournament" && item.dateEnd ? startOfDay(item.dateEnd) : itemStart;
-        return itemStart <= weekEnd && itemEnd >= today;
+        const dates = item.kind === "tournament" ? item.calendarDates : [item.date];
+        return dates.some(date => startOfDay(date) <= weekEnd && startOfDay(date) >= today);
       })
       .slice(0, 8);
   }, [dashboardCalendarItems]);
@@ -3099,7 +3101,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                     <div
                       key={key}
                       className={cn(
-                        "flex h-[156px] flex-col border-b border-r p-2",
+                        "flex min-h-[156px] min-w-0 flex-col border-b border-r p-2",
                         muted && "bg-muted/20 text-muted-foreground",
                         selected && "bg-emerald-50/40",
                       )}
@@ -3148,7 +3150,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                               onClick={() => setSelectedCalendarItem(item)}
                             >
                               <span className="font-semibold">{item.time} - {typeLabel}</span>
-                              <span className="block truncate">{item.title}</span>
+                              <span className="block whitespace-normal break-words">{item.title}</span>
                             </button>
                           );
                         })}
