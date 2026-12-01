@@ -40,3 +40,9 @@ L'accesso diretto genitori con recapito e password riconosce anche la chiave per
 PasswordInput aggiunge mostra/nascondi nei campi che ne erano privi: accesso/attivazione genitori, chiavi personali, profilo account, creazione/modifica membri e creazione amministratori di società. I controlli già esistenti sugli altri login e sulla registrazione restano disponibili. Comandi type=button, etichette accessibili e aria-controls; i due campi nuova password/conferma mantengono stato indipendente e valore invariato.
 
 Collaudo: API con database isolato e regressioni generali superate; cinque prove Chromium su card desktop/mobile, link, password attuale e nuova/conferma e regole. Typecheck e build superati. Nessuna verifica del deploy.
+
+## Home: accesso Membri e Genitori
+
+La home mantiene aspetto scuro e percorso Membri esistente (nome club e codice). Genitori consente accesso diretto con società obbligatoria, e-mail già registrata e password/chiave personale; se il nome identifica più società occorre sceglierne una. La verifica della sessione e l'ambito società riusano le API esistenti.
+
+Il collegamento «Primo accesso? Usa i dati ricevuti dal club» apre il modulo storico: Codice Club, Codice Genitori e Codice Delegato personale. Dopo l'ingresso iniziale viene richiesta la chiave personale. Il modulo non raccoglie una nuova e-mail: per l'accesso successivo si usa quella già registrata per il delegato. Inviti, reset e credenziali precedentemente sostituite mantengono le regole esistenti.

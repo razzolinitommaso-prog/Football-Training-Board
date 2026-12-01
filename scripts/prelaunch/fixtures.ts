@@ -157,6 +157,13 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(scenario?.startsWith("home-parent")){
+    if(p==="/api/clubs/public/search")return Response.json(scenario==="home-parent-ambiguous"?[{id:999,name:'Società di collaudo',city:'Firenze'},{id:1000,name:'Società di collaudo',city:'Prato'}]:[{id:999,name:'Società di collaudo',city:'Firenze'}]);
+    if(p==="/api/clubs/public/verify")return Response.json({id:999,name:'Società di collaudo'});
+    if(p==="/api/auth/parent-sign-in")return scenario==="home-parent-error"?Response.json({error:'E-mail o password non valide.'},{status:401}):Response.json({authToken:'home-parent-synthetic-token',parentDelegate:{requiresPersonalAccessCode:scenario==="home-parent-initial"}});
+    if(p==="/api/auth/me")return Response.json({user:{id:0,firstName:'Genitore',lastName:'Collaudo',email:'genitore@example.test'},role:'parent',club:{id:999,name:'Società di collaudo'}});
+    if(p==="/api/parent/access-code")return Response.json({hasPersonalAccessCode:false,firstName:'Genitore',lastName:'Collaudo'});
+  }
   if(scenario==="guidelines"){
     if(p==="/api/training-supervision")return Response.json({staff:[],facts:{}});
     if(p==="/api/training-directive-types"){
