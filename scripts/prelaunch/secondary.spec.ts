@@ -64,7 +64,7 @@ test('Retained reconciliation Excel contains source totals',async({page})=>{
   const download=page.waitForEvent('download');await link.click();
   const result=await download;const file=await result.path();expect(file).toBeTruthy();
   const workbook=XLSX.read(await readFile(file!),{type:'buffer'});
-  expect(workbook.SheetNames).toHaveLength(7);
+  expect(workbook.SheetNames).toEqual(['Quadrature','Segnalazioni','Entrate','Membri rate','Membri ricevute','Prima Squadra rate','Prima Squadra ricevute','Fornitori KIT rate','Fornitori KIT ricevute']);
   expect(XLSX.utils.sheet_to_json(workbook.Sheets.Quadrature).find((row:any)=>row.Voce==='Entrate registrate').Importo).toBe(370);
 });
 test('Invalid backup body does not become a downloadable archive',async({page})=>{

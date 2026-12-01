@@ -81,14 +81,15 @@ test("Reconciliation Excel download", async ({ page }) => {
     .locator("summary")
     .filter({ hasText: "Controllo quadrature e dati mancanti" })
     .click();
-  const download = page.waitForEvent("download", { timeout: 10000 });
   await page
     .getByRole("button", { name: "Esporta controllo Excel", exact: true })
     .click();
+  const link = page.getByRole("link", { name: "Scarica Excel generato", exact: true });
+  await expect(link).toBeVisible();
+  const download = page.waitForEvent("download", { timeout: 10000 });
+  await link.click();
   expect((await download).suggestedFilename()).toMatch(
     /^controllo-contabile-.*\.xlsx$/,
   );
-  await expect(
-    page.getByRole("status").filter({ hasText: "Esportazione Excel avviata" }),
-  ).toBeVisible();
+  await expect(link).toBeVisible();
 });
