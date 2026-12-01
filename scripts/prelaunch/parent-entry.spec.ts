@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
-for(const width of [320,390,768,1280])test(`Parent entry card and director entry ${width}px`,async({page})=>{
+for(const width of [320,390,768,1280])test(`Members workspace excludes parents and retains director entry ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});await page.goto('/workspace/'+encodeURIComponent('Società di collaudo')+'?role=anonymous');
- const parents=page.getByRole('link',{name:/Genitori.*Presenze/});await expect(parents).toHaveAttribute('href','/accesso-genitori?clubId=999');
+ const parents=page.getByRole('link',{name:/Genitori.*Presenze/});await expect(parents).toHaveCount(0);
  await expect(page.getByRole('link',{name:/Dirigenti.*Convocazioni/})).toHaveAttribute('href','/dirigenti/login?clubId=999');
- const cards=page.locator('a').filter({has:page.locator('h3')});await expect(cards).toHaveCount(6);
+ const cards=page.locator('a').filter({has:page.locator('h3')});await expect(cards).toHaveCount(5);
  const boxes=await cards.evaluateAll(links=>links.map(link=>{const box=link.getBoundingClientRect();return {width:box.width,height:box.height};}));
  expect(Math.max(...boxes.map(b=>b.height))-Math.min(...boxes.map(b=>b.height))).toBeLessThan(2);
  expect(Math.max(...boxes.map(b=>b.width))-Math.min(...boxes.map(b=>b.width))).toBeLessThan(2);

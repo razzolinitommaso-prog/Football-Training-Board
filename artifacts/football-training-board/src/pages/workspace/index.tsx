@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link, useLocation } from "wouter";
-import { Shield, ArrowLeft, ChevronRight, Users, Loader2, Heart, School, GraduationCap, Star, Settings } from "lucide-react";
+import { Shield, ArrowLeft, ChevronRight, Users, Loader2, School, GraduationCap, Star, Settings } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import { withApi } from "@/lib/api-base";
 
@@ -55,13 +55,6 @@ export default function WorkspacePage() {
       icon:Users,iconBg:"bg-emerald-500/10",iconColor:"text-emerald-400",
       border:"border-emerald-500/20 hover:border-emerald-400/40",gradient:"from-emerald-600/20 to-emerald-600/5",glow:"hover:shadow-emerald-500/10",
       href:directClubId?`/dirigenti/login?clubId=${directClubId}`:"/dirigenti/login",
-    },
-    {
-      key:"genitori",label:language==="it"?"Genitori":"Parents",
-      description:language==="it"?"Presenze, disponibilità, comunicazioni e percorso di tuo figlio":"Attendance, availability, messages and your child's progress",
-      icon:Heart,iconBg:"bg-emerald-500/10",iconColor:"text-emerald-400",
-      border:"border-emerald-500/20 hover:border-emerald-400/40",gradient:"from-emerald-600/20 to-emerald-600/5",glow:"hover:shadow-emerald-500/10",
-      href:directClubId?`/accesso-genitori?clubId=${directClubId}`:"/accesso-genitori",
     },
     {
       key: "scuola-calcio",
