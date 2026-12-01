@@ -13,6 +13,7 @@ const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifa
       CREATE TABLE player_documents(id int PRIMARY KEY,club_id int REFERENCES clubs(id),player_id int REFERENCES players(id),file_data text,file_url text);
       CREATE TABLE player_payments(id int PRIMARY KEY,club_id int REFERENCES clubs(id),player_id int REFERENCES players(id),amount numeric);
       CREATE TABLE player_payment_kit_items(payment_id int PRIMARY KEY REFERENCES player_payments(id),article jsonb);
+      CREATE TABLE warehouse_items(id int PRIMARY KEY,club_id int REFERENCES clubs(id));
       CREATE TABLE sessions(sid text PRIMARY KEY,sess jsonb);
       INSERT INTO clubs VALUES(1,'A','secretA'),(2,'B','secretB');INSERT INTO users VALUES(1,'a@example.test','HASH_A'),(2,'b@example.test','HASH_B');
       INSERT INTO club_memberships VALUES(1,1,1),(2,2,2);INSERT INTO players VALUES(1,1,'retired_definitive'),(2,2,'active');
@@ -59,7 +60,8 @@ const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifa
     await assert.rejects(()=>verifyBackup(Readable.from([text.replace('Kit A','Kit X')])),/Integrità/);
     // Exercise the actual HTTP route and streamed gzip, not just its generator.
     globalThis.backupTestPg=reader;
-    fs.writeFileSync(path.join(dir,'db.ts'),`export const pool={connect:async()=>({query:(q:string,v?:unknown[])=>globalThis.backupTestPg.query(q,v),release(){}})};`);
+    globalThis.backupTestDatabase=pg;
+    fs.writeFileSync(path.join(dir,'db.ts'),`import {drizzle} from 'drizzle-orm/pglite';export const db=drizzle((globalThis as any).backupTestDatabase);export const pool={connect:async()=>({query:(q:string,v?:unknown[])=>globalThis.backupTestPg.query(q,v),release(){}})};`);
     fs.writeFileSync(path.join(dir,'auth.ts'),`export function requireAuth(req:any,res:any,next:any){if(!req.headers['x-role'])return res.status(401).end();req.session={role:req.headers['x-role'],clubId:Number(req.headers['x-club']||1)};next();}`);
     await createRequire(web.resolve('vite'))('esbuild').build({entryPoints:[path.join(root,'artifacts/api-server/src/routes/club-backup.ts')],outfile:path.join(dir,'route.cjs'),bundle:true,platform:'node',format:'cjs',plugins:[{name:'isolated-backup',setup(b){b.onResolve({filter:/^@workspace\/db$/},()=>({path:path.join(dir,'db.ts')}));b.onResolve({filter:/\/lib\/auth$/},()=>({path:path.join(dir,'auth.ts')}));}}],nodePaths:[path.join(root,'artifacts/api-server/node_modules')]});
     const app=api('express')();app.use(require(path.join(dir,'route.cjs')).default);
@@ -73,6 +75,8 @@ const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifa
       for(const role of ['parent','coach','secretary','director','technical_director'])assert.equal((await fetch(url,{headers:{'x-role':role}})).status,403);
       const response=await fetch(url,{headers:{'x-role':'presidente'}});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
       const payload=Buffer.from(await response.arrayBuffer());assert.equal((await verifyBackup(Readable.from([gunzipSync(payload)]))).valid,true);
+      const httpRecords=gunzipSync(payload).toString('utf8').trim().split('\n').map(JSON.parse);
+      for(const table of ['warehouse_costs','warehouse_purchases','warehouse_expense_receipts']) assert(httpRecords[0].tables.includes(table),'Real warehouse initialization must be included in the HTTP backup: '+table);
       globalThis.backupTestPg={query:async(t,v)=>{if(t.includes('information_schema.columns'))throw Error('PRIVATE_SQL_DIAGNOSTIC');return reader.query(t,v);}};
       const failure=await fetch(url,{headers:{'x-role':'presidente'}});
       assert.equal(failure.status,500,'Metadata failures return JSON rather than destroying the response');
@@ -81,7 +85,7 @@ const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifa
       const auditFailure=await fetch(url+'/audit',{headers:{'x-role':'presidente'}});assert.equal(auditFailure.status,500);assert.equal((await auditFailure.json()).code,'CLUB_AUDIT_FAILED');
       assert(!JSON.stringify(failureBody).includes('PRIVATE_SQL_DIAGNOSTIC'));
       globalThis.backupTestPg=reader;
-    } finally {await new Promise(r=>server.close(r));delete globalThis.backupTestPg;}
+    } finally {await new Promise(r=>server.close(r));delete globalThis.backupTestPg;delete globalThis.backupTestDatabase;}
     console.log('PASS backup: club isolation, dependent KIT rows, archived players, attachment bytes, credential exclusion, gzip round trip, truncation and tamper rejection');
   } finally {await pg.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
