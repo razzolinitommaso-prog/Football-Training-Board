@@ -55,19 +55,20 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
       db.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId, clubId),
         sql`(${trainingSessionsTable.scheduledAt} AT TIME ZONE 'Europe/Rome')::date = ${date}::date`)).orderBy(asc(trainingSessionsTable.scheduledAt)),
     ]);
-    const roster = rosterMembers(players, [teamId]).filter(player => player.status !== "training_trial");
+    const sessions = clubSessions.filter(session => eligibleSession(session, teamId, date));
+    const selected = linked ? sessions.find(session => session.id === linked) : sessions.length === 1 ? sessions[0] : undefined;
+    if (linked && !selected) { res.status(400).json({ error: "La seduta collegata non appartiene al giorno o all’annata." }); return; }
+    const teamIds = selected ? sessionTeamIds(selected.teamId, selected.notes) : [teamId];
+    const roster = rosterMembers(players, teamIds).filter(player => player.status !== "training_trial");
     const motorSession=String(req.query.motorSession??"");
     if(uuid.test(motorSession)){
       await ensureMotorTestStorage();
       const [saved]=motorRows<{data:MotorTestSession}>(await db.execute(sql`SELECT data FROM motor_test_sessions WHERE id=${motorSession}::uuid AND club_id=${clubId} AND team_id=${teamId}`));
       if(saved) for(const player of players) if(saved.data.results[player.id]&&!roster.some(row=>row.id===player.id)) roster.push(player);
     }
-    const sessions = clubSessions.filter(session => eligibleSession(session, teamId, date));
-    const selected = linked ? sessions.find(session => session.id === linked) : sessions.length === 1 ? sessions[0] : undefined;
-    if (linked && !selected) { res.status(400).json({ error: "La seduta collegata non appartiene al giorno o all’annata." }); return; }
     const slot = selected && trainingLocalSlot(selected.scheduledAt);
     const [family, coach] = selected && slot ? await Promise.all([
-      trainingAvailability(clubId, teamId, date, slot.start, [teamId], [teamId], selected.durationMinutes ?? undefined),
+      trainingAvailability(clubId, teamId, date, slot.start, teamIds, teamIds, selected.durationMinutes ?? undefined),
       db.select({ id: trainingAttendancesTable.playerId, status: trainingAttendancesTable.status }).from(trainingAttendancesTable)
         .where(and(eq(trainingAttendancesTable.clubId, clubId), eq(trainingAttendancesTable.trainingSessionId, selected.id), staffAttendance)).orderBy(asc(trainingAttendancesTable.id)),
     ]) : [null, [] as { id: number; status: string }[]] as const;
@@ -135,12 +136,8 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
       const playerIds = Object.keys(input.results).map(Number).sort((a,b) => a-b);
       const players = playerIds.length ? await tx.select().from(playersTable).where(and(eq(playersTable.clubId, clubId), inArray(playersTable.id, playerIds)))
         .orderBy(asc(playersTable.id)).for("update") : [];
-      const valid = new Set(rosterMembers(players, [input.teamId]).filter(player => player.status !== "training_trial").map(player => player.id));
       const knownResults = previous?.data.results ?? {};
       if(Object.keys(knownResults).some(playerId=>!Object.hasOwn(input.results,playerId))) return {status:409,error:"Il salvataggio non può eliminare le rilevazioni di altri giocatori. Ricarica la sessione."};
-      if (playerIds.some(playerId => !valid.has(playerId) && !isDeepStrictEqual(knownResults[playerId], input.results[playerId]))) {
-        return { status: 400, error: "Una valutazione riguarda un giocatore fuori dall’annata." };
-      }
       const active = new Set(input.tests.map(test => test.id));
       for (const entry of Object.values(input.results)) {
         if (Object.keys(entry.tests).some(test => !active.has(test as typeof input.tests[number]["id"]))) {
@@ -159,6 +156,16 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
         if (!workingSessionId || !candidates.some(session=>session.id===workingSessionId)) return {status:409,error:"Scegli la seduta della giornata di rilevazione e registra l’appello prima di completare i test."};
       }
       const changedIds=playerIds.filter(playerId=>!isDeepStrictEqual(input.results[playerId],knownResults[playerId]));
+      let workingTeamIds = [input.teamId];
+      if (workingSessionId) {
+        const [workingSession] = await tx.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,clubId),eq(trainingSessionsTable.id,workingSessionId)));
+        if (!workingSession || !eligibleSession(workingSession,input.teamId,workingDate)) return {status:400,error:"La seduta deve appartenere all’annata e al giorno selezionati."};
+        workingTeamIds = sessionTeamIds(workingSession.teamId,workingSession.notes);
+      }
+      const valid = new Set(rosterMembers(players, workingTeamIds).filter(player => player.status !== "training_trial").map(player => player.id));
+      if (playerIds.some(playerId => !valid.has(playerId) && !isDeepStrictEqual(knownResults[playerId], input.results[playerId]))) {
+        return { status: 400, error: "Una valutazione riguarda un giocatore fuori dalla rosa della seduta." };
+      }
       if (workingSessionId) {
         const recorded=await tx.select({playerId:trainingAttendancesTable.playerId,status:trainingAttendancesTable.status}).from(trainingAttendancesTable)
           .where(and(eq(trainingAttendancesTable.clubId,clubId),eq(trainingAttendancesTable.trainingSessionId,workingSessionId),staffAttendance)).orderBy(asc(trainingAttendancesTable.id));

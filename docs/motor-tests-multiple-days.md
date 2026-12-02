@@ -20,3 +20,7 @@ Il percorso test → seduta → appello → seduta → chiusura riapre il test c
 - Anteprima con dati sintetici: ritorno completo dalla seduta/appello alla scheda e verifica a 390 px senza debordamento orizzontale. Aggiunti casi CI a 390 e 1024 px; non sono un collaudo su telefono fisico.
 
 Non è richiesta una migrazione distruttiva: i vecchi record rimangono leggibili. Le nuove date non ricostruiscono retroattivamente una giornata reale non registrata.
+
+## Sedute congiunte
+
+La rosa della giornata di test segue le annate della seduta collegata, comprese le assegnazioni supplementari già previste dalla politica delle rose. Il conteggio dei presenti e l'ammissione dei salvataggi usano la stessa rosa; rimane necessario essere presenti nell'appello della giornata. Le date originarie e le rilevazioni storiche sono conservate. Giocatori di altre società o esterni alla seduta non possono essere aggiunti solo perché hanno una presenza estranea registrata.

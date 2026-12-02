@@ -628,6 +628,30 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.equal((await currentMeasures()).height,127,"actual measurement date outranks the campaign start date");
       assert.equal((await currentMeasures()).weight,26.75,"unchanged weight keeps its own measurement date");
       assert.equal((await currentMeasures()).profile_history.entry.height,129.25);
+      // A later joint day uses its full roster, while preserving the original campaign.
+      await pg.exec(`BEGIN;
+        INSERT INTO teams(id,club_id,name,club_section) VALUES(13,1,'Piccoli Amici','scuola_calcio');
+        INSERT INTO players(id,club_id,team_id,first_name,last_name,status,club_section) VALUES
+          (107,1,13,'Joint','One','active','scuola_calcio'),(108,1,13,'Joint','Two','active','scuola_calcio'),(109,1,12,'Unrelated','Player','active','settore_giovanile');
+        INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,status,session_kind,notes) VALUES
+          (904,1,11,'Congiunto','2027-03-02T16:30:00Z','scheduled','regular','[FTB_SESSION_TEAMS]11,13');
+        INSERT INTO training_attendances(id,club_id,training_session_id,player_id,status) VALUES
+          (912,1,904,107,'present'),(913,1,904,108,'present'),(914,1,904,109,'present'),(915,1,904,201,'present');`);
+      const jointContext=await call('/motor-tests/context?teamId=11&date=2027-03-02&trainingSessionId=904',staff);
+      assert.equal(jointContext.status,200,JSON.stringify(jointContext.data));
+      assert.equal(jointContext.data.presentCount,2);
+      for(const id of [107,108])assert.equal(jointContext.data.players.find(row=>row.id===id)?.coach,'present');
+      for(const id of [109,201])assert(!jointContext.data.players.some(row=>row.id===id));
+      const beforeJoint=(await call('/motor-tests',staff)).data.sessions.find(row=>row.id===continued.id);
+      const jointInput={...beforeJoint,workingDate:'2027-03-02',workingTrainingSessionId:904,results:{...beforeJoint.results,107:{height:120,weight:null,tests:{}},108:{height:null,weight:25,tests:{}}}};
+      const jointSave=await save(jointInput);assert.equal(jointSave.status,200,await jointSave.clone().text());
+      const jointData=await jointSave.json();assert.equal(jointData.date,beforeJoint.date);assert.deepEqual(jointData.results[101],beforeJoint.results[101]);
+      for(const id of [107,108])assert(jointData.days.find(day=>day.date==='2027-03-02').results[id]);
+      for(const id of [109,201])assert.equal((await save({...jointData,workingDate:'2027-03-02',workingTrainingSessionId:904,results:{...jointData.results,[id]:{height:121,weight:null,tests:{}}}})).status,400);
+      await pg.exec("UPDATE training_sessions SET notes='' WHERE id=904");
+      assert.equal((await call('/motor-tests/context?teamId=11&date=2027-03-02&trainingSessionId=904',staff)).data.presentCount,0);
+      assert.equal((await save({...jointData,workingDate:'2027-03-02',workingTrainingSessionId:904,results:{...jointData.results,107:{...jointData.results[107],height:122}}})).status,400);
+      await pg.exec('ROLLBACK');
       await pg.exec("UPDATE players SET team_id=11 WHERE id=101; INSERT INTO club_memberships(id,club_id,user_id,role,staff_role,club_section) VALUES(99003,1,3,'fitness_coach','collaboratore','{scuola_calcio}')");
       assert.equal((await correctEntry("fitness_coach")).status, 403);
       console.log("PASS motor tests: multiple dates, attendance checks, historical roster, read-only coach, original station, measurement chronology and preserved entry");
