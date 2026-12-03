@@ -4594,7 +4594,9 @@ interface TeamCalendarProps { overrideTeamId?: number; detailMatchId?: number; }
 
 export default function TeamCalendar(props: TeamCalendarProps = {}) {
   const {role}=useAuth();
-  return role==="secretary" ? <ScopedMatchCalendars programming /> : <TechnicalTeamCalendar {...props}/>;
+  const search = useSearch();
+  const tournamentView = new URLSearchParams(search).get("phase") === "tornei";
+  return role==="secretary" && !tournamentView ? <ScopedMatchCalendars programming /> : <TechnicalTeamCalendar {...props}/>;
 }
 function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarProps = {}) {
   const [, legacyParams] = useRoute("/calendari/:teamId");

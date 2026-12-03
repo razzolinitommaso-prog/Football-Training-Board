@@ -23,7 +23,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
   try {
     await pg.exec(`CREATE TABLE clubs(id int PRIMARY KEY);CREATE TABLE seasons(id int PRIMARY KEY);CREATE TABLE users(id int PRIMARY KEY);
    INSERT INTO clubs VALUES(1),(2);INSERT INTO seasons VALUES(1),(2);INSERT INTO users VALUES(1),(2),(3);
-   CREATE TABLE teams(id int PRIMARY KEY,club_id int,coach_id int,season_id int,name text,age_group text,category text,club_section text,season_training_start_date date,official_training_end_date date,training_schedule jsonb,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+   CREATE TABLE teams(id int PRIMARY KEY,club_id int,coach_id int,season_id int,name text,age_group text,category text,discipline text DEFAULT 'football11',gender text DEFAULT 'male',club_section text,season_training_start_date date,official_training_end_date date,training_schedule jsonb,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
    INSERT INTO teams(id,club_id,season_id,name,club_section) VALUES(11,1,1,'Piccoli Amici','scuola_calcio'),(12,1,1,'Primi Calci','scuola_calcio'),(13,2,1,'Altra società','scuola_calcio'),(14,1,2,'Altra stagione','scuola_calcio'),(15,1,1,'Allievi','settore_giovanile');
    CREATE TABLE team_staff_assignments(id serial PRIMARY KEY,team_id int,user_id int,club_id int,role text,created_at timestamptz DEFAULT now());
    INSERT INTO team_staff_assignments(team_id,user_id,club_id,role) VALUES(11,2,1,'coach');
@@ -490,7 +490,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       200,
     );
     assert.equal(
-      (await call(`/shared-tournaments/${empty.data.id}`, "DELETE", { confirmAllTeams: true })).status,
+      (await call(`/shared-tournaments/${empty.data.id}`, "DELETE", { confirmAllTeams: true }, { "x-role": "technical_director" })).status,
       200,
     );
     assert.equal(
@@ -627,6 +627,13 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       "Saving scores preserves phase IDs",
     );
     assert.ok(winterPage.program.every(entry => entry.finalsPolicy === "program-only"), "No-finals policy survives legacy score editor and reload");
+    for (const role of ["coach", "fitness_coach"]) {
+      assert.equal((await call("/tournament-documents/state?teamId=11&competition=Unrelated", "DELETE", undefined, { "x-role": role, "x-user": "2" })).status, 403);
+    }
+    for (const role of ["technical_director", "sporting_director", "secretary"]) {
+      assert.equal((await call("/tournament-documents/state?teamId=11&competition=Unrelated", "DELETE", undefined, { "x-role": role })).status, 200);
+      assert.equal((await call("/tournament-documents/state?teamId=11&competition=Unrelated", "DELETE", undefined, { "x-role": role, "x-club": "2" })).status, 403);
+    }
     assert.equal(
       (
         await call(`/shared-tournaments/${winterId}`, "PATCH", {

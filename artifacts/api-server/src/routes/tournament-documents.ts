@@ -464,8 +464,8 @@ router.put("/tournament-documents/state", requireAuth, async (req, res): Promise
 });
 
 router.delete("/tournament-documents/state", requireAuth, async (req, res): Promise<void> => {
-  if (!UPLOAD_ROLES.includes(req.session.role ?? "")) {
-    res.status(403).json({ error: "Solo segreteria o ruoli equivalenti possono eliminare lo stato torneo" });
+  if (![...UPLOAD_ROLES, "technical_director", "sporting_director"].includes(req.session.role ?? "")) {
+    res.status(403).json({ error: "Eliminazione torneo riservata alla gestione societaria e alla direzione tecnica o sportiva" });
     return;
   }
   const clubId = req.session.clubId!;

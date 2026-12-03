@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { withApi } from "@/lib/api-base";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import SharedTournamentHub from "@/pages/calendari/SharedTournamentHub";
+
 type Match = {
   id: number;
   opponent: string;
@@ -38,21 +39,8 @@ export function ScheduleSupport({
 }) {
   const qc = useQueryClient(),
     { toast } = useToast();
-  const teams = useQuery({
-    queryKey: ["schedule-support-teams", team.clubSection],
-    queryFn: async () => {
-      const r = await fetch(
-        withApi(`/api/teams?section=${team.clubSection ?? "scuola_calcio"}`),
-        { credentials: "include" },
-      );
-      if (!r.ok) throw Error("Elenco annate non disponibile");
-      return r.json() as Promise<Team[]>;
-    },
-    enabled: open,
-  });
-  const [createTournament, setCreateTournament] = useState(false);
-  const [tournaments, setTournaments] = useState(false),
-    [search, setSearch] = useState("");
+  const [, navigate] = useLocation();
+  const [search, setSearch] = useState("");
   const [original, setOriginal] = useState<Match | null>(null),
     [draft, setDraft] = useState({
       opponent: "",
@@ -103,7 +91,10 @@ export function ScheduleSupport({
             affidate allo staff.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setTournaments(true)}>
+            <Button onClick={() => {
+              onOpenChange(false);
+              navigate(`/${(team.clubSection ?? "scuola_calcio").replaceAll("_", "-")}/calendari/${team.id}?phase=tornei`);
+            }}>
               Programmi tornei · importa e aggiorna
             </Button>
             <Button
@@ -175,21 +166,6 @@ export function ScheduleSupport({
                 </Button>
               </div>
             ))}
-        </DialogContent>
-      </Dialog>
-      <Dialog open={tournaments} onOpenChange={setTournaments}>
-        <DialogContent className="max-w-5xl max-h-[90dvh] overflow-auto">
-          <DialogHeader>
-            <DialogTitle>Programmi tornei · supporto Segreteria</DialogTitle>
-          </DialogHeader>
-          <SharedTournamentHub
-            teamId={team.id}
-            teams={teams.data ?? [team]}
-            canManage
-            inlineNavigation
-            open={createTournament}
-            onOpenChange={setCreateTournament}
-          />
         </DialogContent>
       </Dialog>
       <Dialog open={editing} onOpenChange={setEditing}>

@@ -52,3 +52,7 @@ La migrazione aggiunge soltanto la colonna JSONB phases con valore predefinito v
 ## Importazione fra dicembre e gennaio
 
 Nell'anteprima del programma per annata, se una data letta non rientra nelle fasi configurate, l'adattatore verifica gli anni adiacenti mantenendo giorno, mese e orario Europe/Rome. Riallinea l'anno solo se esiste una soluzione univoca compatibile con le fasi. La fase viene poi assegnata solo se univoca, come già previsto. L'anteprima segnala quante date sono state riallineate e richiede comunque il salvataggio esplicito. Date valide, ambigue, fuori periodo o non rappresentabili restano invariate e soggette ai controlli già presenti. Parser, clone, termini di ricerca e alias società non sono modificati.
+
+## Schermata tornei comune a DT e Segreteria
+
+La Segreteria apre Programmi tornei nella stessa pagina calendario e negli stessi componenti del DT, con dati comuni, annate, programmi e conferma di eliminazione per tutte le annate. Eliminata la finestra tornei alternativa del Supporto gare. Le altre operazioni di supporto e i permessi sulle schede tecniche partita restano separati. La cancellazione dello stato dei tornei precedenti consente anche DT e DS, coerentemente con la gestione torneo già autorizzata; restano i controlli su società e squadra. Copertura: test HTTP isolati e torneo condiviso con DT, rifiuto coach/preparatore/società estranea; test browser DT/Segreteria mobile e desktop.
