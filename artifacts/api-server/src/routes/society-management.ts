@@ -34,6 +34,15 @@ const canManagePlayerSection = (
   ].includes(role) ||
   (role === "secretary" && Boolean(section) && section === playerSection);
 const router = Router();
+// Every club requires its own normal sign-in. Existing group records remain
+// historical data, but cannot provide navigation, access grants or aggregates.
+router.use("/society-management", requireAuth, (req, res, next) => {
+  if (["/", "/choices", "/switch", "/group", "/clubs", "/access", "/summary"].includes(req.path.replace(/\/$/, "") || "/")) {
+    res.status(410).json({ error: "La gestione multi-società non è più disponibile. Ogni società richiede un accesso separato.", code: "SEPARATE_CLUB_LOGIN_REQUIRED" });
+    return;
+  }
+  next();
+});
 const management = [
   "admin",
   "presidente",

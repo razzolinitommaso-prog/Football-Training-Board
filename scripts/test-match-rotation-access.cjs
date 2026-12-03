@@ -50,13 +50,13 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--member-services")) {
       fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as memberServices} from '../../artifacts/api-server/src/routes/member-services';export * as memberModels from '../../lib/api-zod/src/member-services';export * as memberChart from '../../artifacts/football-training-board/src/lib/member-expense-chart';");
     }
-    if (process.argv.includes("--extra-time") || process.argv.includes("--payment-desk") || process.argv.includes("--withdrawals") || process.argv.includes("--document-files")) {
+    if (process.argv.includes("--extra-time") || process.argv.includes("--payment-desk") || process.argv.includes("--withdrawals") || process.argv.includes("--document-files") || process.argv.includes("--societies")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as secretary} from '../../artifacts/api-server/src/routes/secretary';");
     }
     if (process.argv.includes("--fitness-results") || process.argv.includes("--motor-tests")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as fitness} from '../../artifacts/api-server/src/routes/fitness';");
     }
-    if (process.argv.includes("--withdrawals")) {
+    if (process.argv.includes("--withdrawals") || process.argv.includes("--societies")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as seasons} from '../../artifacts/api-server/src/routes/seasons';export {default as seasonStatus} from '../../artifacts/api-server/src/routes/player-season-status';");
     }
     if (process.argv.includes("--station-reuse-graphics")) {

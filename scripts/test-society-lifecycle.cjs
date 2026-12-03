@@ -32,64 +32,24 @@ module.exports = async ({ pg, base, call }) => {
       `CREATE SEQUENCE IF NOT EXISTS ${t}_test_seq START 10000;ALTER TABLE ${t} ALTER COLUMN id SET DEFAULT nextval('${t}_test_seq')`,
     );
   await pg.exec(
-    "UPDATE players SET status='active',created_at=now();ALTER TABLE players ALTER COLUMN created_at SET DEFAULT now();ALTER TABLE teams ALTER COLUMN created_at SET DEFAULT now();UPDATE teams SET created_at=now();",
+    "UPDATE players SET status='active',created_at=now();ALTER TABLE players ALTER COLUMN created_at SET DEFAULT now();ALTER TABLE teams ALTER COLUMN created_at SET DEFAULT now();UPDATE teams SET created_at=now(),updated_at=now(),discipline='football11',gender='male';",
   );
   await pg.exec(
     `INSERT INTO seasons(id,club_id,name,start_date,end_date,is_active) VALUES(70,1,'2026/2027','2026-07-01','2027-06-30',true); UPDATE teams SET season_id=70 WHERE club_id=1;INSERT INTO club_memberships(id,user_id,club_id,role,club_section) VALUES(101,2,1,'coach','{scuola_calcio}');INSERT INTO club_memberships(id,user_id,club_id,role,club_section) VALUES(100,1,1,'admin','{scuola_calcio,prima_squadra}');`,
   );
-  ok(await get("/society-management", "coach"), 403);
-  ok(
-    await request("/society-management/group", { name: "Gruppo Fortis" }),
-    201,
-  );
-  ok(await request("/society-management/group", { name: "Duplicato" }), 409);
-  ok(
-    await request("/society-management/clubs", { name: "Estranea", clubId: 2 }),
-    403,
-  );
-  ok(
-    await request("/society-management/clubs", {
-      name: "Società Due",
-      fiscalCode: "TEST-CF",
-    }),
-    201,
-  );
-  let index = await get("/society-management");
-  ok(index);
-  const other = index.data.groupClubs.find((c) => c.id !== 1).id;
-  assert.equal(
-    (await get("/society-management", "admin", { "x-user": "2" })).data.group
-      .manager,
-    false,
-  );
-  ok(
-    await request("/society-management/access", {
-      userId: 2,
-      clubIds: [2],
-      role: "secretary",
-      sections: ["scuola_calcio"],
-    }),
-    403,
-  );
-  ok(
-    await request("/society-management/access", {
-      userId: 2,
-      clubIds: [other],
-      role: "secretary",
-      sections: ["scuola_calcio"],
-    }),
-    204,
-  );
-  ok(
-    await request("/society-management/switch", { clubId: 2, role: "admin" }),
-    403,
-  );
-  const switched = await request("/society-management/switch", {
-    clubId: other,
-    role: "admin",
-  });
-  ok(switched);
-  assert(switched.data.authToken);
+  const other = 2;
+  await pg.exec("INSERT INTO club_memberships(id,user_id,club_id,role,club_section) VALUES(102,2,2,'secretary','{scuola_calcio}'),(103,1,2,'admin','{scuola_calcio}')");
+  const disabled = r => { ok(r,410);assert.equal(r.data.code,'SEPARATE_CLUB_LOGIN_REQUIRED');assert(!r.data.authToken); };
+  for(const role of ['admin','presidente','director','secretary','technical_director','coach','warehouse_keeper']) {
+    disabled(await get('/society-management/choices',role));
+    disabled(await request('/society-management/switch',{clubId:2,role:'admin'},role));
+  }
+  disabled(await get('/society-management'));
+  for(const path of ['group','clubs','access'])disabled(await request('/society-management/'+path,{name:'Disallowed',userId:2,clubIds:[other],role:'secretary'}));
+  disabled(await get('/society-management/summary'));
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM clubs')).rows[0].n,2);
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM society_groups')).rows[0].n,0);
+  const ownTeams=await get('/teams');ok(ownTeams);assert(ownTeams.data.every(team=>team.clubId===1),'blocked switch leaves the original club active');
   const pos = await get("/player-positions/101");
   ok(pos);
   ok(
@@ -296,14 +256,8 @@ module.exports = async ({ pg, base, call }) => {
     204,
   );
   ok(await get("/teams", "coach", { "x-user": "2" }));
-  const groupSummary = await get("/society-management/summary");
-  ok(groupSummary);
-  assert.equal(groupSummary.data.find((c) => c.id === 1).expenses, "10,00");
-  ok(
-    await get("/society-management/choices", "warehouse_keeper", {
-      "x-user": "2",
-    }),
-  );
+  disabled(await get('/society-management/summary'));
+  disabled(await get('/society-management/choices','warehouse_keeper',{'x-user':'2'}));
   ok(await get("/players", "warehouse_keeper", { "x-user": "2" }), 403);
   await pg.exec(
     "INSERT INTO player_payments(id,club_id,player_id,amount,status,payment_type) VALUES(9991,1,101,100,'pending','annual_fee_installment');UPDATE players SET registered=false WHERE id=101",
@@ -319,6 +273,6 @@ module.exports = async ({ pg, base, call }) => {
   const roles=(await pg.query("SELECT role FROM club_memberships WHERE club_id=1 AND user_id=2 ORDER BY role")).rows.map(r=>r.role);assert.deepEqual(roles,['coach','team_manager']);
   assert.equal((await pg.query("SELECT role FROM team_staff_assignments WHERE user_id=2 AND club_id=1")).rows[0].role,'team_manager');
   console.log(
-    "PASS society groups, explicit grants, club isolation, lifecycle revisions/archives/return, senior dues/partial payments/idempotency, test exclusion, role dismissal/restoration",
+    "PASS separate club logins, removed group APIs and blocked switches, club isolation, lifecycle revisions/archives/return, senior dues/partial payments/idempotency, test exclusion, role dismissal/restoration",
   );
 };

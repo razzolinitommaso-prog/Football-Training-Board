@@ -384,7 +384,7 @@ router.patch("/clubs/me/members/:userId", requireAuth, async (req, res): Promise
 
   const memberships=await db.select().from(clubMembershipsTable).where(and(eq(clubMembershipsTable.userId,userId),eq(clubMembershipsTable.clubId,req.session.clubId!)));
   if(memberships.some(m=>!canAssignMemberRole(req.session.role,m.role))){res.status(403).json({error:"Non puoi modificare un account con incarichi superiori al tuo."});return;}
-  if(memberships.length>1&&!memberships.some(m=>m.role===role)){res.status(409).json({error:"Sono presenti più ruoli. Aggiungi il nuovo incarico e concludi quello precedente da Società e incarichi."});return;}
+  if(memberships.length>1&&!memberships.some(m=>m.role===role)){res.status(409).json({error:"Sono presenti più ruoli. Gestisci i ruoli dalla scheda del membro."});return;}
   const currentTargetRole = memberships.find(m=>m.role===role)?.role??memberships[0]?.role;
   if (!currentTargetRole) {
     res.status(404).json({ error: "Member not found" });

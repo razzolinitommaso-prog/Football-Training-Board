@@ -46,3 +46,7 @@ Collaudo: API con database isolato e regressioni generali superate; cinque prove
 La home mantiene aspetto scuro e percorso Membri esistente (nome club e codice). Genitori consente accesso diretto con società obbligatoria, e-mail già registrata e password/chiave personale; se il nome identifica più società occorre sceglierne una. La verifica della sessione e l'ambito società riusano le API esistenti.
 
 Il collegamento «Primo accesso? Usa i dati ricevuti dal club» apre il modulo storico: Codice Club, Codice Genitori e Codice Delegato personale. Dopo l'ingresso iniziale viene richiesta la chiave personale. Il modulo non raccoglie una nuova e-mail: per l'accesso successivo si usa quella già registrata per il delegato. Inviti, reset e credenziali precedentemente sostituite mantengono le regole esistenti.
+
+## Società indipendenti
+
+Il comando «Società e incarichi» e il selettore di società/ruolo non sono più presenti nell'app. Per lavorare in un'altra società si esce e si effettua il normale accesso separato alla società di riferimento. Le API storiche di gruppo, accessi fra società, riepilogo aggregato e cambio società restituiscono 410 SEPARATE_CLUB_LOGIN_REQUIRED; non emettono token e non modificano la società della sessione. Le funzioni autonome relative a membri, ruoli, esoneri, compensi e stato giocatori restano limitate alla società corrente. I record storici non sono cancellati.
