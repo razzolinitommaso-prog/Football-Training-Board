@@ -48,3 +48,7 @@ Nel programma ogni gara sceglie la fase del torneo. Gironi e turni (Gironi, Fina
 Compatibilità: i tornei precedenti senza fasi mantengono il comportamento precedente; un client che non invia le fasi non cancella quelle esistenti. L'aggiunta di fasi a un torneo precedente richiede che le gare già salvate rientrino nei nuovi intervalli. Alla lettura si propone l'abbinamento per data solo quando la fase è univoca. Il salvataggio dei risultati conserva il collegamento alla fase.
 
 La migrazione aggiunge soltanto la colonna JSONB phases con valore predefinito vuoto. Test reali degli handler su database isolato coprono anche dicembre/gennaio, intervalli vuoti tra le fasi, ID e date errati, rimozione protetta, rinomina, salvataggio risultati e compatibilità con client precedenti. Nessun test di scrittura è stato eseguito in produzione.
+
+## Importazione fra dicembre e gennaio
+
+Nell'anteprima del programma per annata, se una data letta non rientra nelle fasi configurate, l'adattatore verifica gli anni adiacenti mantenendo giorno, mese e orario Europe/Rome. Riallinea l'anno solo se esiste una soluzione univoca compatibile con le fasi. La fase viene poi assegnata solo se univoca, come già previsto. L'anteprima segnala quante date sono state riallineate e richiede comunque il salvataggio esplicito. Date valide, ambigue, fuori periodo o non rappresentabili restano invariate e soggette ai controlli già presenti. Parser, clone, termini di ricerca e alias società non sono modificati.

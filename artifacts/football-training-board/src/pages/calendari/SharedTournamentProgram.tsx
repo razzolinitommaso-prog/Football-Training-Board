@@ -130,7 +130,7 @@ export default function SharedTournamentProgram({
     },
     onSuccess: result => {
       setRevision(result.revision); setDraft(result.program); save.reset();
-      setImportNotice(`${result.fileName} · ${teamName}: ${result.added} nuove gare, ${result.matched} già presenti. Verifica l’anteprima e salva per confermare.`);
+      setImportNotice(`${result.fileName} · ${teamName}: ${result.added} nuove gare, ${result.matched} già presenti.${result.correctedDates ? ` Anno riallineato alle fasi configurate per ${result.correctedDates} gare.` : ""} Verifica l’anteprima e salva per confermare.`);
       setOpen(true);
     },
   });

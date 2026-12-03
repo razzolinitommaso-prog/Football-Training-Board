@@ -1,0 +1,20 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+const root=process.cwd(),web=createRequire(path.join(root,'artifacts/football-training-board/package.json'));
+const out=path.join(root,'.tools/shared-phase-years.cjs');
+createRequire(web.resolve('vite'))('esbuild').buildSync({entryPoints:['artifacts/football-training-board/src/lib/shared-tournament-import.ts'],outfile:out,bundle:true,platform:'node',format:'cjs'});
+const {mergeSharedTournamentImport:merge,alignImportedTournamentYear:align}=require(out);
+const phases=[{id:'p1',name:'1ª fase',startDate:'2026-12-19',endDate:'2026-12-20'},{id:'p2',name:'2ª fase',startDate:'2027-01-02',endDate:'2027-01-03'}];
+const rows=Array.from({length:6},(_,i)=>({id:String(i),date:`2026-01-02T${15+Math.floor(i/2)}:${i%2?'30':'00'}:00+01:00`,homeTeam:i<3?'BORGO SAN LORENZO':'DICOMANO',awayTeam:'Ospite '+i,phase:'Gironi',group:'UNICO'}));
+const parsed={recognized:rows.slice(0,3).map(row=>({date:row.date,homeAway:'home',opponent:row.awayTeam})),tournamentProgram:rows,discarded:0,totalDateLines:6};
+const copy=JSON.stringify(parsed),first=merge(parsed,[],phases,'FORTIS JUVENTUS');
+assert.equal(first.correctedDates,6);assert.equal(first.added,6);assert.equal(first.program.filter(row=>row.ownSide==='home').length,3);
+for(let i=0;i<6;i++){assert.equal(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome'}).format(new Date(first.program[i].date)),'2027-01-02');assert.equal(first.program[i].tournamentPhaseId,'p2');assert.equal(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'}).format(new Date(first.program[i].date)),`${15+Math.floor(i/2)}:${i%2?'30':'00'}`);}
+assert.equal(JSON.stringify(parsed),copy,'Parser results must not be mutated');
+const saved=first.program.map((row,i)=>({...row,matchId:100+i})),again=merge(parsed,saved,phases,'FORTIS JUVENTUS');
+assert.equal(again.added,0);assert.equal(again.matched,6);assert.deepEqual(again.program.map(r=>r.matchId),saved.map(r=>r.matchId));
+assert.equal(align('2026-12-19T15:00:00+01:00',phases),'2026-12-19T15:00:00+01:00');
+assert.equal(align('2026-01-04T15:00:00+01:00',phases),'2026-01-04T15:00:00+01:00');
+assert.equal(align(rows[0].date,[]),rows[0].date);
+assert.equal(align(rows[0].date,[...phases,{...phases[1],id:'ambiguous',startDate:'2025-01-02',endDate:'2025-01-03'}]),rows[0].date);
+assert.equal(align('2024-02-29T15:00:00+01:00',[{id:'leap',name:'Leap',startDate:'2025-02-01',endDate:'2025-03-01'}]),'2024-02-29T15:00:00+01:00');
+console.log('PASS six January fixtures align to 2027 phase, preserve time/own club/parser source, reimport IDs, valid dates; ambiguous and invalid dates stay blocked.');
