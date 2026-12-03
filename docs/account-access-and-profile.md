@@ -50,3 +50,7 @@ Il collegamento «Primo accesso? Usa i dati ricevuti dal club» apre il modulo s
 ## Società indipendenti
 
 Il comando «Società e incarichi» e il selettore di società/ruolo non sono più presenti nell'app. Per lavorare in un'altra società si esce e si effettua il normale accesso separato alla società di riferimento. Le API storiche di gruppo, accessi fra società, riepilogo aggregato e cambio società restituiscono 410 SEPARATE_CLUB_LOGIN_REQUIRED; non emettono token e non modificano la società della sessione. Le funzioni autonome relative a membri, ruoli, esoneri, compensi e stato giocatori restano limitate alla società corrente. I record storici non sono cancellati.
+
+## Ordine delle annate
+
+Le liste e i selettori delle annate usano la categoria prima dell'anno: Piccoli Amici, Primi Calci 1°/2° anno, Pulcini 1°/2° anno, Esordienti 1°/2° anno. La regola condivisa considera nome, categoria e, per l'anno, il campo annata, mantenendo i nomi personalizzati. Non cambia assegnazioni, identificativi, filtri o dati dei giocatori.

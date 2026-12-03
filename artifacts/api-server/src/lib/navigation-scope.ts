@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import type { Request } from "express";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, teamsTable, teamStaffAssignmentsTable } from "@workspace/db";
@@ -81,6 +82,6 @@ export async function readNavigationScope(req: Request) {
       : sections.filter((section) =>
           teams.some((team) => team.clubSection === section),
         ),
-    teams: teams.map(({ coachId, ...team }) => team),
+    teams: teams.map(({ coachId, ...team }) => team).sort(compareTeamCategories),
   };
 }

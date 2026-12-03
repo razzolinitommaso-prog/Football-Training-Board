@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { PlayerOperations } from "@/components/player-operations";
 import { isArchivedPlayer,playerArchiveLabels } from "@workspace/api-zod";
 import { MotorTestResults } from "@/components/training/MotorTestResults";
@@ -1454,13 +1455,7 @@ function teamYearRank(value?: string | null): number {
 }
 
 function compareTeamsByAnnata(a: TeamWithSeason, b: TeamWithSeason): number {
-  const aLabel = String(a.category ?? a.name ?? "");
-  const bLabel = String(b.category ?? b.name ?? "");
-  const categoryDiff = teamCategoryRank(aLabel) - teamCategoryRank(bLabel);
-  if (categoryDiff !== 0) return categoryDiff;
-  const yearDiff = teamYearRank(aLabel) - teamYearRank(bLabel);
-  if (yearDiff !== 0) return yearDiff;
-  return String(a.name ?? "").localeCompare(String(b.name ?? ""), "it", { numeric: true, sensitivity: "base" });
+  return compareTeamCategories(a,b);
 }
 
 function teamAnnataLabel(team: TeamWithSeason): string {

@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { useTechnicalScope } from "@/components/technical-scope";
 import { MemberAttendance } from "@/components/members/member-attendance";
 import { memberViewRoles } from "@/lib/member-services";
@@ -218,7 +219,7 @@ function AttendanceSheet({ section }: { section?: ClubSection } = {}) {
       if (!id) continue;
       if (!map.has(id)) map.set(id, { id, label: teamAnnataLabel(team) });
     }
-    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, "it", { numeric: true }));
+    return Array.from(map.values()).sort((a, b) => compareTeamCategories({name:a.label},{name:b.label}));
   }, [sectionTeams]);
 
   useEffect(() => {
@@ -340,7 +341,7 @@ function AttendanceSheet({ section }: { section?: ClubSection } = {}) {
         });
       }
     }
-    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, "it"));
+    return Array.from(map.values()).sort((a, b) => compareTeamCategories({name:a.label},{name:b.label}));
   }, [sessionsByAnnata]);
 
   useEffect(() => {

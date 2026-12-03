@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { warehouseExpenseData,type WarehouseFinance } from "@/lib/warehouse-analysis";
 import { WarehouseAnalytics } from "@/components/warehouse-analytics";
 import { isForecastPlayer } from "@workspace/api-zod";
@@ -178,7 +179,7 @@ export default function PaymentsPage() {
         searchKey(`${player.firstName} ${player.lastName} ${player.lastName} ${player.firstName}`).includes(searchKey(search.trim())),
       ).map(player => player.id), kitEquipment.data ?? [], kitCatalog.data ?? [], kitRequests.data ?? [], payments,
     ) : undefined;
-  const teamOptions = [...teams.entries()].sort(([, a], [, b]) => a.localeCompare(b, "it", { numeric: true }));
+  const teamOptions = [...teams.entries()].sort(([, a], [, b]) => compareTeamCategories({name:a},{name:b}));
   const byCategoryAndName = payments.filter(payment =>
     matchesAnnata(payment, team) &&
     (!category || paymentCategory(payment) === category) &&

@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import {PasswordInput} from "@/components/ui/password-input";
 import { withApi } from "@/lib/api-base";
 import { MemberWorkspace } from "@/components/members/member-workspace";
@@ -685,7 +686,7 @@ export default function MembersList() {
                   <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border bg-muted/30 p-3 sm:max-h-44">
                     <Controller control={inviteForm.control} name="teamIds" render={({ field }) => (
                       <>
-                        {[...(teams ?? [])].sort((a, b) => a.name.localeCompare(b.name, "it")).map(team => (
+                        {[...(teams ?? [])].sort(compareTeamCategories).map(team => (
                           <div key={team.id} className="flex min-w-0 items-center gap-2">
                             <Checkbox
                               id={`invite-team-${team.id}`}
@@ -964,7 +965,7 @@ export default function MembersList() {
                 <div className="border rounded-lg p-3 space-y-2 max-h-40 overflow-y-auto bg-muted/30">
                   <Controller control={editForm.control} name="teamIds" render={({ field }) => (
                     <>
-                      {[...(teams ?? [])].sort((a, b) => a.name.localeCompare(b.name, "it")).map(team => (
+                      {[...(teams ?? [])].sort(compareTeamCategories).map(team => (
                         <div key={team.id} className="flex items-center gap-2">
                           <Checkbox
                             id={`team-${team.id}`}

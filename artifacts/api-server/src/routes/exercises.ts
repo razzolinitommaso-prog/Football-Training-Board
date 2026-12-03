@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { canReadUniversalGuide } from "../lib/training-guideline-access";
 import { isArchivedPlayer } from "@workspace/api-zod";
 import { assignedTrainingProgram } from "../lib/training-program-access";
@@ -249,7 +250,7 @@ router.get("/exercises/my-teams", requireAuth, async (req, res): Promise<void> =
   if (adminRoles.includes(role)) {
     const teams = await db.select({ id: teamsTable.id, name: teamsTable.name, clubSection: teamsTable.clubSection })
       .from(teamsTable).where(eq(teamsTable.clubId, clubId)).orderBy(asc(teamsTable.name));
-    res.json(teams); return;
+    res.json(teams.sort(compareTeamCategories)); return;
   }
 
   // Staff assignments
@@ -265,7 +266,7 @@ router.get("/exercises/my-teams", requireAuth, async (req, res): Promise<void> =
 
   const teams = await db.select({ id: teamsTable.id, name: teamsTable.name, clubSection: teamsTable.clubSection })
     .from(teamsTable).where(and(eq(teamsTable.clubId, clubId), inArray(teamsTable.id, ids))).orderBy(asc(teamsTable.name));
-  res.json(teams);
+  res.json(teams.sort(compareTeamCategories));
 });
 
 // GET single exercise — defined AFTER named sub-paths (drafts, my-teams) to avoid capture

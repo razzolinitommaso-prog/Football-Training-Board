@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { inferTrainingSlot } from "@/lib/training-session-slot";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ export function TrainingSessionsCalendar(props: Props) {
       const key = String(session.teamId);
       if(!map.has(key)) map.set(key,{id:session.teamId!,name:(session as CalendarSession & {teamName?:string}).teamName || `Squadra ${session.teamId}`});
     }
-    return [...map].sort((a,b)=>(a[1]?.name??"Senza squadra").localeCompare(b[1]?.name??"Senza squadra","it"));
+    return [...map].sort((a,b)=>compareTeamCategories(a[1],b[1]));
   },[props.teams,props.sessions]);
   const selectedScope = options.some(([key])=>key===scope) ? scope : options[0]?.[0] ?? "";
   const team = options.find(([key])=>key===selectedScope)?.[1] ?? null;

@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import {
   createContext,
   useContext,
@@ -161,7 +162,7 @@ export function TechnicalScopeProvider({ children }: { children: ReactNode }) {
       return r.json();
     },
   });
-  const teams = query.data?.teams ?? [];
+  const teams = [...(query.data?.teams ?? [])].sort(compareTeamCategories);
   const sections = query.data?.sections ?? [];
   const legacySection = isScopeAwarePath(location)
     ? (location

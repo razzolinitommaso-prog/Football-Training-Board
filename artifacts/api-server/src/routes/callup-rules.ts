@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { Router } from "express";
 import { db, matchesTable, teamsTable } from "@workspace/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -24,7 +25,7 @@ async function ruleTeams(req: Request, teamId?: number) {
       teamId ? eq(teamsTable.id, teamId) : undefined,
       sections ? inArray(teamsTable.clubSection, sections) : undefined,
       assigned ? inArray(teamsTable.id, assigned) : undefined)).orderBy(asc(teamsTable.name));
-  return { teams, canEdit };
+  return { teams: teams.sort(compareTeamCategories), canEdit };
 }
 
 router.get("/callup-rules", requireAuth, async (req, res) => {

@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { useTechnicalScope } from "@/components/technical-scope";
 import { trainingLocalDate, trainingSlotOnDate, trainingSlotPeriodsOverlap, trainingProgramLeader } from "@workspace/api-zod";
 import { TrainingRosterManager } from "@/components/training-roster-groups";
@@ -555,14 +556,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
     if (ageGroupFilter !== "all" && t.ageGroup !== ageGroupFilter) return false;
     if (categoryFilter !== "all" && t.category !== categoryFilter) return false;
     return true;
-  }).sort((a, b) => {
-    const numA = parseInt((a.ageGroup ?? "").replace(/\D/g, ""), 10);
-    const numB = parseInt((b.ageGroup ?? "").replace(/\D/g, ""), 10);
-    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-    if (!isNaN(numA)) return -1;
-    if (!isNaN(numB)) return 1;
-    return teamSportDisplayName(a).localeCompare(teamSportDisplayName(b), "it", { numeric: true, sensitivity: "base" });
-  });
+  }).sort(compareTeamCategories);
   const filteredTeamIds = (filteredTeams ?? []).map((team) => team.id);
   const selectedVisibleTeamIds = selectedTeamIds.filter((id) => filteredTeamIds.includes(id));
   const allVisibleTeamsSelected = filteredTeamIds.length > 0 && selectedVisibleTeamIds.length === filteredTeamIds.length;

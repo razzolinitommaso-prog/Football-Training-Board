@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import {downloadExport} from "@/lib/export-download";
 import {buildTextPdfBlob} from "@/lib/callup-pdf";
 import "./mobile-player-table.css";
@@ -216,7 +217,7 @@ export function AttendanceRegister({
   const candidates = data.players.filter(player => family || player.teamId === data.teamId ||
     ((season || currentWeek) && data.activeRosterTeams?.includes(player.teamId ?? -1)) ||
     sessions.some(session => session.id in player.attendance) || matches.some(match => match.id in player.games));
-  const ageGroups = [...new Set(candidates.map(player => player.team))].sort((a, b) => a.localeCompare(b, "it"));
+  const ageGroups = [...new Set(candidates.map(player => player.team))].sort((a, b) => compareTeamCategories({name:a},{name:b}));
   const activeAgeGroup = ageGroups.includes(ageGroup) ? ageGroup : "";
   const rows = candidates.filter(player => (!activeAgeGroup || player.team === activeAgeGroup) &&
     searchKey(player.name).includes(searchKey(search)))

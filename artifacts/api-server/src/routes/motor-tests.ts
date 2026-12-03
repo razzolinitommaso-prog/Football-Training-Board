@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { isDeepStrictEqual } from "node:util";
 import { Router, type Request } from "express";
 import { db, exercisesTable, playersTable, teamsTable, trainingAttendancesTable, trainingSessionExercisesTable, trainingSessionsTable } from "@workspace/db";
@@ -22,7 +23,7 @@ async function allowedTeams(req: Request) {
     scope ? (scope.size ? inArray(teamsTable.id, [...scope]) : sql`false`) : undefined,
     sections ? (sections.length ? inArray(teamsTable.clubSection, sections) : sql`false`) : undefined,
   )).orderBy(asc(teamsTable.name));
-  return rows;
+  return rows.sort(compareTeamCategories);
 }
 
 function eligibleSession(session: typeof trainingSessionsTable.$inferSelect, teamId: number, date: string) {

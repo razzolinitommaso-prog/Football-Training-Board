@@ -1,3 +1,4 @@
+import { compareTeamCategories } from "@workspace/api-zod";
 import { WITHDRAWN_PLAYER_STATUS } from "@workspace/api-zod";
 import { TrainingProgramBody } from "@workspace/api-zod";
 import { lockTrainingPrograms, setTrainingProgram, reconcileProgramSessions, TrainingProgramError } from "../lib/joint-training-program";
@@ -217,7 +218,7 @@ async function getTeamsWithCounts(clubId: number, filterTeamIds?: number[], sect
     })
   );
 
-  return teamsWithCounts;
+  return teamsWithCounts.sort(compareTeamCategories);
 }
 
 router.get("/teams/navigation-scope", requireAuth, async (req, res): Promise<void> => {
