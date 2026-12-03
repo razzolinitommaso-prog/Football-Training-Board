@@ -8,6 +8,7 @@ import {matchPreparation, upcomingFirst, isUpcomingMatch} from "@/lib/match-pres
 import {activeMatchSolution,editMatchSolution,hydrateMatchSolutions,matchSolutionOptions,solutionSnapshot,type MatchSolutions,type MatchSolutionId} from "@/lib/match-solutions";
 import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, selectRotationCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
+import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import { trainingSlotOnDate } from "@workspace/api-zod";
 import { ScrollableSelect } from "@/components/ui/scrollable-select";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
@@ -4599,6 +4600,7 @@ export default function TeamCalendar(props: TeamCalendarProps = {}) {
   return role==="secretary" && !tournamentView ? <ScopedMatchCalendars programming /> : <TechnicalTeamCalendar {...props}/>;
 }
 function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarProps = {}) {
+  const tournamentSocietyChoice = useTournamentSocietyChoice();
   const [, legacyParams] = useRoute("/calendari/:teamId");
   const [, scuolaCalcioParams] = useRoute("/scuola-calcio/calendari/:teamId");
   const [, settoreGiovanileParams] = useRoute("/settore-giovanile/calendari/:teamId");
@@ -5156,9 +5158,11 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
   const importTournamentProgramMutation = useMutation({
     mutationFn: async (file: File) => {
-      return parseTournamentProgramFileWithTwinEngines(file);
+      const parsed = await parseTournamentProgramFileWithTwinEngines(file);
+      return tournamentSocietyChoice.choose(parsed, `Torneo: ${file.name.replace(/\.[^.]+$/, "")}`);
     },
     onSuccess: (parsed) => {
+      if (!parsed) return;
       setPendingTournamentProgram(parsed.tournamentProgram ?? []);
       setPendingTournamentScores(parsed.tournamentScores ?? {});
       if (parsed.recognized.length === 0) {
@@ -5202,9 +5206,11 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
   const importTournamentProgramCloneMutation = useMutation({
     mutationFn: async (file: File) => {
-      return parseTournamentProgramCloneFileWithTwinEngines(file, "Analisi programma torneo clone");
+      const parsed = await parseTournamentProgramCloneFileWithTwinEngines(file, "Analisi programma torneo clone");
+      return tournamentSocietyChoice.choose(parsed, `Torneo: ${file.name.replace(/\.[^.]+$/, "")}`);
     },
     onSuccess: (parsed) => {
+      if (!parsed) return;
       console.log("[CLONE-RUNTIME-CHECK] final importable rows", parsed.recognized.length);
       setPendingTournamentProgram(parsed.tournamentProgram ?? []);
       setPendingTournamentScores(parsed.tournamentScores ?? {});
@@ -6464,6 +6470,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
   return (
     <>
+    {tournamentSocietyChoice.dialog}
     {openMatchIdFromQuery && (
       workspaceMatch && team ? <MatchCard key={`${workspaceMatch.id}-${workspaceMatch.__timelineView ?? "standard"}`}
         match={workspaceMatch}

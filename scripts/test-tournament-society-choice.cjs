@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),path=require('node:path'),{createRequire}=require('node:module');
+const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifacts/football-training-board/package.json')),esbuild=createRequire(web.resolve('vite'))('esbuild');
+const output=path.join(root,'.tools/tournament-choice.cjs');
+esbuild.buildSync({stdin:{contents:`export * from './artifacts/football-training-board/src/lib/tournament-society-choice';export * from './artifacts/football-training-board/src/lib/shared-tournament-import';export * from './artifacts/football-training-board/src/lib/tournament-ocr-table';`,resolveDir:root,loader:'ts'},bundle:true,format:'cjs',platform:'node',outfile:output});
+const {tournamentSocietyChoices:choices,selectTournamentSociety:select,mergeSharedTournamentImport:merge,readOcrFixtureTable:table,tournamentTableTop:top}=require(output);
+const program=Array.from({length:7},(_,i)=>({id:String(i),date:`2026-12-19T15:${String(i*5).padStart(2,'0')}:00+01:00`,homeTeam:i%2?'Ospite '+i:'BORGO SAN LORENZO',awayTeam:i%2?'BORGO SAN LORENZO':'Ospite '+i,kind:'match',group:'Campo 1'}));
+const parsed={recognized:[],tournamentProgram:program,discarded:0,totalDateLines:7};const before=JSON.stringify(parsed);
+assert.equal(choices(parsed).length,8);assert.equal(choices(parsed).find(c=>c.name==='BORGO SAN LORENZO').games,7);
+const chosen=select(parsed,' borgo   san lorenzo ','Torneo: Coppa');assert.equal(chosen.recognized.length,7);assert.equal(JSON.stringify(parsed),before);assert.equal(chosen.tournamentProgram,program);
+assert.deepEqual(chosen.recognized.map(r=>r.homeAway),['home','away','home','away','home','away','home']);assert.ok(chosen.recognized.every(r=>r.opponent.startsWith('Ospite ')&&r.competition==='Torneo: Coppa'));
+assert.throws(()=>select(parsed,'Società non letta','Torneo'));
+assert.equal(choices({...parsed,tournamentProgram:[...program,{...program[0],id:'placeholder',kind:'fixture_placeholder',homeTeam:'1° Girone A'}]}).length,8);
+const previous=merge(parsed,[],[],'FORTIS JUVENTUS').program.map((r,i)=>({...r,matchId:100+i}));assert.ok(previous.every(r=>r.ownSide==='none'));
+const again=merge(chosen,previous,[],'FORTIS JUVENTUS');assert.equal(again.added,0);assert.equal(again.matched,7);assert.deepEqual(again.program.map(r=>r.matchId),previous.map(r=>r.matchId));assert.deepEqual(again.program.map(r=>r.ownSide),chosen.recognized.map(r=>r.homeAway));
+assert.deepEqual(table({text:'15:00 A - B'}),[]);assert.equal(top({lines:[]}),null);assert.equal(top({lines:[{text:'CAMPO ORA GARA',bbox:{x0:0,y0:20,x1:100,y1:30}}]}),30);
+console.log('PASS one-time society selection: seven games/both sides, exact normalized names, source preserved, unknown rejected, placeholders excluded, reimport fills own sides without losing match IDs; OCR geometry guards.');

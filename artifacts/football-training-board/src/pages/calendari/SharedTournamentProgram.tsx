@@ -1,6 +1,7 @@
 import { useGetMyClub } from "@workspace/api-client-react";
 import { parseMatchCalendarPdfFile, parseMatchCalendarPdfFileClone, parseTournamentImageFile, parseTournamentImageFileClone, buildPdfImportSearchTerms } from "@/lib/match-calendar-pdf";
 import { mergeSharedTournamentImport } from "@/lib/shared-tournament-import";
+import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import type { SharedTournamentPhase } from "@workspace/api-zod";
 import { useAuth } from "@/hooks/use-auth";
 import { useRef, useState } from "react";
@@ -73,6 +74,7 @@ export default function SharedTournamentProgram({
   basePath: string;
 }) {
   const { club, user, role } = useAuth();
+  const tournamentSocietyChoice = useTournamentSocietyChoice();
   const { data: myClub, isLoading: clubLoading } = useGetMyClub();
   const fileInput = useRef<HTMLInputElement>(null);
   const [importNotice, setImportNotice] = useState("");
@@ -126,9 +128,12 @@ export default function SharedTournamentProgram({
         const fallback = image ? await parseTournamentImageFileClone(file, options) : await parseMatchCalendarPdfFileClone(file, options);
         if (fallback.recognized.length > parsed.recognized.length || (fallback.tournamentProgram?.length ?? 0) > (parsed.tournamentProgram?.length ?? 0)) parsed = fallback;
       }
-      return { ...mergeSharedTournamentImport(parsed, original, phases, clubName), revision: originalRevision, fileName: file.name };
+      const selected = await tournamentSocietyChoice.choose(parsed, `Torneo: ${file.name.replace(/\.[^.]+$/, "")}`);
+      if (!selected) return null;
+      return { ...mergeSharedTournamentImport(selected, original, phases, clubName), revision: originalRevision, fileName: file.name };
     },
     onSuccess: result => {
+      if (!result) return;
       setRevision(result.revision); setDraft(result.program); save.reset();
       setImportNotice(`${result.fileName} · ${teamName}: ${result.added} nuove gare, ${result.matched} già presenti.${result.correctedDates ? ` Anno riallineato alle fasi configurate per ${result.correctedDates} gare.` : ""} Verifica l’anteprima e salva per confermare.`);
       setOpen(true);
@@ -143,6 +148,7 @@ export default function SharedTournamentProgram({
     );
   return (
     <div className="space-y-3">
+      {tournamentSocietyChoice.dialog}
       <input ref={fileInput} type="file" disabled={!canManage || importProgram.isPending || save.isPending} className="hidden" accept=".pdf,image/png,image/jpeg,image/webp" aria-label={"Carica programma di " + teamName}
         onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) importProgram.mutate(file); }} />
       {canManage && <div className="space-y-2"><Button type="button" variant="outline" disabled={!query.data || clubLoading || importProgram.isPending || save.isPending} onClick={() => fileInput.current?.click()}>

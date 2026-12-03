@@ -56,3 +56,11 @@ Nell'anteprima del programma per annata, se una data letta non rientra nelle fas
 ## Schermata tornei comune a DT e Segreteria
 
 La Segreteria apre Programmi tornei nella stessa pagina calendario e negli stessi componenti del DT, con dati comuni, annate, programmi e conferma di eliminazione per tutte le annate. Eliminata la finestra tornei alternativa del Supporto gare. Le altre operazioni di supporto e i permessi sulle schede tecniche partita restano separati. La cancellazione dello stato dei tornei precedenti consente anche DT e DS, coerentemente con la gestione torneo già autorizzata; restano i controlli su società e squadra. Copertura: test HTTP isolati e torneo condiviso con DT, rifiuto coach/preparatore/società estranea; test browser DT/Segreteria mobile e desktop.
+
+## Società non riconosciuta e locandine illustrate
+
+In Carica programma torneo (anche clone e programma per annata), se il programma completo è leggibile ma non ci sono gare della società riconosciute, prima dell'anteprima viene chiesto «Quale squadra è la nostra?». L'elenco deriva dalle squadre effettivamente lette, con numero di gare. Una scelta assegna automaticamente lato e avversario per tutte le gare di quella squadra; Annulla interrompe l'importazione. Non modifica l'anagrafica società né memorizza nuovi alias. Nel programma multiannata la scelta esplicita aggiorna anche le assegnazioni di una precedente importazione, conservando gli ID gara.
+
+Per locandine immagine con intestazione tabellare leggibile, aggiunto recupero OCR della tabella ingrandita e delle due colonne attorno al separatore ripetuto. Si usa solo un risultato più completo, non si inventano squadre o gare mancanti. Il numero campo resta nel programma. Lo stesso percorso serve i PDF costituiti da una singola pagina scansionata priva di testo nativo. PDF con testo nativo, multi-pagina, federali, termini di ricerca e regole alias precedenti mantengono il proprio percorso.
+
+Collaudo riproducibile: scripts/test-tournament-society-choice.cjs (selezione/reimportazione), scripts/test-tournament-image-society.cjs <locandina.jpg> (OCR reale, canvas browser e scelta UI isolata, anche PDF di scansione), regressioni scripts/test-tournament-folder.cjs e scripts/test-shared-tournament-import-ui.cjs. Nessuna scrittura in produzione.

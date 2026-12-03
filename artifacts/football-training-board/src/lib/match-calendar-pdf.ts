@@ -1,5 +1,6 @@
 import { readSpatialTournamentSchedule, type SpatialTournamentFixture } from "./tournament-schedule-layout";
 import { readDatedTournamentColumns, readDatedTournamentBlocks } from "./tournament-dated-columns";
+import { recoverOcrFixtureTable, type OcrTableData } from "./tournament-ocr-table";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { MatchImportRow } from "./match-calendar-excel";
@@ -96,6 +97,8 @@ type CloneOwnClubDecisionOutcome = "accepted" | "rejected_low_confidence" | "rej
 const CLONE_OWN_CLUB_MIN_CONFIDENCE = 68;
 
 export type MatchPdfImportResult = {
+  /** Explicit society choice for this import only; never saved as a club alias. */
+  selectedTournamentSociety?: string;
   recognized: MatchImportRow[];
   discarded: number;
   totalDateLines: number;
@@ -129,7 +132,7 @@ export type YouthChampionshipFixtureImportRow = {
 };
 
 type OcrWorker = {
-  recognize: (image: unknown) => Promise<{ data: { lines?: unknown[]; text?: string } }>;
+  recognize: (image: unknown, options?: unknown, output?: unknown) => Promise<{ data: OcrTableData }>;
   terminate: () => Promise<unknown>;
 };
 
@@ -3703,6 +3706,23 @@ export async function parseMatchCalendarPdfFile(
   }
 
   const nativeFullText = perPage.map((p) => p.lines.join(" ")).join("\n");
+  // A single scanned poster has no native text: use the same image/table recovery.
+  // Text PDFs, federation calendars and multi-page documents keep their existing path.
+  if(documentMode === "tournament" && options.unifiedTournamentProgram && pdf.numPages === 1 && perPage[0].lines.length === 0 && ocrEnabled) {
+    const page=await pdf.getPage(1),viewport=page.getViewport({scale:1});
+    const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+    const context=canvas.getContext("2d");
+    if(context && canvas.width*canvas.height<=20_000_000) {
+      await page.render({canvasContext:context,viewport,canvas} as never).promise;
+      const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+      if(blob) {
+        onOcr?.({phase:"processing",page:1,totalPages:1});
+        const result=await parseTournamentImageFile(new File([blob],file.name,{type:"image/png",lastModified:file.lastModified}),options);
+        onOcr?.({phase:"done",addedDateLines:result.totalDateLines});
+        return result;
+      }
+    }
+  }
   const nativeHasDate = textHasAnyDate(nativeFullText);
   const ocrCandidate = ocrEnabled && documentMode !== "federation" && !nativeHasDate;
   if (options.parserVariant === "clone") {
@@ -3864,7 +3884,7 @@ export async function parseTournamentImageFile(
 
   const worker = await createOcrWorker(tess.createWorker, "ita");
   try {
-    const result = await worker.recognize(imageDataUrl);
+    const result = await worker.recognize(imageDataUrl, {}, {text:true,blocks:true});
     const rawLines = Array.isArray(result.data.lines) && result.data.lines.length > 0
       ? result.data.lines.map((line) => String((line as { text?: unknown }).text ?? ""))
       : String(result.data.text ?? "").split(/\r?\n/);
@@ -3882,7 +3902,7 @@ export async function parseTournamentImageFile(
       extractYearFromIso(options.fallbackDateIso) ??
       (Number.isFinite(file.lastModified) && Number(file.lastModified) > 0 ? new Date(Number(file.lastModified)).getFullYear() : null);
 
-    return parseTournamentImageTextLines(lines, {
+    const parsed = parseTournamentImageTextLines(lines, {
       aliasNorms,
       tournamentName,
       clubNameUsed: societyDisplay,
@@ -3890,6 +3910,22 @@ export async function parseTournamentImageFile(
       unifiedTournamentProgram: options.unifiedTournamentProgram === true,
       parserVariant: options.parserVariant ?? "default",
     });
+    // Additive recovery for illustrated tabular programmes. Standard parsing and aliases remain unchanged.
+    if(options.unifiedTournamentProgram) {
+      try {
+        const table=await recoverOcrFixtureTable(imageDataUrl,result.data,worker);
+        const baseDate=inferTournamentImageDateIso(lines,fallbackYearHint);
+        if(baseDate && table.length>(parsed.tournamentProgram?.length ?? 0)) {
+          const program:TournamentProgramEntry[]=table.map(row=>{
+            const date=new Date(baseDate),[hour,minute]=row.time.split(":").map(Number);date.setHours(hour,minute,0,0);
+            return {id:`${date.toISOString()}|${normalizeName(row.homeTeam)}|${normalizeName(row.awayTeam)}|campo-${row.field}`,
+              date:date.toISOString(),homeTeam:row.homeTeam,awayTeam:row.awayTeam,phase:"Gironi",group:`Campo ${row.field}`,kind:"match",finalsPolicy:"program-only"};
+          });
+          return {...parsed,tournamentProgram:program,recognized:cloneRecognizedRowsFromTournamentProgram(program,aliasNorms,tournamentName,null),totalDateLines:table.length,discarded:0};
+        }
+      } catch(error) { if(import.meta.env.DEV)console.warn("[tournament-table-ocr]",error); }
+    }
+    return parsed;
   } finally {
     await worker.terminate();
   }

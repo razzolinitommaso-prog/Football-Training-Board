@@ -1,0 +1,54 @@
+// Real OCR + browser canvas + actual society-choice UI. Optional local image is never committed or uploaded.
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+const root=path.resolve(__dirname,'..'),app=path.join(root,'artifacts/football-training-board'),web=createRequire(path.join(app,'package.json'));
+const image=process.argv[2];if(!image)throw Error('Usage: node scripts/test-tournament-image-society.cjs <programme.jpg>');
+// Test-only PDF wrapper around the supplied 582x1280 JPEG; no production PDF rewriting.
+function scannedPdf(){
+  const jpeg=fs.readFileSync(image),content=Buffer.from('q 582 0 0 1280 0 0 cm /Im0 Do Q');
+  const objects=[Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 582 1280] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>'),Buffer.concat([Buffer.from('<< /Type /XObject /Subtype /Image /Width 582 /Height 1280 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n'),jpeg,Buffer.from('\nendstream')]),Buffer.concat([Buffer.from('<< /Length '+content.length+' >>\nstream\n'),content,Buffer.from('\nendstream')])];
+  const chunks=[Buffer.from('%PDF-1.4\n')],offsets=[0];let length=chunks[0].length;
+  objects.forEach((object,i)=>{offsets.push(length);const chunk=Buffer.concat([Buffer.from(`${i+1} 0 obj\n`),object,Buffer.from('\nendobj\n')]);chunks.push(chunk);length+=chunk.length;});
+  chunks.push(Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(offset=>String(offset).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${length}\n%%EOF`));return Buffer.concat(chunks);
+}
+(async()=>{
+  const dir=path.join(root,'.tools/tournament-image-society');fs.mkdirSync(dir,{recursive:true});
+  const worker=await web('tesseract.js').createWorker('ita',1,{cachePath:path.join(root,'.tools/ocr')});
+  let browser,server;
+  try {
+    const entry=`import React from 'react';import{createRoot}from'react-dom/client';import{parseTournamentImageFile,parseMatchCalendarPdfFile}from'./src/lib/match-calendar-pdf';import{useTournamentSocietyChoice}from'./src/components/calendar/use-tournament-society-choice';import{tournamentSocietyChoices}from'./src/lib/tournament-society-choice';
+      function Demo(){const c=useTournamentSocietyChoice();async function load(pdf=false){window.selected=null;const b=await(await fetch(pdf?'/pdf':'/image')).arrayBuffer();const p=await (pdf?parseMatchCalendarPdfFile:parseTournamentImageFile)(new File([b],pdf?'Winter Cup.pdf':'Winter Cup.jpg',{type:pdf?'application/pdf':'image/jpeg',lastModified:Date.parse('2026-12-03')}),{clubName:'ASD FORTIS JUVENTUS 1909',documentMode:'tournament',unifiedTournamentProgram:true,fallbackDateIso:'2026-12-19T15:00:00+01:00'});window.parsed=p;window.choices=tournamentSocietyChoices(p);window.before=JSON.stringify(p);window.selected=await c.choose(p,'Torneo: Winter Cup');}return <><button onClick={()=>load().catch(e=>window.failure=String(e))}>Carica programma torneo</button><button onClick={()=>load(true).catch(e=>window.failure=String(e))}>Leggi versione PDF</button><button onClick={async()=>{window.selected=await c.choose(window.parsed,'Torneo: Winter Cup');}}>Riapri scelta</button>{c.dialog}</>};createRoot(document.getElementById('root')).render(<Demo/>);`;
+    await createRequire(web.resolve('vite'))('esbuild').build({stdin:{contents:entry,resolveDir:app,loader:'tsx'},bundle:true,format:'esm',platform:'browser',jsx:'automatic',alias:{'@':path.join(app,'src')},define:{'import.meta.env':'{"DEV":false,"BASE_URL":"/"}'},outfile:path.join(dir,'bundle.js'),plugins:[{name:'local-ocr',setup(b){
+      b.onResolve({filter:/^tesseract.js$/},()=>({path:'ocr',namespace:'ocr'}));b.onLoad({filter:/.*/,namespace:'ocr'},()=>({contents:`export async function createWorker(){return {recognize:async image=>{const r=await fetch('/ocr',{method:'POST',body:image});if(!r.ok)throw Error('Local OCR failed');return r.json();},terminate:async()=>{}}}`,loader:'js'}));
+      b.onResolve({filter:/pdf\.worker\.mjs\?url$/},()=>({path:'worker',namespace:'pdfworker'}));b.onLoad({filter:/.*/,namespace:'pdfworker'},()=>({contents:'export default "/worker.mjs";',loader:'js'}));
+    }}]});
+    fs.copyFileSync(web.resolve('pdfjs-dist/build/pdf.worker.mjs'),path.join(dir,'worker.mjs'));
+    const assets=path.join(app,'dist/public/assets');fs.copyFileSync(path.join(assets,fs.readdirSync(assets).find(f=>f.endsWith('.css'))),path.join(dir,'style.css'));
+    server=http.createServer(async(req,res)=>{try{
+      if(req.url==='/ocr'){const chunks=[];for await(const chunk of req)chunks.push(chunk);const url=Buffer.concat(chunks).toString();const {data}=await worker.recognize(Buffer.from(url.split(',')[1],'base64'),{},{text:true,blocks:true});const lines=(data.blocks??[]).flatMap(b=>(b.paragraphs??[]).flatMap(p=>p.lines??[])).map(l=>({text:l.text,bbox:l.bbox,words:(l.words??[]).map(w=>({text:w.text,bbox:w.bbox}))}));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({data:{text:data.text,lines}}));return;}
+      if(req.url==='/image'){res.setHeader('Content-Type','image/jpeg');res.end(fs.readFileSync(image));return;}
+      if(req.url==='/pdf'){res.setHeader('Content-Type','application/pdf');res.end(scannedPdf());return;}
+      const file={'/bundle.js':'bundle.js','/worker.mjs':'worker.mjs','/style.css':'style.css'}[req.url];res.setHeader('Content-Type',file?.endsWith('.css')?'text/css':file?'application/javascript':'text/html');res.end(file?fs.readFileSync(path.join(dir,file)):'<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root"></div><script type="module" src="/bundle.js"></script>');
+    }catch(error){res.writeHead(500).end(String(error));}});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const {chromium}=require('@playwright/test');browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:390,height:844},timezoneId:'Europe/Rome'});
+    await page.goto('http://127.0.0.1:'+server.address().port);await page.getByRole('button',{name:'Carica programma torneo',exact:true}).click();
+    await page.getByRole('dialog',{name:'Quale squadra è la nostra?'}).waitFor({timeout:90000});
+    const data=await page.evaluate(()=>({parsed:window.parsed,choices:window.choices,failure:window.failure}));assert.equal(data.failure,undefined);fs.writeFileSync(path.join(dir,'results.json'),JSON.stringify(data,null,2));
+    assert.equal(data.parsed.tournamentProgram.length,28);assert.equal(data.choices.length,8);assert.equal(data.parsed.recognized.length,0);
+    assert.equal(data.choices.find(c=>c.name==='BORGO SAN LORENZO').games,7);
+    assert.equal(await page.getByRole('dialog').evaluate(el=>el.scrollWidth>el.clientWidth),false,'Mobile society picker must not overflow');
+    await page.screenshot({path:path.join(dir,'society-picker-mobile.png'),fullPage:true});
+    await page.getByRole('radio',{name:/BORGO SAN LORENZO/}).check();await page.getByRole('button',{name:'Applica e mostra le partite'}).click();await page.waitForFunction(()=>window.selected?.recognized.length===7);
+    const selected=await page.evaluate(()=>({selected:window.selected,unchanged:JSON.stringify(window.parsed)===window.before}));assert.equal(selected.unchanged,true);assert.equal(selected.selected.tournamentProgram.length,28);
+    assert.deepEqual(selected.selected.recognized.map(r=>r.opponent),['FIGLINE 1965','MOLINENSE','RIGNANO CALCIO','SESTESE','AUDAX RUFINA','FIRENZE SUD','SCANDICCI']);
+    assert.deepEqual(selected.selected.recognized.map(r=>r.homeAway),['away','home','away','home','home','away','home']);
+    assert.deepEqual(selected.selected.recognized.map(r=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'}).format(new Date(r.date))),['15:00','15:15','15:30','15:45','16:00','16:15','16:30']);
+    await page.getByRole('button',{name:'Riapri scelta'}).click();await page.getByRole('button',{name:'Annulla',exact:true}).click();await page.waitForFunction(()=>window.selected===null);
+    await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:'Riapri scelta'}).click();assert.equal(await page.getByRole('radio').count(),8);await page.getByRole('button',{name:'Annulla',exact:true}).click();
+    await page.getByRole('button',{name:'Leggi versione PDF'}).click();await page.getByRole('dialog',{name:'Quale squadra è la nostra?'}).waitFor({timeout:90000});
+    assert.equal(await page.evaluate(()=>window.parsed.tournamentProgram.length),28);assert.equal(await page.getByRole('radio').count(),8);
+    await page.getByRole('radio',{name:/BORGO SAN LORENZO/}).check();await page.getByRole('button',{name:'Applica e mostra le partite'}).click();await page.waitForFunction(()=>window.selected?.recognized.length===7);
+    assert.deepEqual(await page.evaluate(()=>window.selected.recognized.map(r=>[r.opponent,r.homeAway,r.date])),selected.selected.recognized.map(r=>[r.opponent,r.homeAway,r.date]));
+    console.log('PASS actual image and scanned-PDF OCR: 28 games, 8 clubs, Borgo 7 complete opponents/times/sides; real mobile/desktop choice, cancellation, no mutation or production writes.');
+  }finally{await browser?.close();await worker.terminate();if(server)await new Promise(resolve=>server.close(resolve));}
+})().catch(error=>{console.error(error);process.exitCode=1;});
