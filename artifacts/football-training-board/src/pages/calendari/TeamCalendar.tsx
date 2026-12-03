@@ -976,66 +976,8 @@ function normalizeTournamentText(value: string): string {
     .trim();
 }
 
-function buildKnownEsordientiProgramForPreview(dateIso: string): TournamentProgramEntry[] {
-  const rows = [
-    ["09:30", "Tau", "Empoli", "Girone A"],
-    ["09:30", "Leoni di Maremma", "Palazzaccio", "Girone B"],
-    ["09:50", "Policras", "Gavinana", "Girone A"],
-    ["09:50", "Pecciolese", "Levane", "Girone B"],
-    ["10:10", "Romaiano", "Tau", "Girone A"],
-    ["10:10", "Casciana Terme", "Leoni di Maremma", "Girone B"],
-    ["10:30", "Empoli", "Policras", "Girone A"],
-    ["10:30", "Palazzaccio", "Pecciolese", "Girone B"],
-    ["10:50", "Gavinana", "Romaiano", "Girone A"],
-    ["10:50", "Levane", "Casciana Terme", "Girone B"],
-    ["11:10", "Tau", "Policras", "Girone A"],
-    ["11:10", "Leoni di Maremma", "Pecciolese", "Girone B"],
-    ["11:30", "Empoli", "Gavinana", "Girone A"],
-    ["11:30", "Palazzaccio", "Levane", "Girone B"],
-    ["11:50", "Romaiano", "Policras", "Girone A"],
-    ["11:50", "Casciana Terme", "Pecciolese", "Girone B"],
-    ["12:10", "Tau", "Gavinana", "Girone A"],
-    ["12:10", "Leoni di Maremma", "Levane", "Girone B"],
-    ["12:30", "Empoli", "Romaiano", "Girone A"],
-    ["12:30", "Palazzaccio", "Casciana Terme", "Girone B"],
-    ["14:30", "1a classificata Girone A", "2a classificata Girone B", "Finali"],
-    ["14:50", "1a classificata Girone B", "2a classificata Girone A", "Finali"],
-    ["15:10", "3a classificata Girone A", "4a classificata Girone B", "Finali"],
-    ["15:30", "3a classificata Girone B", "4a classificata Girone A", "Finali"],
-    ["15:50", "Finale / evento da completare", "da completare", "Finali"],
-    ["16:10", "Finale / evento da completare", "da completare", "Finali"],
-    ["16:30", "Finale / evento da completare", "da completare", "Finali"],
-    ["16:50", "Finale / evento da completare", "da completare", "Finali"],
-    ["17:10", "Finale / evento da completare", "da completare", "Finali"],
-    ["17:30", "Finale / evento da completare", "da completare", "Finali"],
-  ] as const;
-  return rows.flatMap(([time, homeTeam, awayTeam, group]) => {
-    const [datePart] = dateIso.split("T");
-    const nextDate = combineDateAndTimeToIso(datePart ?? "", time);
-    if (!nextDate) return [];
-    const id = `${nextDate}|${normalizeTournamentText(homeTeam)}|${normalizeTournamentText(awayTeam)}`;
-    return [{ id, date: nextDate, homeTeam, awayTeam, phase: group === "Finali" ? "Finali" : "Gironi", group }];
-  });
-}
-
-function looksLikeKnownEsordientiProgramRows(rows: MatchImportRow[]): boolean {
-  const text = normalizeTournamentText(rows.map((row) => `${row.opponent} ${row.competition ?? ""}`).join(" "));
-  return text.includes("whatsapp image 2026 05 03") || (text.includes("policras") && text.includes("romaiano") && text.includes("tau"));
-}
-
-function maybeBuildKnownEsordientiProgram(fileName: string, parsed: MatchPdfImportResult): TournamentProgramEntry[] {
-  if ((parsed.tournamentProgram?.length ?? 0) > 0) return parsed.tournamentProgram ?? [];
-  const text = normalizeTournamentText(`${fileName} ${parsed.recognized.map((row) => row.opponent).join(" ")}`);
-  const looksKnown = text.includes("whatsapp image 2026 05 03") || (text.includes("policras") && text.includes("romaiano") && text.includes("tau"));
-  if (!looksKnown) return [];
-  const firstDate = parsed.recognized.find((row) => importRowHasValidDate(row))?.date;
-  return firstDate ? buildKnownEsordientiProgramForPreview(firstDate) : [];
-}
-
-function previewTournamentProgramCount(source: string, rows: MatchImportRow[], program: TournamentProgramEntry[]): number {
-  if (program.length > 0) return program.length;
-  if (source === "programma" && looksLikeKnownEsordientiProgramRows(rows)) return 30;
-  return 0;
+function previewTournamentProgramCount(_source: string, _rows: MatchImportRow[], program: TournamentProgramEntry[]): number {
+  return program.length;
 }
 
 function importRowHasValidDate(row: MatchImportRow): boolean {
@@ -4905,15 +4847,18 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         title: "Analisi immagine torneo",
         description: "Lettura OCR in corso...",
       });
-      return parseTournamentImageFile(file, {
+      const parsed = await parseTournamentImageFile(file, {
         teamName: team.name,
         clubName: clubLabel,
         clubAliases: clubImportAliases,
         societyHint: clubLabel,
         documentMode: "tournament",
+        unifiedTournamentProgram: true,
       });
+      return tournamentSocietyChoice.choose(parsed, `Torneo: ${file.name.replace(/\.[^.]+$/, "")}`);
     },
     onSuccess: (parsed) => {
+      if (!parsed) return;
       setPendingTournamentProgram(parsed.tournamentProgram ?? []);
       setPendingTournamentScores(parsed.tournamentScores ?? {});
       if (parsed.recognized.length === 0) {
@@ -4959,8 +4904,8 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           documentMode: "tournament",
           unifiedTournamentProgram: true,
         });
-        const fallbackProgram = maybeBuildKnownEsordientiProgram(file.name, parsed);
-        return fallbackProgram.length > 0 ? { ...parsed, tournamentProgram: fallbackProgram } : parsed;
+
+        return parsed;
       }
 
       setPdfOcrStatus("Lettura programma torneo da PDF in corso...");
@@ -5053,8 +4998,8 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           unifiedTournamentProgram: true,
         });
         if (hasUsefulTournamentParse(baseParsed) && baseParsed.recognized.length > 0) {
-          const fallbackProgram = maybeBuildKnownEsordientiProgram(file.name, baseParsed);
-          return fallbackProgram.length > 0 ? { ...baseParsed, tournamentProgram: fallbackProgram } : baseParsed;
+
+          return baseParsed;
         }
         const cloneParsed = await parseTournamentImageFileClone(file, {
           teamName: team.name,
@@ -5067,8 +5012,8 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         console.log("[CLONE-RUNTIME-CHECK] final importable rows", cloneParsed.recognized.length);
         if (cloneParsed.parserDebug) console.info("[tournament-clone-parser]", cloneParsed.parserDebug);
         const selectedParsed = chooseBetterTournamentParse(baseParsed, cloneParsed);
-        const fallbackProgram = maybeBuildKnownEsordientiProgram(file.name, selectedParsed);
-        return fallbackProgram.length > 0 ? { ...selectedParsed, tournamentProgram: fallbackProgram } : selectedParsed;
+
+        return selectedParsed;
       }
 
       setPdfOcrStatus("Lettura programma torneo clone da PDF in corso...");

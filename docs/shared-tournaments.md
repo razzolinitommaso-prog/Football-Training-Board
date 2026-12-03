@@ -64,3 +64,11 @@ In Carica programma torneo (anche clone e programma per annata), se il programma
 Per locandine immagine con intestazione tabellare leggibile, aggiunto recupero OCR della tabella ingrandita e delle due colonne attorno al separatore ripetuto. Si usa solo un risultato più completo, non si inventano squadre o gare mancanti. Il numero campo resta nel programma. Lo stesso percorso serve i PDF costituiti da una singola pagina scansionata priva di testo nativo. PDF con testo nativo, multi-pagina, federali, termini di ricerca e regole alias precedenti mantengono il proprio percorso.
 
 Collaudo riproducibile: scripts/test-tournament-society-choice.cjs (selezione/reimportazione), scripts/test-tournament-image-society.cjs <locandina.jpg> (OCR reale, canvas browser e scelta UI isolata, anche PDF di scansione), regressioni scripts/test-tournament-folder.cjs e scripts/test-shared-tournament-import-ui.cjs. Nessuna scrittura in produzione.
+
+## Nessuna sostituzione con programmi precostituiti
+
+Rimossi i vecchi programmi fissi Esordienti/Empoli-Tau dalla visualizzazione, dall'anteprima e dal parser immagini. In particolare la sola parola WhatsApp nel titolo non può più sostituire un programma salvato con squadre e orari di un altro torneo. La scheda usa esclusivamente il programma salvato, oppure le gare realmente registrate quando il programma manca. Gironi estratti da intestazioni esplicite, senza elenchi fissi di società. Nessuna riscrittura o cancellazione automatica dei record esistenti.
+
+Il collaudo scripts/test-tournament-image-society.cjs supporta --browser-ocr per eseguire il worker Tesseract/WebAssembly direttamente in browser con risorse locali: verifica anche la scheda torneo completa chiamata WhatsApp Image e l'assenza di Empoli/Gavinana/Policras/Romaiano/Pecciolese estranee alla locandina. Il PDF Invito Audax trovato in Downloads è un invito e non il programma gare: non è stato usato come sorgente delle partite.
+
+Anche il tasto Carica immagine torneo usa il programma completo e la stessa scelta unica società; il suo precedente percorso senza unifiedTournamentProgram non attivava il recupero tabellare.

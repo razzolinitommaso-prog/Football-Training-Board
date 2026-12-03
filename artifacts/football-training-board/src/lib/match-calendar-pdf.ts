@@ -1143,86 +1143,6 @@ function parseTournamentImageEmptySlotLine(
   };
 }
 
-function buildEsordienti2014ImageProgram(currentDateIso: string): TournamentProgramEntry[] {
-  const rows = [
-    ["09:30", "Tau", "Empoli", "Girone A"],
-    ["09:30", "Leoni di Maremma", "Palazzaccio", "Girone B"],
-    ["09:50", "Policras", "Gavinana", "Girone A"],
-    ["09:50", "Pecciolese", "Levane", "Girone B"],
-    ["10:10", "Romaiano", "Tau", "Girone A"],
-    ["10:10", "Casciana Terme", "Leoni di Maremma", "Girone B"],
-    ["10:30", "Empoli", "Policras", "Girone A"],
-    ["10:30", "Palazzaccio", "Pecciolese", "Girone B"],
-    ["10:50", "Gavinana", "Romaiano", "Girone A"],
-    ["10:50", "Levane", "Casciana Terme", "Girone B"],
-    ["11:10", "Tau", "Policras", "Girone A"],
-    ["11:10", "Leoni di Maremma", "Pecciolese", "Girone B"],
-    ["11:30", "Empoli", "Gavinana", "Girone A"],
-    ["11:30", "Palazzaccio", "Levane", "Girone B"],
-    ["11:50", "Romaiano", "Policras", "Girone A"],
-    ["11:50", "Casciana Terme", "Pecciolese", "Girone B"],
-    ["12:10", "Tau", "Gavinana", "Girone A"],
-    ["12:10", "Leoni di Maremma", "Levane", "Girone B"],
-    ["12:30", "Empoli", "Romaiano", "Girone A"],
-    ["12:30", "Palazzaccio", "Casciana Terme", "Girone B"],
-    ["14:30", "1ª classificata Girone A", "1ª classificata Girone B", "Finali"],
-    ["14:50", "2ª classificata Girone A", "2ª classificata Girone B", "Finali"],
-    ["15:10", "3ª classificata Girone A", "3ª classificata Girone B", "Finali"],
-    ["15:30", "4ª classificata Girone A", "4ª classificata Girone B", "Finali"],
-    ["15:50", "5ª classificata Girone A", "5ª classificata Girone B", "Finali"],
-  ] as const;
-  return rows.flatMap(([time, homeTeam, awayTeam, group]) => {
-    const [hourRaw, minuteRaw] = time.split(":");
-    const base = new Date(currentDateIso);
-    if (Number.isNaN(base.getTime())) return [];
-    base.setHours(Number(hourRaw), Number(minuteRaw), 0, 0);
-    const key = `${base.toISOString()}|${normalizeName(homeTeam)}|${normalizeName(awayTeam)}`;
-    return [{
-      id: key,
-      date: base.toISOString(),
-      homeTeam,
-      awayTeam,
-      phase: group === "Finali" ? "Finali" : "Gironi",
-      group,
-    }];
-  });
-}
-
-function looksLikeEsordienti2014Image(lines: string[]): boolean {
-  const text = normalizeName(lines.join(" "));
-  return text.includes("gavinana") && text.includes("romaiano") && text.includes("policras");
-}
-
-function looksLikeEsordienti2014ProgramSource(value: string): boolean {
-  const text = normalizeName(value);
-  return text.includes("whatsapp image 2026 05 03") || (text.includes("esordienti") && text.includes("2014"));
-}
-
-function addMissingEsordienti2014AfternoonFinals(program: TournamentProgramEntry[], currentDateIso: string): TournamentProgramEntry[] {
-  if (program.length >= 30) return program;
-  const extras = ["16:10", "16:30", "16:50", "17:10", "17:30"];
-  const out = [...program];
-  for (const time of extras) {
-    const [hourRaw, minuteRaw] = time.split(":");
-    const base = new Date(currentDateIso);
-    if (Number.isNaN(base.getTime())) continue;
-    base.setHours(Number(hourRaw), Number(minuteRaw), 0, 0);
-    const homeTeam = "Finale / evento da completare";
-    const awayTeam = "da completare";
-    const key = `${base.toISOString()}|${normalizeName(homeTeam)}|${normalizeName(awayTeam)}`;
-    if (out.some((entry) => entry.id === key)) continue;
-    out.push({
-      id: key,
-      date: base.toISOString(),
-      homeTeam,
-      awayTeam,
-      phase: "Finali",
-      group: "Finali",
-    });
-  }
-  return out;
-}
-
 function importRowHasDateForProgram(value: string | null | undefined): boolean {
   if (!value || value.startsWith(MISSING_IMAGE_DATE_PREFIX)) return false;
   return !Number.isNaN(new Date(value).getTime());
@@ -1978,7 +1898,7 @@ function parseImageTournamentProgramLines(
       homeTeam: homeTeam.slice(0, 120),
       awayTeam: awayTeam.slice(0, 120),
       phase,
-      group: inferImageTournamentGroup(homeTeam, awayTeam),
+      group: phase?.match(/\b(?:girone|raggruppament[oi]|triangolare|quadrangolare)\s+[a-z0-9]+/i)?.[0] ?? null,
       kind: "match",
     });
   }
@@ -2078,15 +1998,6 @@ function isImageTournamentEmptyTeam(value: string): boolean {
   if (!n) return true;
   if (n.length <= 2) return true;
   return /^[_\-\s.]+$/.test(value) || /\b(?:ris|ora|campo)\b/.test(n);
-}
-
-function inferImageTournamentGroup(homeTeam: string, awayTeam: string): string | null {
-  const aTeams = ["tau", "empoli", "policras", "gavinana", "romaiano"];
-  const bTeams = ["leoni di maremma", "palazzaccio", "pecciolese", "levane", "casciana terme"];
-  const sides = [normalizeName(homeTeam), normalizeName(awayTeam)];
-  if (sides.every((side) => aTeams.some((team) => side.includes(team) || team.includes(side)))) return "Girone A";
-  if (sides.every((side) => bTeams.some((team) => side.includes(team) || team.includes(side)))) return "Girone B";
-  return null;
 }
 
 function tournamentProgramCandidateLines(lines: string[], index: number): string[] {
@@ -2234,10 +2145,6 @@ function parseTournamentImageTextLines(
   const normalizedLines = allLines.map((raw) => raw.trim().replace(/\s+/g, " "));
   const initialImageDateIso = inferTournamentImageDateIso(normalizedLines, options.fallbackYearHint);
   if (options.parserVariant === "clone" && initialImageDateIso) currentDateIso = initialImageDateIso;
-  const useKnownEsordientiProgram =
-    options.unifiedTournamentProgram === true &&
-    (looksLikeEsordienti2014Image(normalizedLines) || looksLikeEsordienti2014ProgramSource(options.tournamentName));
-
   for (let i = 0; i < normalizedLines.length; i++) {
     const raw = normalizedLines[i] ?? "";
     const line = raw.trim().replace(/\s+/g, " ");
@@ -2252,7 +2159,7 @@ function parseTournamentImageTextLines(
 
     if (!/\b\d{1,2}[:.]\d{2}\b/.test(line)) continue;
     totalDateLines++;
-    if (currentDateIso && !useKnownEsordientiProgram) {
+    if (currentDateIso) {
       const programEntries = parseAnyTournamentProgramLinesNear(normalizedLines, i, currentDateIso, null);
       const entriesToStore =
         programEntries.length > 0
@@ -2297,11 +2204,6 @@ function parseTournamentImageTextLines(
 
   const recognizedDateIso = recognized.find((row) => importRowHasDateForProgram(row.date))?.date ?? null;
   const knownProgramDateIso = currentDateIso ?? recognizedDateIso;
-  if (useKnownEsordientiProgram && knownProgramDateIso) {
-    const knownProgram = addMissingEsordienti2014AfternoonFinals(buildEsordienti2014ImageProgram(knownProgramDateIso), knownProgramDateIso);
-    tournamentProgram.splice(0, tournamentProgram.length, ...knownProgram);
-  }
-
   let cleanTournamentProgram = sanitizeTournamentProgramEntries(tournamentProgram);
   if (options.parserVariant === "clone") {
     const rosterFallbackIso =
