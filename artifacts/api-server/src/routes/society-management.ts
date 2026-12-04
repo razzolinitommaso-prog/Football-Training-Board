@@ -435,7 +435,7 @@ router.get(
     const g = await group(req);
     if (!g) fail(404, "Nessun gruppo configurato.");
     const result = await db.execute(
-      sql`SELECT c.id,c.name,(SELECT count(*)::integer FROM players p WHERE p.club_id=c.id AND NOT p.is_test) AS players,(SELECT count(*)::integer FROM players p WHERE p.club_id=c.id AND NOT p.is_test AND p.status NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','training_trial')) AS active FROM clubs c JOIN society_group_clubs gc ON gc.club_id=c.id WHERE gc.group_id=${g!.id} AND EXISTS(SELECT 1 FROM club_memberships m WHERE m.club_id=c.id AND m.user_id=${req.session.userId} AND m.role IN ('admin','presidente','director','secretary') AND NOT EXISTS(SELECT 1 FROM member_dismissals d WHERE d.club_id=m.club_id AND d.user_id=m.user_id AND d.role=m.role AND d.effective_date<=CURRENT_DATE))`,
+      sql`SELECT c.id,c.name,(SELECT count(*)::integer FROM players p WHERE p.club_id=c.id AND NOT p.is_test) AS players,(SELECT count(*)::integer FROM players p WHERE p.club_id=c.id AND NOT p.is_test AND p.status NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','clearance_transfer','training_trial')) AS active FROM clubs c JOIN society_group_clubs gc ON gc.club_id=c.id WHERE gc.group_id=${g!.id} AND EXISTS(SELECT 1 FROM club_memberships m WHERE m.club_id=c.id AND m.user_id=${req.session.userId} AND m.role IN ('admin','presidente','director','secretary') AND NOT EXISTS(SELECT 1 FROM member_dismissals d WHERE d.club_id=m.club_id AND d.user_id=m.user_id AND d.role=m.role AND d.effective_date<=CURRENT_DATE))`,
     );
     await ensureMemberStorage();
     await ensurePlayerFinanceStorage();
@@ -513,6 +513,7 @@ router.put(
           "not_renewed",
           "transferred",
           "retired_definitive",
+          "clearance_transfer",
         ]),
         revision: z.number().int().min(0),
         effectiveDate: memberDate,
@@ -541,6 +542,8 @@ router.put(
         )
       )
         fail(404, "Giocatore non accessibile.");
+      if(body.state==="clearance_transfer" && p.status!=="clearance_transfer")
+        fail(400,"Registra il nullaosta e le sue date dalla Transizione stagionale.");
       const old = (
         await tx.execute<{ revision: number }>(
           sql`SELECT * FROM player_positions WHERE player_id=${id}`,

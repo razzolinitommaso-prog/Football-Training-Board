@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),path=require('node:path'),{createRequire}=require('node:module');
+const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifacts/football-training-board/package.json')),output=path.join(root,'.tools/player-clearance.cjs');
+createRequire(web.resolve('vite'))('esbuild').buildSync({stdin:{contents:`export * from './lib/api-zod/src/player-clearance';export * from './lib/api-zod/src/player-roster-status';`,resolveDir:root,loader:'ts'},bundle:true,format:'cjs',platform:'node',outfile:output});
+const {proposedClearanceExpiry:expiry,clearanceDateError:error,isArchivedPlayer,isOperationalPlayer,isForecastPlayer,archiveStatusForTransition,playerStatusAfterWithdrawal}=require(output);
+assert.equal(expiry('2026-12-24'),'2027-01-07');assert.equal(expiry('2026-03-22'),'2026-04-05');assert.equal(expiry('2028-02-20'),'2028-03-05');assert.equal(expiry('2026-02-30'),'');
+for(const dates of [[null,null],['2026-02-29','2026-03-15'],['2026-12-04','2026-12-03'],['2026-12-04','04/12/2026']])assert.ok(error(...dates));
+assert.equal(error('2026-12-04','2026-12-18'),null);assert.equal(error('2026-12-04','2026-12-20'),null);
+const player={status:'clearance_transfer',registered:true};assert.equal(isArchivedPlayer(player),true);assert.equal(isOperationalPlayer(player),false);assert.equal(isForecastPlayer(player),false);assert.equal(archiveStatusForTransition(player.status),player.status);
+assert.equal(playerStatusAfterWithdrawal({available:false,unavailabilityReason:'injury'}),'injured');
+console.log('PASS nullaosta: default 14 calendar days across month/year/DST/leap day, editable expiry, invalid ranges, excluded operational/forecast status and existing injury preserved.');

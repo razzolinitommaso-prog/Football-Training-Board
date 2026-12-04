@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { withApi } from "@/lib/api-base";
+import { CLEARANCE_TRANSFER_STATUS, clearanceDateError, clearanceToday, proposedClearanceExpiry } from "@workspace/api-zod";
 
 interface Season { id: number; name: string; startDate: string; endDate: string; isActive: boolean; }
 
@@ -26,6 +27,7 @@ interface PlayerStatus {
   playerId: number; firstName: string; lastName: string;
   teamId: number | null; clubSection: string; position: string | null; dateOfBirth: string | null;
   statusId: number | null; status: string; archived?:boolean;
+  clearanceStartDate?: string | null; clearanceExpiryDate?: string | null; clearanceExpired?: boolean;
   transferAmount: number | null;
   swapPlayerData: {
     firstName?: string; lastName?: string; age?: number; height?: number; weight?: number;
@@ -51,6 +53,7 @@ const STATUS_OPTIONS = [
   { value: "confirmed",       label: "Riconfermato",           color: "bg-green-100 text-green-700 border-green-200",    icon: "✓" },
   { value: "retired_definitive", label: "Ritiro definitivo", color: "bg-slate-100 text-slate-800 border-slate-200", icon: "–" },
   { value: "withdrawn", label: "Ritirato · possibile rientro", color: "bg-slate-100 text-slate-800 border-slate-200", icon: "–" },
+  { value: CLEARANCE_TRANSFER_STATUS, label: "Ceduto con nullaosta", color: "bg-amber-50 text-amber-800 border-amber-200", icon: "↗" },
   { value: "not_confirmed",   label: "Non confermato",         color: "bg-red-100 text-red-700 border-red-200",          icon: "✗" },
   { value: "transfer_free",   label: "Trasf. gratuito",        color: "bg-blue-100 text-blue-700 border-blue-200",       icon: "→" },
   { value: "transfer_paid",   label: "Trasf. oneroso",         color: "bg-purple-100 text-purple-700 border-purple-200", icon: "€" },
@@ -122,6 +125,9 @@ function PlayerRow({ player, teams, onEdit }: {
           <span>{teamName}</span>
           {player.position && <span>· {player.position}</span>}
           {age !== null && <span>· {age} anni</span>}
+          {player.status===CLEARANCE_TRANSFER_STATUS && player.clearanceExpiryDate && <span className={player.clearanceExpired?"font-semibold text-red-600":"text-amber-700"}>
+            · {player.clearanceExpired?"Nullaosta scaduto":"Nullaosta fino al"} {player.clearanceExpiryDate.split("-").reverse().join("/")}
+          </span>}
         </div>
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
@@ -185,6 +191,8 @@ function EditPlayerDialog({ player, seasonId, open, onClose, teams }: {
   const [status, setStatus] = useState("pending");
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
+  const [clearanceStart, setClearanceStart] = useState(clearanceToday);
+  const [clearanceExpiry, setClearanceExpiry] = useState(()=>proposedClearanceExpiry(clearanceToday()));
   const [swapFirst, setSwapFirst] = useState("");
   const [swapLast, setSwapLast] = useState("");
   const [swapAge, setSwapAge] = useState("");
@@ -198,6 +206,8 @@ function EditPlayerDialog({ player, seasonId, open, onClose, teams }: {
       setStatus(player.status);
       setAmount(player.transferAmount?.toString() ?? "");
       setNotes(player.notes ?? "");
+      setClearanceStart(player.clearanceStartDate ?? clearanceToday());
+      setClearanceExpiry(player.clearanceExpiryDate ?? proposedClearanceExpiry(clearanceToday()));
       setSwapFirst(player.swapPlayerData?.firstName ?? "");
       setSwapLast(player.swapPlayerData?.lastName ?? "");
       setSwapAge(player.swapPlayerData?.age?.toString() ?? "");
@@ -213,6 +223,7 @@ function EditPlayerDialog({ player, seasonId, open, onClose, teams }: {
       method: "POST",
       body: JSON.stringify({
         playerId: player?.playerId, status,
+        ...(status===CLEARANCE_TRANSFER_STATUS?{clearanceStartDate:clearanceStart,clearanceExpiryDate:clearanceExpiry}:{}),
         transferAmount: NEEDS_AMOUNT.includes(status) && amount ? parseInt(amount) : null,
         swapPlayerData: NEEDS_SWAP_DATA.includes(status) ? {
           firstName: swapFirst || undefined, lastName: swapLast || undefined,
@@ -233,13 +244,18 @@ function EditPlayerDialog({ player, seasonId, open, onClose, teams }: {
       toast({ title: "Stato aggiornato" });
       onClose();
     },
-    onError: () => toast({ title: "Errore", variant: "destructive" }),
+    onError: (error:Error) => {
+      let description=error.message;
+      try { description=JSON.parse(description).error ?? description; } catch { /* Plain server message. */ }
+      toast({title:"Stato non salvato",description,variant:"destructive"});
+    },
   });
 
   if (!player) return null;
   const teamName = teams.find(t => t.id === player.teamId)?.name ?? "—";
   const needsAmount = NEEDS_AMOUNT.includes(status);
   const needsSwap = NEEDS_SWAP_DATA.includes(status);
+  const clearanceError = status===CLEARANCE_TRANSFER_STATUS ? clearanceDateError(clearanceStart,clearanceExpiry) : null;
 
   return (
     <Dialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
@@ -272,6 +288,19 @@ function EditPlayerDialog({ player, seasonId, open, onClose, teams }: {
           </div>
 
           {status === "withdrawn" && <p className="text-xs text-muted-foreground">Il giocatore resta nell’anagrafica. Nella stagione attiva viene escluso dalle rose operative. Scegli Riconfermato per registrare il rientro.</p>}
+          {status===CLEARANCE_TRANSFER_STATUS && <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div><Label htmlFor="clearance-start">Inizio nullaosta</Label><Input id="clearance-start" type="date" value={clearanceStart} onChange={event=>{
+                const next=event.target.value;
+                if(!clearanceExpiry || clearanceExpiry===proposedClearanceExpiry(clearanceStart))setClearanceExpiry(proposedClearanceExpiry(next));
+                setClearanceStart(next);
+              }}/></div>
+              <div><Label htmlFor="clearance-expiry">Scadenza nullaosta</Label><Input id="clearance-expiry" type="date" min={clearanceStart} value={clearanceExpiry} onChange={event=>setClearanceExpiry(event.target.value)}/></div>
+            </div>
+            <p className="text-xs text-muted-foreground">Scadenza proposta a 14 giorni, modificabile secondo il documento. Il giocatore resta in anagrafica ed è escluso dalle rose operative. Per il rientro scegli Riconfermato.</p>
+            {player.clearanceExpired && <p className="text-sm font-medium text-red-600">Nullaosta scaduto: verifica il rientro oppure aggiorna la scadenza.</p>}
+            {clearanceError && <p role="alert" className="text-sm text-red-600">{clearanceError}</p>}
+          </div>}
 
           {needsAmount && (
             <div>
@@ -321,7 +350,7 @@ function EditPlayerDialog({ player, seasonId, open, onClose, teams }: {
 
           <div className="flex gap-2 pt-2">
             <Button variant="outline" onClick={onClose} className="flex-1">Annulla</Button>
-            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="flex-1">
+            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !!clearanceError} className="flex-1">
               {saveMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               Salva
             </Button>

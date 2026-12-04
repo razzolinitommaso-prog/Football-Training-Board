@@ -149,8 +149,8 @@ export function PlayerOperations({
                       }
                     >
                       <option value="active">Attivo nella società</option>
-                      {Object.entries(playerArchiveLabels).map(([k, v]) => (
-                        <option key={k} value={k}>
+                      {Object.entries(playerArchiveLabels).filter(([k])=>k!=="clearance_transfer" || p.state===k).map(([k, v]) => (
+                        <option key={k} value={k} disabled={k==="clearance_transfer"}>
                           {v}
                         </option>
                       ))}
@@ -185,6 +185,7 @@ export function PlayerOperations({
                   temporanei restano separati. Il ritiro definitivo esclude
                   anche dalle transizioni future.
                 </p>
+                {p.state==="clearance_transfer" && <p className="text-sm text-muted-foreground">Gestisci le date del nullaosta in <a className="underline" href="/season-transition">Transizione stagionale</a>. Per registrare il rientro scegli Attivo nella società.</p>}
                 <Button disabled={save.isPending}>Salva posizione</Button>
               </form>
             )

@@ -6,6 +6,7 @@ const directiveExamples:any[]=[];
 const attachmentFetch=window.fetch.bind(window);
 const initialScenario = new URLSearchParams(location.search).get("scenario");
 let lateReplyStatus = "available";
+let clearancePlayerFixture:any={playerId:101,firstName:"Atleta",lastName:"Nullaosta",teamId:11,clubSection:"scuola_calcio",position:null,dateOfBirth:"2015-01-01",statusId:null,status:"pending",archived:false,transferAmount:null,swapPlayerData:null,notes:null,clearanceStartDate:null,clearanceExpiryDate:null,clearanceExpired:false};
 let solutionFixturePlan:Record<string,unknown>|null=null;
 let fixtureCallupRule:{sessions:number;minimum:number;allowUnratedConduct:boolean}|null={sessions:2,minimum:1,allowUnratedConduct:true};
 const team = {
@@ -157,6 +158,19 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(scenario==="player-clearance"){
+    if(p==="/api/seasons")return Response.json([{id:70,name:"2026/2027",startDate:"2026-09-01",endDate:"2027-06-30",isActive:true}]);
+    if(p==="/api/seasons/70/observed-players")return Response.json([]);
+    if(p==="/api/seasons/70/player-status"){
+      if(init?.method==="POST"){
+        clearancePlayerFixture={...clearancePlayerFixture,...JSON.parse(String(init.body)),statusId:1};
+        clearancePlayerFixture.archived=clearancePlayerFixture.status==="clearance_transfer";
+        clearancePlayerFixture.clearanceExpired=clearancePlayerFixture.archived && clearancePlayerFixture.clearanceExpiryDate<new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Rome"}).format(new Date());
+        return Response.json(clearancePlayerFixture);
+      }
+      return Response.json([clearancePlayerFixture]);
+    }
+  }
   if(scenario === "tournament-role-layout" && p === "/api/shared-tournaments") return Response.json([{
     id:700, revision:1, name:"Torneo collaudo", location:"Campo", startDate:"2026-12-19", endDate:"2026-12-20",
     seasonId:70, section:"scuola_calcio", phases:[], teams:[{id:11,name:team.name}],

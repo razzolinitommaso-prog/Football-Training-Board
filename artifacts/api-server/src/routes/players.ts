@@ -1532,7 +1532,7 @@ router.patch("/players/:id", requireAuth, async (req, res): Promise<void> => {
   }
   const clubId = req.session.clubId!;
   const playerScope = and(eq(playersTable.id, params.data.id), eq(playersTable.clubId, clubId),
-    Object.hasOwn(updateData, "status") ? sql`${playersTable.status} NOT IN ('withdrawn','not_renewed','transferred','retired_definitive') AND NOT ${playersTable.isTest}` : undefined);
+    Object.hasOwn(updateData, "status") ? sql`${playersTable.status} NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','clearance_transfer') AND NOT ${playersTable.isTest}` : undefined);
   const affectsProfile = ["height", "weight", "position", "jerseyNumber"].some(field => Object.hasOwn(updateData, field));
   const affectsMeasurements = ["height", "weight"].some(field => Object.hasOwn(updateData, field));
   if (affectsMeasurements) await ensureMotorTestStorage();

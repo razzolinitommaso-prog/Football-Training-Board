@@ -41,7 +41,7 @@ export function ensureSocietyStorage() {
         sql`ALTER TABLE teams ADD COLUMN IF NOT EXISTS gender text NOT NULL DEFAULT 'male'`,
       );
       await tx.execute(
-        sql`UPDATE players p SET status=CASE s.status WHEN 'not_confirmed' THEN 'not_renewed' WHEN 'withdrawn' THEN 'withdrawn' WHEN 'retired_definitive' THEN 'retired_definitive' ELSE 'transferred' END FROM (SELECT DISTINCT ON (ps.player_id) ps.player_id,ps.status FROM player_season_status ps JOIN seasons se ON se.id=ps.season_id AND se.club_id=ps.club_id WHERE se.is_active AND ps.status IN ('not_confirmed','withdrawn','retired_definitive','transfer_free','transfer_paid','swap','swap_loan') ORDER BY ps.player_id,ps.updated_at DESC,ps.id DESC) s WHERE p.id=s.player_id AND p.status NOT IN ('withdrawn','not_renewed','transferred','retired_definitive') AND NOT EXISTS(SELECT 1 FROM player_positions pos WHERE pos.player_id=p.id)`,
+        sql`UPDATE players p SET status=CASE s.status WHEN 'not_confirmed' THEN 'not_renewed' WHEN 'withdrawn' THEN 'withdrawn' WHEN 'retired_definitive' THEN 'retired_definitive' WHEN 'clearance_transfer' THEN 'clearance_transfer' ELSE 'transferred' END FROM (SELECT DISTINCT ON (ps.player_id) ps.player_id,ps.status FROM player_season_status ps JOIN seasons se ON se.id=ps.season_id AND se.club_id=ps.club_id WHERE se.is_active AND ps.status IN ('not_confirmed','withdrawn','retired_definitive','clearance_transfer','transfer_free','transfer_paid','swap','swap_loan') ORDER BY ps.player_id,ps.updated_at DESC,ps.id DESC) s WHERE p.id=s.player_id AND p.status NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','clearance_transfer') AND NOT EXISTS(SELECT 1 FROM player_positions pos WHERE pos.player_id=p.id)`,
       );
     })
     .catch((error) => {

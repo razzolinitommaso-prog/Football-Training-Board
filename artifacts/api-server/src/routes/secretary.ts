@@ -20,9 +20,9 @@ import {
   clubSecretarySharedFilesTable,
   warehouseItemsTable,
 } from "@workspace/db";
-import { eq, and, desc, gte, lte, asc, getTableColumns, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, gte, lte, asc, getTableColumns, inArray, notInArray, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { extraTimeCatalog, extraTimeShareCents, trainingLocalDate, WITHDRAWN_PLAYER_STATUS } from "@workspace/api-zod";
+import { extraTimeCatalog, extraTimeShareCents, trainingLocalDate, archivedPlayerStatuses } from "@workspace/api-zod";
 import { ensureExtraTimeStorage } from "../lib/extra-time-storage";
 import { reconcilePaymentAvailability } from "../lib/payment-availability";
 import { preservePaymentKitRows, readPaymentKitRow, removePaymentKitRow, syncPaymentKitRow, type PaymentKitArticle } from "../lib/payment-kit";
@@ -303,7 +303,7 @@ router.get("/player-payments/overdue-players", requireAuth, async (req, res): Pr
   const enrolled = await db.select({ id: playersTable.id }).from(playersTable).where(and(
     eq(playersTable.clubId, clubId),
     scope ? inArray(playersTable.id, scope) : undefined,
-    sql`${playersTable.status} NOT IN (${WITHDRAWN_PLAYER_STATUS}, 'training_trial')`,
+    notInArray(playersTable.status, [...archivedPlayerStatuses, "training_trial"]),
     sql`(${playersTable.registered} IS TRUE OR EXISTS (
       SELECT 1 FROM ${registrationsTable} r
       WHERE r.club_id = ${clubId} AND r.player_id = ${playersTable.id} AND r.status = 'approved'
@@ -337,7 +337,7 @@ router.get("/player-payments", requireAuth, async (req, res): Promise<void> => {
   await Promise.all([ensurePaymentKitSchema(), ensureReceiptTimeSchema()]);
   const records = await db.select({
     ...getTableColumns(playerPaymentsTable),
-    forecastEligible: sql<boolean>`(NOT coalesce(${playersTable.isTest},false) AND coalesce(${playersTable.registered},false) AND ${playersTable.status} NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','training_trial'))`,
+    forecastEligible: sql<boolean>`(NOT coalesce(${playersTable.isTest},false) AND coalesce(${playersTable.registered},false) AND ${playersTable.status} NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','clearance_transfer','training_trial'))`,
     isTest: playersTable.isTest,
     kitArticle: playerPaymentKitItemsTable.article,
     playerName: sql<string | null>`${playersTable.firstName} || ' ' || ${playersTable.lastName}`,

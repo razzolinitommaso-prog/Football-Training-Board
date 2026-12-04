@@ -14,6 +14,8 @@ const port = Number(process.env.PORT) || 3001;
 
 const { ensurePlayerProfileSchema } = await import("./lib/player-profile-schema");
 await ensurePlayerProfileSchema();
+const { ensurePlayerClearanceStorage } = await import("./lib/player-clearance-storage");
+await ensurePlayerClearanceStorage();
 const { default: app } = await import("./app");
 
 app.listen(port, () => {

@@ -6,6 +6,8 @@ import { WITHDRAWN_PLAYER_STATUS, playerStatusAfterWithdrawal } from "@workspace
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { normalizeSessionRole } from "../lib/club-scope";
+import { CLEARANCE_TRANSFER_STATUS, clearanceDateError, clearanceToday } from "@workspace/api-zod";
+import { ensurePlayerClearanceStorage } from "../lib/player-clearance-storage";
 
 const router: IRouter = Router();
 const SEASON_TRANSITION_ROLES = ["admin", "presidente", "director", "secretary", "sporting_director", "technical_director"];
@@ -43,6 +45,7 @@ const AGE_GROUP_CATEGORY: Record<string, string> = {
 };
 
 router.get("/seasons/:id/player-status", requireAuth, async (req, res): Promise<void> => {
+  await ensurePlayerClearanceStorage();
   const seasonId = parseInt(String(req.params.id));
   if (isNaN(seasonId)) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -73,7 +76,10 @@ router.get("/seasons/:id/player-status", requireAuth, async (req, res): Promise<
       archived: isArchivedPlayer(p),
       dateOfBirth: p.dateOfBirth,
       statusId: s?.id ?? null,
-      status: s?.status ?? (p.status==="not_renewed"?"not_confirmed":p.status==="transferred"?"transfer_free":isArchivedPlayer(p)?WITHDRAWN_PLAYER_STATUS:"pending"),
+      status: s?.status ?? (p.status===CLEARANCE_TRANSFER_STATUS?CLEARANCE_TRANSFER_STATUS:p.status==="not_renewed"?"not_confirmed":p.status==="transferred"?"transfer_free":isArchivedPlayer(p)?WITHDRAWN_PLAYER_STATUS:"pending"),
+      clearanceStartDate: s?.clearanceStartDate ?? null,
+      clearanceExpiryDate: s?.clearanceExpiryDate ?? null,
+      clearanceExpired: s?.status===CLEARANCE_TRANSFER_STATUS && !!s.clearanceExpiryDate && s.clearanceExpiryDate<clearanceToday(),
       transferAmount: s?.transferAmount ?? null,
       swapPlayerData: s?.swapPlayerData ?? null,
       notes: s?.notes ?? null,
@@ -92,9 +98,14 @@ router.post("/seasons/:id/player-status", requireAuth, async (req, res): Promise
   const seasonId = parseInt(String(req.params.id));
   if (isNaN(seasonId)) { res.status(400).json({ error: "Invalid id" }); return; }
 
-  const { playerId, status, transferAmount, swapPlayerData, notes } = req.body;
-  if(!["pending","confirmed","withdrawn","retired_definitive","not_confirmed","transfer_free","transfer_paid","swap","swap_permanent","swap_loan"].includes(status)){res.status(400).json({error:"Stato non valido"});return;}
+  const { playerId, status, transferAmount, swapPlayerData, notes, clearanceStartDate, clearanceExpiryDate } = req.body;
+  if(!["pending","confirmed","withdrawn","retired_definitive","not_confirmed","transfer_free","transfer_paid","swap","swap_permanent","swap_loan",CLEARANCE_TRANSFER_STATUS].includes(status)){res.status(400).json({error:"Stato non valido"});return;}
   if (!playerId || !status) { res.status(400).json({ error: "playerId and status required" }); return; }
+  if(status===CLEARANCE_TRANSFER_STATUS) {
+    const error=clearanceDateError(clearanceStartDate,clearanceExpiryDate);
+    if(error){res.status(400).json({error});return;}
+  }
+  await ensurePlayerClearanceStorage();
   const clubId = req.session.clubId!;
   const result = await db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('season-roster'), ${clubId})`);
@@ -107,7 +118,9 @@ router.post("/seasons/:id/player-status", requireAuth, async (req, res): Promise
     if (!canManagePlayerSection(req.session.role, req.session.section, player.clubSection)) return { error: 403 };
     const [existing] = await tx.select().from(playerSeasonStatusTable).where(and(
       eq(playerSeasonStatusTable.playerId, player.id), eq(playerSeasonStatusTable.seasonId, seasonId), eq(playerSeasonStatusTable.clubId, clubId)));
-    const values = { status, transferAmount: transferAmount ?? null, swapPlayerData: swapPlayerData ?? null, notes: notes ?? null };
+    if(status===CLEARANCE_TRANSFER_STATUS && season.isActive && clearanceStartDate>clearanceToday()) return {error:400,message:"Nella stagione attiva l’inizio del nullaosta non può essere futuro."};
+    const values = { status, transferAmount: transferAmount ?? null, swapPlayerData: swapPlayerData ?? null, notes: notes ?? null,
+      ...(status===CLEARANCE_TRANSFER_STATUS ? {clearanceStartDate,clearanceExpiryDate} : {}) };
     const [record] = existing
       ? await tx.update(playerSeasonStatusTable).set(values).where(eq(playerSeasonStatusTable.id, existing.id)).returning()
       : await tx.insert(playerSeasonStatusTable).values({ ...values, playerId: player.id, seasonId, clubId }).returning();
@@ -133,6 +146,7 @@ router.post("/seasons/:id/promote", requireAuth, async (req, res): Promise<void>
     res.status(403).json({ error: "Non autorizzato a gestire la transizione stagionale" });
     return;
   }
+  await ensurePlayerClearanceStorage();
 
   const fromSeasonId = parseInt(String(req.params.id));
   if (isNaN(fromSeasonId)) { res.status(400).json({ error: "Invalid id" }); return; }

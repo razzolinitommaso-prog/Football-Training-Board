@@ -46,3 +46,13 @@ node scripts/test-match-rotation-access.cjs <percorso-assoluto-PGlite> --payment
 ```
 
 Controlli di tipo librerie/server/frontend e build server/frontend; verifica browser dei componenti reali con dati simulati, desktop e telefono. Il programma generale di collaudo responsive è distinto e rimane nel Capitolo 9 del libro. Nessuna attesa o verifica del deploy.
+
+## Ceduto con nullaosta
+
+Nella Transizione stagionale è disponibile Ceduto con nullaosta (clearance_transfer), distinto da ritiro, trasferimento definitivo e scambio. Richiede inizio e scadenza: la proposta è di 14 giorni di calendario, modificabile secondo il documento. Intervalli impossibili o scadenze precedenti all'inizio vengono rifiutati anche dall'API. Nella stagione attiva la decorrenza non può essere futura: lo stato esclude subito il giocatore dalle rose operative.
+
+Il giocatore resta in anagrafica e tra i possibili rientri. Lo stato viene usato anche da rose, appelli/convocazioni, conteggi attivi e previsioni, preservando i registri storici. Dopo la scadenza la lista e il dialogo mostrano Nullaosta scaduto; il rientro richiede Riconfermato nella transizione oppure Attivo nella posizione giocatore. I blocchi temporanei già esistenti non vengono cancellati dal rientro. Le date del documento restano registrate anche dopo la riconferma.
+
+Le note sono modificabili dalla scheda giocatore mentre le date si gestiscono nella transizione. Il percorso Posizione non consente di creare un nuovo nullaosta senza date. Migrazione additiva/idempotente: player_season_status.clearance_start_date e clearance_expiry_date, con inizializzazione all'avvio API e prima dell'uso delle route transizione. Nessun dato storico cancellato e nessuna scadenza normativa dedotta: i 14 giorni sono un valore proposto dall'app.
+
+Collaudo: scripts/test-player-clearance.cjs; harness HTTP --withdrawals (date, ruoli, società, rose, conteggi, note, rientro e date conservate) e --societies; scripts/prelaunch/player-clearance.spec.ts a 390/1280 px. Solo fixture/database isolati.
