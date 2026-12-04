@@ -1,5 +1,6 @@
 import { ScheduleSupport } from "@/components/calendar/ScheduleSupport";
 import { SchoolLndActions } from "@/components/school-lnd-actions";
+import { BulkMatchList } from "@/components/calendar/BulkMatchList";
 import { ScrollableSelect } from "@/components/ui/scrollable-select";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { useTechnicalScope } from "@/components/technical-scope";
@@ -1467,7 +1468,7 @@ export default function SectionMatchCalendars({ section, programming = false }: 
 
   if (isManagement || isStaff) {
     return (
-      <div className="p-6 max-w-5xl mx-auto space-y-6">
+      <div className="w-full min-w-0 space-y-5">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Trophy className="w-6 h-6 text-primary" />
@@ -1503,7 +1504,7 @@ export default function SectionMatchCalendars({ section, programming = false }: 
             </div>
           )}
           {isManagement && visibleTeams.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-b py-3">
               <Button
                 type="button"
                 variant={bulkPanelOpen ? "secondary" : "outline"}
@@ -1556,74 +1557,14 @@ export default function SectionMatchCalendars({ section, programming = false }: 
         </div>
 
         {bulkPanelOpen && isManagement && (
-          <Card>
-            <CardContent className="p-0">
-              {visibleSectionMatches.length === 0 ? (
-                <div className="p-4 text-sm text-muted-foreground">Nessuna partita presente nelle squadre visibili.</div>
-              ) : (
-                <div className="max-h-[420px] overflow-auto">
-                  <table className="w-full text-sm">
-                    <thead className="sticky top-0 bg-background border-b">
-                      <tr>
-                        <th className="w-10 p-2 text-left">
-                          <input
-                            type="checkbox"
-                            aria-label="Seleziona tutte le partite"
-                            checked={visibleSectionMatches.length > 0 && selectedVisibleMatchCount === visibleSectionMatches.length}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedMatchIds(new Set(visibleSectionMatches.map((match) => match.id)));
-                              } else {
-                                setSelectedMatchIds(new Set());
-                              }
-                            }}
-                          />
-                        </th>
-                        <th className="p-2 text-left">Data</th>
-                        <th className="p-2 text-left">Squadra</th>
-                        <th className="p-2 text-left">Avversario</th>
-                        <th className="p-2 text-left">Tipo</th>
-                        <th className="p-2 text-left">Competizione</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleSectionMatches.map((match) => {
-                        const date = new Date(match.date);
-                        const dateText = Number.isNaN(date.getTime()) ? match.date : format(date, "dd/MM/yyyy HH:mm");
-                        const teamName = match.teamName || visibleTeams.find((team) => team.id === match.teamId)?.name || "-";
-                        return (
-                          <tr key={match.id} className="border-b last:border-b-0">
-                            <td className="p-2 align-top">
-                              <input
-                                type="checkbox"
-                                aria-label={`Seleziona partita ${match.opponent}`}
-                                checked={selectedMatchIds.has(match.id)}
-                                onChange={(e) => {
-                                  setSelectedMatchIds((prev) => {
-                                    const next = new Set(prev);
-                                    if (e.target.checked) next.add(match.id);
-                                    else next.delete(match.id);
-                                    return next;
-                                  });
-                                }}
-                              />
-                            </td>
-                            <td className="p-2 align-top whitespace-nowrap">{dateText}</td>
-                            <td className="p-2 align-top">{teamName}</td>
-                            <td className="p-2 align-top font-medium">{match.opponent}</td>
-                            <td className="p-2 align-top">{match.homeAway === "home" ? "Casa" : "Trasferta"}</td>
-                            <td className="p-2 align-top">{match.competition ?? "-"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          visibleSectionMatches.length === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">Nessuna partita presente nelle squadre visibili.</p>
+          ) : (
+            <BulkMatchList matches={visibleSectionMatches} teams={visibleTeams} selectedIds={selectedMatchIds}
+              onToggle={(id,checked)=>setSelectedMatchIds(previous=>{const next=new Set(previous);if(checked)next.add(id);else next.delete(id);return next;})}
+              onSelectAll={checked=>setSelectedMatchIds(checked?new Set(visibleSectionMatches.map(match=>match.id)):new Set())}/>
+          )
         )}
-
         {programming && isManagement && <details className="rounded-xl border bg-card p-3"><DisclosureSummary className="text-sm font-medium">Gestione dati del girone</DisclosureSummary><div className="mt-3"><ChampionshipSectionPanel section={section} teams={visibleTeams} /></div></details>}
 
         {visibleTeams.length === 0 ? (

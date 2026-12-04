@@ -65,7 +65,7 @@ export function SchoolLndActions({
   return (
     <section
       aria-label="Collegamento LND Scuola Calcio"
-      className="mt-4 rounded-xl border bg-card p-4 space-y-3"
+      className="mt-4 space-y-3 border-y py-4 sm:rounded-xl sm:border sm:bg-card sm:p-4"
     >
       <h2 className="font-semibold">Collegamento Gare LND · Scuola Calcio</h2>
       <p className="text-sm text-muted-foreground">
@@ -76,10 +76,10 @@ export function SchoolLndActions({
       <div className="flex flex-wrap items-end gap-2">
         {canManage && (
           <>
-            <label className="min-w-0 text-sm">
+            <label className="w-full min-w-0 text-sm sm:w-auto sm:flex-1">
               Annata
               <select
-                className="block w-full max-w-80 border rounded p-2 bg-background"
+                className="block w-full border rounded p-2 bg-background"
                 value={team}
                 onChange={(e) => {
                   setTeam(e.target.value);
@@ -94,10 +94,10 @@ export function SchoolLndActions({
                 ))}
               </select>
             </label>
-            <label className="min-w-0 text-sm">
+            <label className="w-full min-w-0 text-sm sm:w-auto sm:flex-1">
               Fonte salvata
               <select
-                className="block w-full max-w-80 border rounded p-2 bg-background"
+                className="block w-full border rounded p-2 bg-background"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
               >

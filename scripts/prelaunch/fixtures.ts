@@ -158,6 +158,7 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(scenario==="bulk-match-layout" && p==="/api/matches")return Response.json(Array.from({length:113},(_,index)=>({id:3000+index,clubId:999,teamId:11,seasonId:70,teamName:team.name,opponent:`AUDAX RUFINA · squadra ospite numero ${index+1}`,date:new Date(Date.UTC(2027,0,2,14,index)).toISOString(),homeAway:index%2?"home":"away",competition:"Torneo di Natale · programma completo dicembre e gennaio, girone dell’annata",isPostponed:false,notes:null})));
   if(scenario==="player-clearance"){
     if(p==="/api/seasons")return Response.json([{id:70,name:"2026/2027",startDate:"2026-09-01",endDate:"2027-06-30",isActive:true}]);
     if(p==="/api/seasons/70/observed-players")return Response.json([]);
