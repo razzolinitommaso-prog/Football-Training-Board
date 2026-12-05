@@ -1,0 +1,31 @@
+import {test,expect} from '@playwright/test';
+for(const role of ['secretary','technical_director'])for(const width of [390,1280])test(`Common calendar pilot ${role} ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:900});await page.goto('/scuola-calcio/programmazione-gare?scenario=calendar-pilot&role='+role);
+ await expect(page.getByRole('heading',{name:/Programmazione gare/})).toBeVisible();
+ await page.locator('div[role="button"]').filter({hasText:'Primi Calci 1° anno'}).first().click();
+ await expect(page).toHaveURL(/\/scuola-calcio\/calendari\/11/);
+ await expect(page.getByRole('heading',{name:/Primi Calci 1° anno/})).toBeVisible();
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(page.getByText('Fase autunnale',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Resoconto',exact:true})).toHaveCount(0);
+ await page.locator('summary').filter({hasText:'Partite passate e rinviate'}).click();
+ if(role==='secretary'){
+  await expect(page.getByRole('button',{name:'Apri partita',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Modifica programma',exact:true}).first().click();
+  await expect(page.getByText('Luogo partita',{exact:true})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Avversario del programma',exact:true})).toHaveValue('BARBERINO CALCIO 1927');
+  await expect(page.getByRole('textbox',{name:'Competizione del programma',exact:true})).toHaveValue('Campionato');
+  await expect(page.getByRole('combobox',{name:'Casa o trasferta del programma',exact:true})).toHaveValue('home');
+  await expect(page.getByRole('button',{name:'Compila resoconto',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Export convocazione',exact:true})).toHaveCount(0);
+  await page.getByRole('textbox',{name:'Avversario del programma',exact:true}).fill('BARBERINO AGGIORNATO');
+  await page.getByRole('button',{name:'Salva',exact:true}).click();
+  const patch=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('ftb-calendar-patch')??'{}'));
+  expect(patch.opponent).toBe('BARBERINO AGGIORNATO');expect(patch.matchPlan).toBeUndefined();
+  await page.goto('/scuola-calcio/calendari/11?role=technical_director&scenario=calendar-pilot');
+  await page.locator('summary').filter({hasText:'Partite passate e rinviate'}).click();
+  await expect(page.getByText('BARBERINO AGGIORNATO',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Apri partita',exact:true})).toHaveCount(1);
+ }else await expect(page.getByRole('button',{name:'Apri partita',exact:true}).first()).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+2);
+});

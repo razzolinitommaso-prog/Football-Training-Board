@@ -91,7 +91,7 @@ for (const width of [390, 1024]) {
       "/scuola-calcio/calendari/11?role=secretary&openMatchId=501",
     );
     await expect(
-      page.getByRole("heading", { name: /Supporto gare/ }),
+      page.getByRole("heading", { name: /Primi Calci/ }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Resoconto", exact: true }),

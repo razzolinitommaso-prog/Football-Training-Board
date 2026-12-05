@@ -1,4 +1,3 @@
-import { ScheduleSupport } from "@/components/calendar/ScheduleSupport";
 import { SchoolLndActions } from "@/components/school-lnd-actions";
 import { BulkMatchList } from "@/components/calendar/BulkMatchList";
 import { ScrollableSelect } from "@/components/ui/scrollable-select";
@@ -509,7 +508,6 @@ function MatchCalendarTeamCard({
 }) {
   const { toast } = useToast();
   const {role}=useAuth();
-  const [supportOpen,setSupportOpen]=useState(false);
   const qc = useQueryClient();
   const { data: myClub } = useGetMyClub();
   const clubLabel = myClub?.name?.trim() || DEFAULT_CLUB_LABEL;
@@ -660,21 +658,20 @@ function MatchCalendarTeamCard({
 
   return (
     <div className="flex flex-col gap-2">
-      <ScheduleSupport team={team} matches={teamMatches} open={supportOpen} onOpenChange={setSupportOpen}/>
       <div
         role="button"
         tabIndex={0}
         onClick={(e) => {
           const target = e.target as HTMLElement | null;
           if (target?.closest("button,a,input,label,select,textarea")) return;
-          role==="secretary"?setSupportOpen(true):navigate(teamCalendarPath(team, programming));
+          navigate(teamCalendarPath(team, programming || role==='secretary'));
         }}
         onKeyDown={(e) => {
           const target = e.target as HTMLElement | null;
           if (target?.closest("button,a,input,label,select,textarea")) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            role==="secretary"?setSupportOpen(true):navigate(teamCalendarPath(team, programming));
+            navigate(teamCalendarPath(team, programming || role==='secretary'));
           }
         }}
         className="group text-left"
@@ -1472,7 +1469,7 @@ export default function SectionMatchCalendars({ section, programming = false }: 
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Trophy className="w-6 h-6 text-primary" />
-            {programming ? "Supporto gare" : "Calendari Partite"} — {SECTION_LABEL[section]}
+            {programming ? "Programmazione gare" : "Calendari Partite"} — {SECTION_LABEL[section]}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             {programming ? "Seleziona un’annata per gestire il calendario FTB, importare il PDF federale, inserire tornei e amichevoli." : "Seleziona un'annata per vedere il calendario gare"}

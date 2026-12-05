@@ -159,6 +159,12 @@ export async function mockResponse(
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
   if(scenario==="callup-download" && p==="/api/match-callup-summary")return Response.json([{match:{id:901,teamId:11,teamName:team.name,opponent:"BARBERINO CALCIO 1927",date:"2026-11-21T15:30:00Z",homeAway:"home",competition:"Campionato"},callups:[{id:1,playerId:101,status:"confirmed",playerName:"Atleta collaudo"}]}]);
+  if(scenario==='calendar-pilot'){
+    if(p==='/api/matches/901'&&init?.method==='PATCH'){
+      sessionStorage.setItem('ftb-calendar-patch',String(init.body));return Response.json({id:901,...JSON.parse(String(init.body))});
+    }
+    if(p==='/api/matches')return Response.json([{id:901,clubId:999,teamId:11,seasonId:70,opponent:'BARBERINO CALCIO 1927',date:'2026-11-21T15:30:00Z',homeAway:'home',competition:'Campionato',isPostponed:false,...JSON.parse(sessionStorage.getItem('ftb-calendar-patch')??'{}')}]);
+  }
   if(scenario==="manual-lineup"||scenario==="manual-lineup-report"){
     const roster=Array.from({length:8},(_,i)=>({...player,id:101+i,firstName:'Atleta',lastName:'Collaudo '+(i+1)}));
     if(p==='/api/players'||p==='/api/teams/11/players')return Response.json(roster);

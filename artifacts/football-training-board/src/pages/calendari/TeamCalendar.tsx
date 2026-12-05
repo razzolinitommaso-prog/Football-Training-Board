@@ -1,4 +1,3 @@
-import ScopedMatchCalendars from "@/pages/matches/ScopedMatchCalendars";
 import { downloadDocument, readDocumentFile, type DocumentFileData } from "@/lib/document-files";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
 import { MatchAttendanceComparison, type AttendancePeriod, type MatchAttendanceState } from "@/components/calendar/MatchAttendanceComparison";
@@ -1935,6 +1934,9 @@ function MatchCard({
   const [newDateDay, setNewDateDay] = useState(() => toDateInputValue(match.date));
   const [newDateTime, setNewDateTime] = useState(() => toTimeInputValue(match.date));
   const [scheduleLocation, setScheduleLocation] = useState(() => match.location ?? "");
+  const [scheduleOpponent,setScheduleOpponent]=useState(match.opponent);
+  const [scheduleCompetition,setScheduleCompetition]=useState(match.competition??'');
+  const [scheduleHomeAway,setScheduleHomeAway]=useState(match.homeAway);
   const [isPostponed, setIsPostponed] = useState(match.isPostponed ?? false);
   const [rescheduleTbd, setRescheduleTbd] = useState(match.rescheduleTbd ?? false);
   const [rescheduleDateDay, setRescheduleDateDay] = useState(() => toDateInputValue(match.rescheduleDate));
@@ -2221,6 +2223,7 @@ function MatchCard({
   }
 
   function saveSchedule() {
+    if(!scheduleOpponent.trim()){toast({title:'Indica l’avversario',variant:'destructive'});return;}
     if (newDateDay && !normalizeTime24(newDateTime)) {
       toast({
         title: "Formato orario non valido",
@@ -2260,6 +2263,9 @@ function MatchCard({
     }
     patch.mutate({
       date: scheduleIso ?? undefined,
+      ...(scheduleOpponent.trim()!==match.opponent?{opponent:scheduleOpponent.trim()}:{}),
+      ...(scheduleCompetition.trim()!==(match.competition??'')?{competition:scheduleCompetition.trim()||null}:{}),
+      ...(scheduleHomeAway!==match.homeAway?{homeAway:scheduleHomeAway}:{}),
       location: scheduleLocation.trim() || null,
       isPostponed,
       rescheduleTbd: isPostponed ? rescheduleTbd : false,
@@ -2791,6 +2797,7 @@ function MatchCard({
   };
 
   const callupViewer = useAuth();
+  const logisticsOnly=callupViewer.role==='secretary';
   useEffect(()=>{setGeneratedCallupPdf(null);},[callupViewer.profileKey,callupViewer.club?.id,callupViewer.user?.id,callupViewer.role,callupViewer.section]);
   const eligibility = useQuery<import("@/components/dashboard/CallupRulesCard").Eligibility | null>({
     queryKey: ["/api/matches", match.id, "callup-eligibility", callupViewer.user?.id, callupViewer.role, callupViewer.section],
@@ -2875,6 +2882,11 @@ function MatchCard({
         {editingSchedule && canEditSchedule && (
           <div className="bg-muted/40 rounded-lg p-3 space-y-3 border">
             <p className="text-xs font-semibold text-muted-foreground">Modifica data/orario e stato</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs">Avversario<Input aria-label="Avversario del programma" value={scheduleOpponent} onChange={e=>setScheduleOpponent(e.target.value)}/></label>
+              <label className="space-y-1 text-xs">Competizione<Input aria-label="Competizione del programma" value={scheduleCompetition} onChange={e=>setScheduleCompetition(e.target.value)}/></label>
+              <label className="space-y-1 text-xs">Casa o trasferta<select aria-label="Casa o trasferta del programma" className="block w-full rounded-md border bg-background p-2" value={scheduleHomeAway} onChange={e=>setScheduleHomeAway(e.target.value as 'home'|'away')}><option value="home">Casa</option><option value="away">Trasferta</option></select></label>
+            </div>
             <div className="space-y-1">
               <Label className="text-xs">Data e orario</Label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3745,7 +3757,7 @@ function MatchCard({
         </section>}
         {workspace && <h2 className="text-xl font-semibold">Resoconto</h2>}
         {/* Post-match notes */}
-        {(canEditPostNotes || isPast || hasPostNotes) && (
+        {!logisticsOnly&&(canEditPostNotes || isPast || hasPostNotes) && (
           <div className="pt-2 border-t border-border/40">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
@@ -4056,15 +4068,15 @@ function MatchCard({
       <Card ref={cardRef} id={`match-${match.id}`} className={cn("compact-match-card min-w-0 max-w-full", statusColor,
         bulkSelectEnabled && bulkSelected && "ring-2 ring-primary/50 ring-offset-2 ring-offset-background")}>
         <CardContent className="p-0">
-        <CompactMatchHeading preparationStatus={preparation} nextMatch={nextMatch} date={match.date} home={homeLabel} away={awayLabel} result={match.result}
+        <CompactMatchHeading preparationStatus={logisticsOnly?undefined:preparation} nextMatch={nextMatch} date={match.date} home={homeLabel} away={awayLabel} result={match.result}
           selection={bulkSelectEnabled && onBulkToggle ? <Checkbox checked={!!bulkSelected} onCheckedChange={()=>onBulkToggle()} aria-label="Seleziona partita per azioni di gruppo"/> : undefined}
           metadata={<><span className="match-location-tag rounded border bg-muted/30">{isHome ? "Casa" : "Trasferta"}</span>{match.competition&&<span><Trophy/>{match.competition}</span>}{match.location&&<span><MapPin/>{match.location}</span>}{match.isPostponed&&<span className="text-amber-700 dark:text-amber-400"><AlertTriangle/>Rinviata · {match.rescheduleTbd ? "recupero da concordare" : match.rescheduleDate ? format(new Date(match.rescheduleDate),"d MMM yyyy · HH:mm",{locale:itLocale}) : "data recupero non definita"}</span>}{isRecoveryView&&<span className="text-emerald-700 dark:text-emerald-400"><RotateCcw/>Recupero{match.__originalDate ? " del " + format(new Date(match.__originalDate),"d MMM yyyy",{locale:itLocale}) : ""}</span>}{!isPast&&!match.isPostponed&&<span className="text-primary"><Clock/>In programma</span>}</>}
-          indicators={onOpenMatch ? (canViewMatchPlan && callupsLoaded ? <span><ListChecks/>{selectedPlayerIds.size} convocati</span> : undefined) : <>{canViewMatchPlan&&<span><ListChecks/>Convocati: {callupsLoaded ? selectedPlayerIds.size : "…"}</span>}{(canEditPreNotes||match.preMatchNotes)&&<span><ClipboardList/>Pre: {match.preMatchNotes ? "presenti" : "—"}</span>}{(canEditPostNotes||isPast||hasPostNotes)&&<span><FileText/>Post: {hasPostNotes ? "presenti" : "—"}{postView.attachments.length>0 ? " · " + postView.attachments.length + " allegati" : ""}</span>}{canViewMatchPlan&&!canManageMatchPlan&&<span className="ml-auto rounded border px-1.5 py-0.5 text-[10px]">Solo lettura piano</span>}</>}
-          actions={<><Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 px-2 text-xs" aria-label={onOpenMatch ? "Apri partita" : detailsOpen ? "Chiudi scheda partita" : "Apri scheda partita"} onClick={onOpenMatch ?? (()=>{setDetailsOpen(!detailsOpen);if(!detailsOpen&&canManageMatchPlan)setPlanOpen(true);})}><Eye className="h-3.5 w-3.5"/><span className={onOpenMatch ? "whitespace-nowrap" : "match-open-label"}>{onOpenMatch ? "Apri partita" : detailsOpen ? "Chiudi scheda" : "Apri scheda"}</span></Button>
+          indicators={logisticsOnly?undefined:onOpenMatch ? (canViewMatchPlan && callupsLoaded ? <span><ListChecks/>{selectedPlayerIds.size} convocati</span> : undefined) : <>{canViewMatchPlan&&<span><ListChecks/>Convocati: {callupsLoaded ? selectedPlayerIds.size : "…"}</span>}{(canEditPreNotes||match.preMatchNotes)&&<span><ClipboardList/>Pre: {match.preMatchNotes ? "presenti" : "—"}</span>}{(canEditPostNotes||isPast||hasPostNotes)&&<span><FileText/>Post: {hasPostNotes ? "presenti" : "—"}{postView.attachments.length>0 ? " · " + postView.attachments.length + " allegati" : ""}</span>}{canViewMatchPlan&&!canManageMatchPlan&&<span className="ml-auto rounded border px-1.5 py-0.5 text-[10px]">Solo lettura piano</span>}</>}
+          actions={<><Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 px-2 text-xs" aria-label={logisticsOnly?"Modifica programma":onOpenMatch ? "Apri partita" : detailsOpen ? "Chiudi scheda partita" : "Apri scheda partita"} onClick={logisticsOnly?()=>{setDetailsOpen(true);setEditingSchedule(true);}:onOpenMatch ?? (()=>{setDetailsOpen(!detailsOpen);if(!detailsOpen&&canManageMatchPlan)setPlanOpen(true);})}><Eye className="h-3.5 w-3.5"/><span className={onOpenMatch ? "whitespace-nowrap" : "match-open-label"}>{logisticsOnly?"Modifica programma":onOpenMatch ? "Apri partita" : detailsOpen ? "Chiudi scheda" : "Apri scheda"}</span></Button>
           {cardActions && <Popover open={actionsOpen} onOpenChange={setActionsOpen}><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Azioni partita"><MoreHorizontal className="h-4 w-4"/></Button></PopoverTrigger><PopoverContent align="end" className="w-56 space-y-1 p-2">
             {canEditSchedule&&<Button type="button" variant="ghost" className="h-8 w-full justify-start text-xs" onClick={()=>{setDetailsOpen(true);setEditingSchedule(true);setActionsOpen(false);}}><Pencil className="mr-2 h-3.5 w-3.5"/>Modifica data e luogo</Button>}
             {canViewMatchPlan&&<Button type="button" variant="ghost" className="h-8 w-full justify-start text-xs" disabled={exportingCallupPdf} onClick={()=>{setDetailsOpen(true);setActionsOpen(false);void exportCallupPdf();}}><Download className="mr-2 h-3.5 w-3.5"/>Export convocazione</Button>}
-            <Button type="button" variant="ghost" className="h-8 w-full justify-start text-xs" onClick={()=>{setDetailsOpen(true);setActionsOpen(false);}}><FileText className="mr-2 h-3.5 w-3.5"/>Note e altre azioni</Button>
+            {!logisticsOnly&&<Button type="button" variant="ghost" className="h-8 w-full justify-start text-xs" onClick={()=>{setDetailsOpen(true);setActionsOpen(false);}}><FileText className="mr-2 h-3.5 w-3.5"/>Note e altre azioni</Button>}
           </PopoverContent></Popover>}</>}
         />
           {!onOpenMatch && <CompactMatchDetails open={detailsOpen} onOpenChange={setDetailsOpen}>{body}</CompactMatchDetails>}
@@ -4566,10 +4578,7 @@ function MatchCard({
 interface TeamCalendarProps { overrideTeamId?: number; detailMatchId?: number; }
 
 export default function TeamCalendar(props: TeamCalendarProps = {}) {
-  const {role}=useAuth();
-  const search = useSearch();
-  const tournamentView = new URLSearchParams(search).get("phase") === "tornei";
-  return role==="secretary" && !tournamentView ? <ScopedMatchCalendars programming /> : <TechnicalTeamCalendar {...props}/>;
+  return <TechnicalTeamCalendar {...props}/>;
 }
 function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarProps = {}) {
   const tournamentSocietyChoice = useTournamentSocietyChoice();
@@ -6427,7 +6436,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
       canManageMatchPlan={canManageMatchPlan && !originalPostponedView} canViewMatchPlan={canViewMatchPlan && !originalPostponedView}
       teamPlayers={teamPlayers} teamTrainingSchedule={team?.trainingSchedule ?? null} matchSection={currentSection}
       teamName={team?.name ?? ""} teamCategory={team?.category ?? undefined} bulkSelectEnabled={canImportExport && !originalPostponedView}
-      bulkSelected={selectedMatchIds.has(m.id)} onBulkToggle={() => togglePhaseMatchSelection(m.id)} onOpenMatch={() => openMatchWorkspace(m)} />;
+      bulkSelected={selectedMatchIds.has(m.id)} onBulkToggle={() => togglePhaseMatchSelection(m.id)} onOpenMatch={role==='secretary'?undefined:() => openMatchWorkspace(m)} />;
   };
 
 
@@ -6446,7 +6455,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
   return (
     <>
     {tournamentSocietyChoice.dialog}
-    {openMatchIdFromQuery && (
+    {openMatchIdFromQuery && role!=='secretary' && (
       workspaceMatch && team ? <MatchCard key={`${workspaceMatch.id}-${workspaceMatch.__timelineView ?? "standard"}`}
         match={workspaceMatch}
         workspace={{ initialSection: canViewMatchPlan && workspaceMatch.__timelineView !== "postponed-original" ? initialWorkspaceSection : initialWorkspaceSection === "resoconto" ? "resoconto" : "gara", onBack: closeMatchWorkspace }}
@@ -6463,7 +6472,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           <p role={isLoading || teamsLoading ? "status" : "alert"}>{isLoading || teamsLoading ? "Caricamento scheda partita…" : "Scheda partita non disponibile per questa squadra."}</p>
         </div>
     )}
-    <div ref={calendarRef} hidden={!!openMatchIdFromQuery} className="relative min-w-0 w-full overflow-x-clip">
+    <div ref={calendarRef} hidden={!!openMatchIdFromQuery&&role!=='secretary'} className="relative min-w-0 w-full overflow-x-clip">
     {(pdfOcrStatus || importPdfMutation.isPending) && (
       <div
         className="fixed bottom-4 right-4 z-[1000] max-w-sm rounded-md border border-border bg-background/95 px-4 py-3 shadow-lg backdrop-blur"
