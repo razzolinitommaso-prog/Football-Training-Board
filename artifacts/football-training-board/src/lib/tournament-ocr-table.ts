@@ -5,22 +5,41 @@ export type OcrTableData = {text?:string;lines?:OcrTableLine[];blocks?:{paragrap
 export function ocrTableLines(data:OcrTableData):OcrTableLine[] {
   return data.lines?.length ? data.lines : (data.blocks ?? []).flatMap(block=>(block.paragraphs ?? []).flatMap(paragraph=>paragraph.lines ?? []));
 }
-/** Recover a table only when its header was actually read. No poster-specific coordinates. */
+export function ocrFixtureTimeAnchors(data:OcrTableData) {
+  const times=ocrTableLines(data).flatMap(line=>(line.words??[]).filter(w=>/^\d{1,2}[:.]\d{2}$/.test(w.text)));
+  const anchors=new Set<OcrWord>();
+  for(const anchor of times){
+    const column=times.filter(w=>Math.abs(w.bbox.x0-anchor.bbox.x0)<=Math.max(12,(anchor.bbox.y1-anchor.bbox.y0)*1.5));
+    if(column.length<4)continue;
+    const heights=column.map(w=>w.bbox.y1-w.bbox.y0).sort((a,b)=>a-b),height=heights[Math.floor(heights.length/2)];
+    for(const word of column)if(word.bbox.y1-word.bbox.y0<=height*2)anchors.add(word);
+  }
+  return [...anchors];
+}
+/** Locate a table by its header or repeated time columns, without page-specific coordinates. */
 export function tournamentTableTop(data:OcrTableData):number|null {
   const header=ocrTableLines(data).find(line=>/\bGARA\b|\bCAMPO\b.*\bORA\b/i.test(line.text));
-  return header ? header.bbox.y1 : null;
+  if(header)return header.bbox.y1;
+  // Illustrated headers are often unreadable. A repeated vertical time column
+  // locates the table without relying on titles, team names or page coordinates.
+  const best=ocrFixtureTimeAnchors(data);
+  if(!best||best.length<4)return null;
+  const heights=best.map(w=>w.bbox.y1-w.bbox.y0).sort((a,b)=>a-b),height=heights[Math.floor(heights.length/2)];
+  const body=best.filter(w=>w.bbox.y1-w.bbox.y0<=height*2);
+  return body.length>=4?Math.max(0,Math.min(...body.map(w=>w.bbox.y0))-height):null;
 }
 const clean=(value:string)=>value.replace(/^[^\p{L}]+|[^\p{L}\p{N}]+$/gu,"").replace(/\s+/g," ").replace(/\s+[a-zàèéìòù]$/u,"").trim();
 /** Read the two team columns around the repeated separator, retaining complete names. */
 export function readOcrFixtureTable(data:OcrTableData) {
   const lines=ocrTableLines(data);
+  const anchors=new Set(ocrFixtureTimeAnchors(data));
   const timed=lines.flatMap(line=>{
-    const words=line.words ?? [],time=words.find(word=>/^\d{1,2}[:.]\d{2}$/.test(word.text));
+    const words=line.words ?? [],time=words.find(word=>anchors.has(word));
     if(!time)return [];
     const [hour,minute]=time.text.replace(".",":").split(":").map(Number);
     const field=words.find(word=>word.bbox.x1<time.bbox.x0 && /^\d{1,2}$/.test(word.text));
-    if(!field || hour>23 || minute>59)return [];
-    return [{words,time,field:field.text,hour,minute}];
+    if(hour>23 || minute>59)return [];
+    return [{words,time,field:field?.text??'',hour,minute}];
   });
   const separators=timed.flatMap(row=>row.words.filter(word=>/^[-–—=]$/.test(word.text) && word.bbox.x0>row.time.bbox.x1).map(word=>(word.bbox.x0+word.bbox.x1)/2)).sort((a,b)=>a-b);
   if(timed.length<4 || separators.length<3)return [];
@@ -43,8 +62,9 @@ export function readOcrFixtureTable(data:OcrTableData) {
 }
 
 export async function recoverOcrFixtureTable(imageUrl:string,initial:OcrTableData,worker:{recognize:(image:unknown,options?:unknown,output?:unknown)=>Promise<{data:OcrTableData}>}) {
+  const original=readOcrFixtureTable(initial);
   const top=tournamentTableTop(initial);
-  if(top===null)return [];
+  if(top===null)return original;
   const image=new Image();image.src=imageUrl;await image.decode();
   if(top<=0 || top>=image.height)return [];
   const scale=Math.min(4,2400/image.width);
@@ -54,5 +74,9 @@ export async function recoverOcrFixtureTable(imageUrl:string,initial:OcrTableDat
   context.fillStyle="#fff";context.fillRect(0,0,canvas.width,canvas.height);
   context.drawImage(image,0,top,image.width,image.height-top,0,0,canvas.width,canvas.height);
   const result=await worker.recognize(canvas.toDataURL("image/png"),{}, {text:true,blocks:true});
-  return readOcrFixtureTable(result.data);
+  const enlarged=readOcrFixtureTable(result.data);
+  // Resampling can improve small text but also merge grid lines and digits.
+  // Retain the better observation instead of replacing readable rows with noise.
+  const quality=(rows:typeof original)=>rows.length*100+rows.filter(row=>row.field).length;
+  return quality(enlarged)>=quality(original)?enlarged:original;
 }

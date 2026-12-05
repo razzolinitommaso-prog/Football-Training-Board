@@ -1,6 +1,6 @@
 import { readSpatialTournamentSchedule, type SpatialTournamentFixture } from "./tournament-schedule-layout";
 import { readDatedTournamentColumns, readDatedTournamentBlocks } from "./tournament-dated-columns";
-import { recoverOcrFixtureTable, type OcrTableData } from "./tournament-ocr-table";
+import { recoverOcrFixtureTable, ocrFixtureTimeAnchors, type OcrTableData } from "./tournament-ocr-table";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { MatchImportRow } from "./match-calendar-excel";
@@ -97,6 +97,7 @@ type CloneOwnClubDecisionOutcome = "accepted" | "rejected_low_confidence" | "rej
 const CLONE_OWN_CLUB_MIN_CONFIDENCE = 68;
 
 export type MatchPdfImportResult = {
+  readingReview?: {source:'ocr'|'ai'|'document';expectedRows:number|null;complete:boolean;warnings:string[]};
   /** Explicit society choice for this import only; never saved as a club alias. */
   selectedTournamentSociety?: string;
   recognized: MatchImportRow[];
@@ -3814,6 +3815,9 @@ export async function parseTournamentImageFile(
     });
     // Additive recovery for illustrated tabular programmes. Standard parsing and aliases remain unchanged.
     if(options.unifiedTournamentProgram) {
+      const expectedRows=ocrFixtureTimeAnchors(result.data).length||null;
+      const review=(count:number)=>({source:'ocr' as const,expectedRows,complete:expectedRows!==null&&count===expectedRows,
+        warnings:expectedRows!==null&&count<expectedRows?[`Lettura parziale: ${count} gare su almeno ${expectedRows} righe orario rilevate.`]:expectedRows===null?['Completezza del programma non verificata: controlla il documento.']:[]});
       try {
         const table=await recoverOcrFixtureTable(imageDataUrl,result.data,worker);
         const baseDate=inferTournamentImageDateIso(lines,fallbackYearHint);
@@ -3821,11 +3825,14 @@ export async function parseTournamentImageFile(
           const program:TournamentProgramEntry[]=table.map(row=>{
             const date=new Date(baseDate),[hour,minute]=row.time.split(":").map(Number);date.setHours(hour,minute,0,0);
             return {id:`${date.toISOString()}|${normalizeName(row.homeTeam)}|${normalizeName(row.awayTeam)}|campo-${row.field}`,
-              date:date.toISOString(),homeTeam:row.homeTeam,awayTeam:row.awayTeam,phase:"Gironi",group:`Campo ${row.field}`,kind:"match",finalsPolicy:"program-only"};
+              date:date.toISOString(),homeTeam:row.homeTeam,awayTeam:row.awayTeam,phase:"Gironi",group:row.field?`Campo ${row.field}`:null,kind:"match",finalsPolicy:"program-only"};
           });
-          return {...parsed,tournamentProgram:program,recognized:cloneRecognizedRowsFromTournamentProgram(program,aliasNorms,tournamentName,null),totalDateLines:table.length,discarded:0};
+          const readingReview=review(program.length),missingFields=table.filter(row=>!row.field).length;
+          if(missingFields&&missingFields<table.length){readingReview.complete=false;readingReview.warnings.push(`${missingFields} indicazioni del campo da verificare: non sono state inventate.`);}
+          return {...parsed,tournamentProgram:program,recognized:cloneRecognizedRowsFromTournamentProgram(program,aliasNorms,tournamentName,null),totalDateLines:table.length,discarded:0,readingReview};
         }
       } catch(error) { if(import.meta.env.DEV)console.warn("[tournament-table-ocr]",error); }
+      return {...parsed,readingReview:review(parsed.tournamentProgram?.length??0)};
     }
     return parsed;
   } finally {

@@ -21,6 +21,7 @@ export function useTournamentSocietyChoice() {
         <DialogDescription>La società non è stata riconosciuta. Scegli il nome usato nel documento: verranno selezionate automaticamente tutte le sue gare. La scelta vale soltanto per questa importazione.</DialogDescription>
       </DialogHeader>
       {pending && <p className="text-sm text-muted-foreground">Programma letto: {pending.parsed.tournamentProgram?.filter(entry=>!entry.kind || entry.kind==="match").length ?? 0} gare · {tournamentSocietyChoices(pending.parsed).length} società</p>}
+      {pending?.parsed.readingReview?.complete===false&&<div role="alert" className="text-sm text-amber-700">Lettura parziale o incerta: verifica il programma prima di importare.{pending.parsed.readingReview.warnings.map((warning,i)=><p key={i}>{warning}</p>)}</div>}
       <fieldset className="space-y-2"><legend className="sr-only">Società lette nel programma</legend>
         {pending && tournamentSocietyChoices(pending.parsed).map(choice=><label key={choice.name} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
           <input type="radio" name="tournament-society" value={choice.name} checked={selected===choice.name} onChange={()=>setSelected(choice.name)}/>

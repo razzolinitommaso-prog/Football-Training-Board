@@ -9,6 +9,7 @@ import {MatchSolutionComparison} from '@/components/calendar/MatchSolutionCompar
 import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
+import {auditTournamentReading,reviewTournamentVision,type TournamentVisionResult} from '@/lib/tournament-ai-review';
 import { trainingSlotOnDate } from "@workspace/api-zod";
 import { ScrollableSelect } from "@/components/ui/scrollable-select";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
@@ -4608,6 +4609,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
   const importTournamentProgramCloneRef = useRef<HTMLInputElement>(null);
   const importTournamentSmartInternalRef = useRef<HTMLInputElement>(null);
   const importTournamentAiRef = useRef<HTMLInputElement>(null);
+  const [tournamentReadingReview,setTournamentReadingReview]=useState<MatchPdfImportResult['readingReview']>();
   /** Evita di azzerare il file PDF quando si passa dal filtro al dialog scelta sezione. */
   const pdfKeepPendingWhilePickerRef = useRef(false);
   const pdfImportModeRef = useRef<"federation" | "tournament">("federation");
@@ -5016,6 +5018,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         (parsed.tournamentProgram?.length ?? 0) > 0 ||
         Object.keys(parsed.tournamentScores ?? {}).length > 0;
       const parseUsefulness = (parsed: MatchPdfImportResult) =>
+        (parsed.readingReview?.complete?100000:0)+
         parsed.recognized.length * 4 +
         (parsed.tournamentProgram?.length ?? 0) * 2 +
         Object.keys(parsed.tournamentScores ?? {}).length;
@@ -5023,7 +5026,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         parseUsefulness(cloneParsed) > parseUsefulness(baseParsed) ? cloneParsed : baseParsed;
 
       if (isImage) {
-        setImageOcrStatus("Lettura programma torneo clone da immagine in corso...");
+        setImageOcrStatus("Lettura programma torneo da immagine in corso...");
         toast({
           title,
           description: "Lettura dell'immagine in corso...",
@@ -5036,7 +5039,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           documentMode: "tournament",
           unifiedTournamentProgram: true,
         });
-        if (hasUsefulTournamentParse(baseParsed) && baseParsed.recognized.length > 0) {
+        if (hasUsefulTournamentParse(baseParsed) && baseParsed.recognized.length > 0 && baseParsed.readingReview?.complete!==false) {
 
           return baseParsed;
         }
@@ -5055,7 +5058,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         return selectedParsed;
       }
 
-      setPdfOcrStatus("Lettura programma torneo clone da PDF in corso...");
+      setPdfOcrStatus("Lettura programma torneo da PDF in corso...");
       toast({
         title,
         description: "Lettura del PDF in corso...",
@@ -5100,7 +5103,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           }
         },
       });
-      if (hasUsefulTournamentParse(baseParsed) && baseParsed.recognized.length > 0) return baseParsed;
+      if (hasUsefulTournamentParse(baseParsed) && baseParsed.recognized.length > 0 && baseParsed.readingReview?.complete!==false) return baseParsed;
       const cloneParsed = await parseMatchCalendarPdfFileClone(file, {
         teamName: team.name,
         clubName: clubLabel,
@@ -5114,23 +5117,23 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           console.info("[pdf-ocr-clone]", event);
           switch (event.phase) {
             case "loading":
-              setPdfOcrStatus("Preparazione OCR clone in corso...");
+              setPdfOcrStatus("Preparazione OCR in corso...");
               break;
             case "processing":
-              setPdfOcrStatus(`Lettura OCR clone pagina ${event.page}/${event.totalPages}...`);
+              setPdfOcrStatus(`Lettura OCR pagina ${event.page}/${event.totalPages}...`);
               break;
             case "done":
               setPdfOcrStatus(
                 event.addedDateLines > 0
-                  ? `OCR clone completato: ${event.addedDateLines} righe data aggiunte.`
-                  : "OCR clone completato: nessuna data aggiuntiva trovata.",
+                  ? `OCR completato: ${event.addedDateLines} righe data aggiunte.`
+                  : "OCR completato: nessuna data aggiuntiva trovata.",
               );
               break;
             case "skipped":
-              setPdfOcrStatus(`OCR clone non eseguito: ${event.reason}`);
+              setPdfOcrStatus(`OCR non eseguito: ${event.reason}`);
               break;
             case "error":
-              setPdfOcrStatus(`OCR clone non disponibile: ${event.reason}`);
+              setPdfOcrStatus(`OCR non disponibile: ${event.reason}`);
               break;
           }
         },
@@ -5142,11 +5145,30 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
   const importTournamentProgramMutation = useMutation({
     mutationFn: async (file: File) => {
-      const parsed = await parseTournamentProgramFileWithTwinEngines(file);
+      setTournamentReadingReview(undefined);
+      let parsed = auditTournamentReading(await parseTournamentProgramCloneFileWithTwinEngines(file, "Analisi programma torneo"));
+      if(parsed.readingReview?.complete===false){
+        setImageOcrStatus('Verifica visiva AI del programma in corso…');
+        try{
+          const form=new FormData();form.append('file',file);form.append('teamName',team?.name??'');form.append('clubName',clubLabel);form.append('category',team?.category??team?.name??'');
+          const firstDate=parsed.tournamentProgram?.find(row=>row.date)?.date;if(firstDate)form.append('referenceDate',firstDate);
+          const response=await fetch(withApi('/api/tournament-ai/parse'),{method:'POST',credentials:'include',body:form});
+          if(!response.ok)throw Error(response.status===503?'Verifica AI non disponibile: la lettura locale resta da controllare.':'Verifica AI non completata: la lettura locale resta da controllare.');
+          parsed=reviewTournamentVision(await response.json() as TournamentVisionResult,parsed);
+          if(parsed.readingReview?.source==='ai'){
+            const aliases=[clubLabel,...clubImportAliases];
+            parsed.recognized=(parsed.tournamentProgram??[]).flatMap(row=>{
+              const home=aiTournamentSideMatchesOwnTeam(row.homeTeam,aliases),away=aiTournamentSideMatchesOwnTeam(row.awayTeam,aliases);
+              return home!==away?[{date:row.date,opponent:home?row.awayTeam:row.homeTeam,homeAway:home?'home' as const:'away' as const,competition:`Torneo: ${file.name.replace(/\.[^.]+$/,'')}`,location:row.group??null}]:[];
+            });
+          }
+        }catch(error){parsed={...parsed,readingReview:{...parsed.readingReview!,complete:false,warnings:[...parsed.readingReview!.warnings,error instanceof Error?error.message:'Verifica AI non completata.']}};}
+      }
       return tournamentSocietyChoice.choose(parsed, `Torneo: ${file.name.replace(/\.[^.]+$/, "")}`);
     },
     onSuccess: (parsed) => {
       if (!parsed) return;
+      setTournamentReadingReview(parsed.readingReview);
       setPendingTournamentProgram(parsed.tournamentProgram ?? []);
       setPendingTournamentScores(parsed.tournamentScores ?? {});
       if (parsed.recognized.length === 0) {
@@ -5166,9 +5188,9 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         toast({
           title: "Programma torneo non importabile automaticamente",
           description:
-            (parsed.tournamentProgram?.length ?? 0) > 0
+            parsed.readingReview?.warnings.at(-1) ?? ((parsed.tournamentProgram?.length ?? 0) > 0
               ? "Il programma e' stato letto, ma non sono state trovate partite della societa' da importare."
-              : "File non leggibile in modo affidabile: carica il torneo manualmente o prova un file piu' chiaro.",
+              : "File non leggibile in modo affidabile: carica il torneo manualmente o prova un file piu' chiaro."),
           variant: "destructive",
         });
         return;
@@ -6199,33 +6221,8 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           </Button>
           {phaseTab === "tornei" && (
             <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5"
-                disabled={importActionsBusy}
-                onClick={() => {
-                  pdfImportModeRef.current = "tournament";
-                  setPdfImportMode("tournament");
-                  setPdfCategoryFilter(team.name);
-                  importPdfFileRef.current?.click();
-                }}
-              >
-                <Trophy className="w-3.5 h-3.5" />
-                Carica PDF torneo
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5"
-                disabled={importActionsBusy || importTournamentImageMutation.isPending}
-                onClick={() => importTournamentImageRef.current?.click()}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                {importTournamentImageMutation.isPending ? "Analisi immagine..." : "Carica immagine torneo"}
-              </Button>
+
+
               <Button
                 type="button"
                 variant="outline"
@@ -6237,33 +6234,8 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                 <Upload className="w-3.5 h-3.5" />
                 {importTournamentProgramMutation.isPending ? "Analisi programma..." : "Carica programma torneo"}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5 border-sky-300 text-sky-700 hover:bg-sky-50"
-                disabled={importActionsBusy || importTournamentProgramCloneMutation.isPending}
-                onClick={() => {
-                  console.log("[CLONE-RUNTIME-CHECK] button clone clicked");
-                  importTournamentProgramCloneRef.current?.click();
-                }}
-                title="Clone di prova del parser torneo: usa gli stessi due motori, separato dal tasto principale."
-              >
-                <Upload className="w-3.5 h-3.5" />
-                {importTournamentProgramCloneMutation.isPending ? "Analisi clone..." : "Carica programma torneo clone"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5 border-violet-300 text-violet-700 hover:bg-violet-50"
-                disabled={importActionsBusy || importTournamentSmartInternalMutation.isPending}
-                onClick={() => importTournamentSmartInternalRef.current?.click()}
-                title="Parser interno a moduli: prova motore base e fallback clone, mostra sempre l'anteprima prima del salvataggio."
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {importTournamentSmartInternalMutation.isPending ? "Analisi interna..." : "Importazione intelligente interna"}
-              </Button>
+
+
               <Button
                 type="button"
                 variant="default"
@@ -6604,20 +6576,10 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           }
         }}
       />
-      <input
-        ref={importTournamentImageRef}
-        type="file"
-        accept=".jpg,.jpeg,.png,.webp,image/*"
-        className="hidden"
-        onChange={async (e) => {
-          const picked = e.target.files?.[0];
-          e.target.value = "";
-          if (!picked) return;
-          importTournamentImageMutation.mutate(picked);
-        }}
-      />
+
       <input
         ref={importTournamentProgramRef}
+        aria-label="Programma torneo PDF o immagine"
         type="file"
         accept=".pdf,application/pdf,.jpg,.jpeg,.png,.webp,image/*"
         className="hidden"
@@ -6628,31 +6590,8 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           importTournamentProgramMutation.mutate(picked);
         }}
       />
-      <input
-        ref={importTournamentProgramCloneRef}
-        type="file"
-        accept=".pdf,application/pdf,.jpg,.jpeg,.png,.webp,image/*"
-        className="hidden"
-        onChange={async (e) => {
-          const picked = e.target.files?.[0];
-          e.target.value = "";
-          if (!picked) return;
-          console.log("[CLONE-RUNTIME-CHECK] button clone clicked");
-          importTournamentProgramCloneMutation.mutate(picked);
-        }}
-      />
-      <input
-        ref={importTournamentSmartInternalRef}
-        type="file"
-        accept=".pdf,application/pdf,.jpg,.jpeg,.png,.webp,image/*,.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        className="hidden"
-        onChange={async (e) => {
-          const picked = e.target.files?.[0];
-          e.target.value = "";
-          if (!picked) return;
-          importTournamentSmartInternalMutation.mutate(picked);
-        }}
-      />
+
+
       <input
         ref={importTournamentAiRef}
         type="file"
@@ -7969,11 +7908,15 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
           )}
           {pdfImportModeRef.current === "tournament" && (
             <div className="rounded-md border bg-muted/20 px-3 py-2 text-sm">
-              <span className="font-medium">Programma completo torneo riconosciuto: </span>
+              <span className="font-medium">Programma torneo letto: </span>
               <span className="tabular-nums">
                 {previewTournamentProgramCount(previewSource, previewRows, pendingTournamentProgram)}
               </span>
               <span className="text-muted-foreground"> gare</span>
+              {tournamentReadingReview&&<div className="mt-2 text-xs" role={tournamentReadingReview.complete?'status':'alert'}>
+                <p>{tournamentReadingReview.source==='ai'?'Verifica visiva AI':'Lettura locale'} · {tournamentReadingReview.complete?'conteggio delle righe verificato':'completezza da verificare'}</p>
+                {tournamentReadingReview.warnings.map((warning,i)=><p key={i}>{warning}</p>)}
+              </div>}
               {previewTournamentProgramCount(previewSource, previewRows, pendingTournamentProgram) === 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Nessuna altra gara del torneo riconosciuta: la scheda mostrerÃ  solo le partite della societÃ .
