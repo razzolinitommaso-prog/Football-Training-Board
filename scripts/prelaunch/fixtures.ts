@@ -159,6 +159,18 @@ export async function mockResponse(
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
   if(scenario==="callup-download" && p==="/api/match-callup-summary")return Response.json([{match:{id:901,teamId:11,teamName:team.name,opponent:"BARBERINO CALCIO 1927",date:"2026-11-21T15:30:00Z",homeAway:"home",competition:"Campionato"},callups:[{id:1,playerId:101,status:"confirmed",playerName:"Atleta collaudo"}]}]);
+  if(scenario==="manual-lineup"){
+    const roster=Array.from({length:8},(_,i)=>({...player,id:101+i,firstName:'Atleta',lastName:'Collaudo '+(i+1)}));
+    if(p==='/api/players'||p==='/api/teams/11/players')return Response.json(roster);
+    if(p==='/api/matches/901/callups')return Response.json(roster.map(player=>({id:player.id,matchId:901,playerId:player.id,status:'confirmed',player})));
+    if(!solutionFixturePlan)solutionFixturePlan={periods:Array.from({length:4},(_,i)=>({key:'t'+(i+1),label:(i+1)+'° tempo',minutes:'12',format:'5v5',lineupPlayerIds:roster.map(p=>p.id),lineupStarterCount:5,rotationAuto:true})),fourthTime:true};
+    if(p==='/api/matches/901/plan'&&init?.method==='PUT'){
+      solutionFixturePlan=JSON.parse(String(init.body)).matchPlan;
+      sessionStorage.setItem('ftb-test-solution-payload',JSON.stringify(solutionFixturePlan));
+      return Response.json({id:901,matchPlan:solutionFixturePlan});
+    }
+    if(p==='/api/matches')return Response.json([{id:901,clubId:999,teamId:11,seasonId:70,opponent:'BARBERINO',date:'2026-11-21T15:30:00Z',homeAway:'home',competition:'Campionato',isPostponed:false,matchPlan:solutionFixturePlan}]);
+  }
   if(scenario==="bulk-match-layout" && p==="/api/matches")return Response.json(Array.from({length:113},(_,index)=>({id:3000+index,clubId:999,teamId:11,seasonId:70,teamName:team.name,opponent:`AUDAX RUFINA · squadra ospite numero ${index+1}`,date:new Date(Date.UTC(2027,0,2,14,index)).toISOString(),homeAway:index%2?"home":"away",competition:"Torneo di Natale · programma completo dicembre e gennaio, girone dell’annata",isPostponed:false,notes:null})));
   if(scenario==="player-clearance"){
     if(p==="/api/seasons")return Response.json([{id:70,name:"2026/2027",startDate:"2026-09-01",endDate:"2027-06-30",isActive:true}]);

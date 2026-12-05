@@ -6,7 +6,7 @@ import {MatchCallupRoster, MatchRotationComparison, matchMinutesLabel} from "@/c
 import {buildMatchRotationSummary, matchPeriodParts, matchPeriodPartLimit, matchPeriodLabel} from "@workspace/api-zod";
 import {matchPreparation, upcomingFirst, isUpcomingMatch} from "@/lib/match-presentation";
 import {activeMatchSolution,editMatchSolution,hydrateMatchSolutions,matchSolutionOptions,solutionSnapshot,type MatchSolutions,type MatchSolutionId} from "@/lib/match-solutions";
-import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, selectRotationCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
+import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import { trainingSlotOnDate } from "@workspace/api-zod";
@@ -2114,14 +2114,9 @@ function MatchCard({
   function selectComparisonCell(id: number, key: string, reserve: boolean) {
     const unit = rotationUnits(planDraft.periods).find(u => u.period.key === key);
     if (!unit) return;
-    if (!autoReserveRuleEnabled || unit.period.lineupManual) {
-      setPlanDraft(previous=>({...previous,periods:editManualLineupCell(previous.periods,selectedPlayerIds,p=>startersLimitForPeriod(p,matchFormat),key,id,reserve)}));
-      return;
-    }
     try {
-      const keepers = new Set(convokedPlayers.filter(isGoalkeeperPlayer).map(p => p.id));
-      const periods = selectRotationCell(planDraft.periods, selectedPlayerIds, p => startersLimitForPeriod(p, matchFormat), keepers, key, id, reserve);
-      setPlanDraft(previous => ({ ...previous, periods }));
+      const periods=editManualLineupCell(planDraft.periods,selectedPlayerIds,p=>startersLimitForPeriod(p,matchFormat),key,id,reserve);
+      setPlanDraft(previous=>({...previous,periods}));
     } catch (error) { toast({ title: (error as Error).message, variant: "destructive" }); }
   }
 
@@ -2326,7 +2321,7 @@ function MatchCard({
               const { lineupPlayerIds } = normalized;
               return {
               ...period,
-              rotationAuto:false, rotationLocks: undefined,
+              lineupManual:true, rotationAuto:false, rotationLocks: undefined,
               module: lineupDialog.module,
               ...normalized,
               lineupPlayerIds,
@@ -2346,11 +2341,7 @@ function MatchCard({
             })()
           : period,
       );
-      const adjusted =
-        autoReserveRuleEnabled
-          ? applyScuolaCalcioPeriodRotation(periods, selectedPlayerIds, matchFormat, convokedById)
-          : periods;
-      return { ...prev, periods: adjusted };
+      return { ...prev, periods };
     });
     setLineupDialog(null);
   }
@@ -2360,9 +2351,9 @@ function MatchCard({
       const periods = previous.periods.map((period, index) => {
         if (index !== periodIndex) return period;
         if (alternativeId) return { ...period, lineupAlternatives: (period.lineupAlternatives ?? []).map(alternative => alternative.id === alternativeId ? { ...alternative, ...changes } : alternative) };
-        return { ...period, ...changes, rotationAuto:false, rotationLocks: undefined, lineupDetectedModule: null, boardConfirmed: false };
+        return { ...period, ...changes, lineupManual:true, rotationAuto:false, rotationLocks: undefined, lineupDetectedModule: null, boardConfirmed: false };
       });
-      return { ...previous, periods: !alternativeId && autoReserveRuleEnabled ? applyScuolaCalcioPeriodRotation(periods, selectedPlayerIds, matchFormat, convokedById) : periods };
+      return { ...previous, periods };
     });
   }
 
@@ -2412,11 +2403,9 @@ function MatchCard({
       const periods = previous.periods.map((period, index) => index !== periodIndex ? period
         : updateMatchRotationPart(period, part, {
             ...matchRotationPart(period, part, matchPeriodParts(period, !!previous.fourthTime)[part]),
-            ...changes, rotationAuto: false, rotationLocks: undefined, boardConfirmed: false,
+            ...changes, lineupManual:true, rotationAuto: false, rotationLocks: undefined, boardConfirmed: false,
           }));
-      return { ...previous, periods: autoReserveRuleEnabled
-        ? applyScuolaCalcioPeriodRotation(periods, selectedPlayerIds, matchFormat, convokedById)
-        : periods };
+      return { ...previous, periods };
     });
   }
 
@@ -3119,7 +3108,7 @@ function MatchCard({
                   onCallup={changeCallup}
                   onStatus={selectComparisonCell}
                   onBenchAll={() => setResetLineupsMode("bench")}
-                  automatic={autoReserveRuleEnabled && !planDraft.periods.every(p=>p.lineupManual)}
+                  automatic={false}
 
                   timing={<div className="mb-3 space-y-2 rounded-lg border bg-muted/20 p-2 sm:p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">

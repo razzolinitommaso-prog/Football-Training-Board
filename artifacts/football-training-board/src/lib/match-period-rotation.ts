@@ -501,6 +501,9 @@ export function toggleFourthPeriod<
 export function editManualLineupCell<T extends RotationPeriod>(periods:T[], selected:Set<number>,limitFor:(p:T)=>number,key:string,id:number,reserve:boolean):T[]{
  const unit=rotationUnits(periods).find(u=>u.period.key===key);
  if(!unit||!selected.has(id))return periods;
+ const current=splitMatchLineup(unit.period,limitFor(unit.period),selected);
+ if(!reserve&&!current.starters.includes(id)&&current.starters.length>=limitFor(unit.period))
+  throw new Error("Posti in campo occupati: scegli prima il giocatore da mettere in panchina.");
  const change=changeMatchLineupStatus(unit.period,limitFor(unit.period),id,reserve,selected);
  const keeper=unit.period.lineupGoalkeeperId,starters=change.lineupPlayerIds.slice(0,change.lineupStarterCount);
  const updated={...unit.period,...change,lineupManual:true,rotationAuto:false,rotationLocks:undefined,

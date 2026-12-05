@@ -1,0 +1,23 @@
+import {test,expect} from '@playwright/test';
+for(const width of [390,1280])test(`Coach controls manual substitutions ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:900});
+ await page.goto('/calendari/11?role=coach&openMatchId=901&matchView=schieramenti&scenario=manual-lineup');
+ await page.addStyleTag({content:'[data-prelaunch-tools]{display:none!important}'});
+ const table=page.locator('.match-lineup-workspace .match-minute-scroll').filter({visible:true}).first();
+ const cells=table.locator('tbody button');await expect(cells).toHaveCount(32);
+ const states=()=>cells.evaluateAll(items=>items.map(el=>el.getAttribute('aria-pressed')));
+ const original=await states();
+ const column=0,outgoing=original.findIndex((v,i)=>i%4===column&&v==='true'),incoming=original.findIndex((v,i)=>i%4===column&&v==='false');
+ expect(outgoing).toBeGreaterThanOrEqual(0);expect(incoming).toBeGreaterThanOrEqual(0);
+ await cells.nth(incoming).click();await expect(page.getByText('Posti in campo occupati: scegli prima il giocatore da mettere in panchina.',{exact:true})).toBeVisible();
+ expect(await states()).toEqual(original);
+ await cells.nth(outgoing).click();
+ const removed=[...original];removed[outgoing]='false';expect(await states()).toEqual(removed);
+ await cells.nth(incoming).click();
+ const replaced=[...removed];replaced[incoming]='true';expect(await states()).toEqual(replaced);
+ await page.getByRole('button',{name:'Salva piano partita',exact:true}).last().click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('ftb-test-solution-payload')||'{}').periods?.[0]?.lineupManual)).toBe(true);
+ expect(await states()).toEqual(replaced);
+ await page.locator('.match-comparison details').last().locator('summary').click();
+ await expect(page.getByRole('button',{name:'Calcola tempi successivi',exact:true})).toBeVisible();
+});

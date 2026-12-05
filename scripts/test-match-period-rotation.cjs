@@ -566,7 +566,9 @@ const fractionView = sharedFractions.buildMatchRotationSummary({ periods: fourPa
   [{ id: 1, firstName: "A", lastName: "A" }, { id: 2, firstName: "B", lastName: "B" }], 1);
 same(fractionView.rows.map(row => [row.plannedMinutes, row.actualMinutes]), [[5, 5], [5, 5]]);
 same(fractionView.rows[0].cells.map(cell => cell.actualMinutes), [2.5, 0, 2.5, 0]);
-const fractionEdit = rotation.editManualLineupCell(fourParts, fractionCalled, () => 1, "t1-part-3", 2, false);
+assert.throws(()=>rotation.editManualLineupCell(fourParts, fractionCalled, () => 1, "t1-part-3", 2, false),/scegli prima/);
+const fractionVacant=rotation.editManualLineupCell(fourParts,fractionCalled,()=>1,"t1-part-3",1,true);
+const fractionEdit = rotation.editManualLineupCell(fractionVacant, fractionCalled, () => 1, "t1-part-3", 2, false);
 same(lineup.matchPeriodByKey(fractionEdit, "t1-part-3").lineupPlayerIds, [2, 1]);
 assert.equal(lineup.matchPeriodByKey(fractionEdit, "t1-part-4").boardId, 900);
 const reducedParts = [{ ...fractionEdit[0], fractionCount: 1 }];
@@ -660,3 +662,18 @@ const clubKeys=load(path.join(root,'lib/api-zod/src/championship-match-links.ts'
 assert.ok(clubKeys(['ASD Fortis Juventus 1909']).has('borgo san lorenzo'));
 assert.ok(!clubKeys(['Other Club']).has('borgo san lorenzo'));
 console.log('PASS aggregate score: four periods, 3/1/0, unknown legacy score, scorer consistency and club-specific alias.');
+
+// A coach tap must never invoke rotation, fill the vacancy, or choose an outgoing player.
+const coachPlan=Array.from({length:4},(_,i)=>({key:'t'+(i+1),label:(i+1)+' tempo',minutes:'12',lineupPlayerIds:[...eight],lineupStarterCount:5,rotationAuto:true}));
+const coachSnapshot=JSON.stringify(coachPlan);
+const coachVacancy=rotation.editManualLineupCell(coachPlan,eight,limit,'t2',1,true);
+same(lineup.splitMatchLineup(coachVacancy[1],5).starters,[2,3,4,5]);
+for(const i of [0,2,3])same(coachVacancy[i],coachPlan[i]);
+assert.throws(()=>rotation.editManualLineupCell(coachPlan,eight,limit,'t2',8,false),/scegli prima/);
+assert.equal(JSON.stringify(coachPlan),coachSnapshot);
+const coachReplacement=rotation.editManualLineupCell(coachVacancy,eight,limit,'t2',8,false);
+same(lineup.splitMatchLineup(coachReplacement[1],5).starters,[2,3,4,5,8]);
+for(const i of [0,2,3])same(coachReplacement[i],coachPlan[i]);
+const coachReopened=rotation.rotateMatchPeriods(JSON.parse(JSON.stringify(coachReplacement)),eight,limit);
+same(lineup.splitMatchLineup(coachReopened[1],5).starters,[2,3,4,5,8]);
+console.log('PASS coach control: vacancy stays empty, chosen replacement only, full field refused without arbitrary removal, unrelated periods and reopened manual choice preserved.');
