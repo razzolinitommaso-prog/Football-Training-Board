@@ -43,13 +43,21 @@ test('Complete club audit reports a server failure',async({page})=>{
   await page.goto('/seasons?role=admin&scenario=audit-failure');const panel=page.getByRole('region',{name:'Verifica completa dati società',exact:true});
   await panel.getByRole('button',{name:'Verifica dati completi',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('Verifica non disponibile');
 });
-for(const width of [390,1024])test(`Backup retains explicit download link ${width}px`,async({page})=>{
+for(const width of [390,1024])test(`Backup retains explicit download link ${width}px`,async({page,request})=>{
   await page.setViewportSize({width,height:900});
+  await page.addInitScript(()=>localStorage.setItem('ftb-auth-token','synthetic-backup-token'));
   await page.goto('/seasons?role=admin&scenario=backup-download');
+  const mobile=await page.evaluate(()=>/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||navigator.maxTouchPoints>1||window.matchMedia('(max-width: 767px)').matches);
   await page.getByRole('button',{name:'Scarica backup società',exact:true}).click();
   const link=page.getByRole('link',{name:'Salva backup generato',exact:true});
   await expect(link).toBeVisible();await expect(link).toHaveAttribute('download',/\.ndjson\.gz$/);
-  await expect(link).toHaveAttribute('href',width<768?/\/api\/club-backup$/:/^blob:/);
+  await expect(link).toHaveAttribute('href',mobile?/\/api\/export-downloads\/[a-f0-9]{64}\?ticket=[a-f0-9]{64}$/:/^blob:/);
+  if(mobile){
+    const url=(await link.getAttribute('href'))!;
+    expect(url).not.toContain('synthetic-backup-token');
+    expect((await request.get(url)).status()).toBe(200);
+    expect((await request.get(url.split('?')[0])).status()).toBe(401);
+  }
   const download=page.waitForEvent('download');await link.click();
   const result=await download;const file=await result.path();expect(file).toBeTruthy();const bytes=await readFile(file!);
   expect([...bytes.subarray(0,2)]).toEqual([31,139]);
@@ -72,6 +80,15 @@ test('Invalid backup body does not become a downloadable archive',async({page})=
   const region=page.getByRole('region',{name:'Backup dati società',exact:true});
   await region.getByRole('button',{name:'Scarica backup società',exact:true}).click();
   await expect(region.getByRole('alert')).toContainText('gzip');
+  await expect(region.getByRole('link',{name:'Salva backup generato',exact:true})).toHaveCount(0);
+});
+test('Backup transfer failure is visible without a false ready file',async({page})=>{
+  await page.setViewportSize({width:390,height:900});
+  await page.route('**/api/export-downloads',route=>route.fulfill({status:413,contentType:'application/json',body:JSON.stringify({error:'Il file supera il limite di 20 MB.'})}));
+  await page.goto('/seasons?role=admin&scenario=backup-download');
+  const region=page.getByRole('region',{name:'Backup dati società',exact:true});
+  await region.getByRole('button',{name:'Scarica backup società',exact:true}).click();
+  await expect(region.getByRole('alert')).toContainText('Il file supera il limite di 20 MB.');
   await expect(region.getByRole('link',{name:'Salva backup generato',exact:true})).toHaveCount(0);
 });
 for (const width of [390,1024]) test(`Callup minimum reached can be selected ${width}px`,async({page})=>{

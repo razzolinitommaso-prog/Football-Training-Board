@@ -71,8 +71,8 @@ const fs = require("node:fs"),
       if (req.url.startsWith("/api/")) {
         if(req.url.startsWith("/api/export-downloads"))return downloadApp(req,res);
         if(req.url==="/api/club-backup"&&req.method==="GET"){
-          res.setHeader("Content-Type","application/gzip");res.setHeader("Content-Disposition",'attachment; filename="backup-collaudo.ndjson.gz"');
-          return res.end(Buffer.from([31,139,8,0,0,0,0,0,0,3,3,0,0,0,0,0,0,0,0,0]));
+          res.statusCode=401;res.setHeader("Content-Type","application/json");
+          return res.end(JSON.stringify({error:"Not authenticated"}));
         }
         res.statusCode = 403;
         return res.end("No real API in prelaunch fixture");

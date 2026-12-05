@@ -170,7 +170,8 @@ export default function SeasonsPage() {
       const magic=new Uint8Array(await blob.slice(0,2).arrayBuffer());
       if(magic[0]!==0x1f||magic[1]!==0x8b){failureMessage="Il file ricevuto non è un archivio gzip valido. Riprova il backup.";throw new Error("Invalid backup format");}
       const filename=response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? `backup-societa-${new Date().toISOString().slice(0,10)}.ndjson.gz`;
-      await prepareBackup(blob,filename,{serverUrl:withApi("/api/club-backup")});
+      try { await prepareBackup(blob,filename); }
+      catch(error) { failureMessage=error instanceof Error?error.message:"Impossibile preparare il download del backup. Riprova.";throw error; }
       setBackupNotice({ error: false, message: "Backup generato. Premi Salva backup generato per salvarlo sul dispositivo e verifica il file .ndjson.gz nei download." });
       toast({ title: "Backup pronto da scaricare", description: "Conserva il file e verificane l’integrità prima di usarlo per un ripristino." });
     } catch {
