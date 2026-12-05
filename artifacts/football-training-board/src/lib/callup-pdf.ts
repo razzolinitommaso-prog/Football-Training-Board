@@ -1,4 +1,6 @@
 import { withApi } from "@/lib/api-base";
+import { getAuthToken, authHeadersFor } from "@/lib/auth-token";
+import { prepareExportDownload, releaseExport, type DownloadArtifact } from "@/lib/export-download";
 
 const APP_TIME_ZONE = "Europe/Rome";
 
@@ -306,4 +308,22 @@ export function serverCallupPdfUrls(matchId: number, cacheKey = Date.now()) {
     inlineUrl: withApi(`${base}?disposition=inline&${cacheParam}`),
     downloadUrl: withApi(`${base}?disposition=attachment&${cacheParam}`),
   };
+}
+
+/** Fetch through app authentication before publishing links usable by browser navigation. */
+export async function prepareServerCallupPdf(matchId:number,filename:string):Promise<DownloadArtifact> {
+  const token=getAuthToken(),url=serverCallupPdfUrls(matchId).downloadUrl;
+  const response=await fetch(url,{credentials:"include",headers:authHeadersFor(url,{headers:{Accept:"application/pdf"}}) ?? {Accept:"application/pdf"}});
+  if(!response.ok){
+    const data=await response.json().catch(()=>null);
+    if(response.status===401)throw Error("Sessione scaduta: accedi nuovamente e ripeti l’esportazione.");
+    throw Error(data?.error ?? "Impossibile preparare la convocazione PDF.");
+  }
+  const blob=await response.blob();
+  if(!blob.size || !response.headers.get("content-type")?.toLowerCase().includes("application/pdf") || await blob.slice(0,5).text()!=="%PDF-")
+    throw Error("Il server non ha restituito una convocazione PDF valida. Riprova.");
+  if(token!==getAuthToken())throw Error("Il profilo è cambiato durante la generazione. Ripeti l’esportazione.");
+  const artifact=await prepareExportDownload(blob,filename);
+  if(token!==getAuthToken()){releaseExport(artifact);throw Error("Il profilo è cambiato durante la generazione. Ripeti l’esportazione.");}
+  return artifact;
 }

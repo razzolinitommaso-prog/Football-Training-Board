@@ -1,6 +1,7 @@
 import { useTechnicalScope } from "@/components/technical-scope";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Download, ExternalLink, FileDown, Loader2, MapPin, Trophy, UsersRound } from "lucide-react";
 import { useLocation } from "wouter";
@@ -8,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { withApi } from "@/lib/api-base";
-import { downloadGeneratedPdf, openGeneratedPdf, serverCallupPdfUrls } from "@/lib/callup-pdf";
+import { downloadGeneratedPdf, openGeneratedPdf, prepareServerCallupPdf } from "@/lib/callup-pdf";
+import { releaseExport, type DownloadArtifact } from "@/lib/export-download";
 import { useToast } from "@/hooks/use-toast";
 
 type ClubSection = "scuola_calcio" | "settore_giovanile" | "prima_squadra";
@@ -74,11 +76,14 @@ function matchPhase(match: Match): "autunnale" | "primaverile" | "tornei" | "ami
 }
 
 export default function TrainingCallupsPage({ section: pageSection }: { section?: ClubSection }) {
+  const viewer=useAuth();
   const scope = useTechnicalScope(); const section = scope.enabled ? scope.section : pageSection;
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [exportingMatchId, setExportingMatchId] = useState<number | null>(null);
-  const [generatedPdf, setGeneratedPdf] = useState<{ matchId: number; filename: string; url: string; downloadUrl: string } | null>(null);
+  const [generatedPdf, setGeneratedPdf] = useState<{ matchId: number; filename: string; url: string; downloadUrl: string; artifact:DownloadArtifact } | null>(null);
+  useEffect(()=>()=>releaseExport(generatedPdf?.artifact),[generatedPdf]);
+  useEffect(()=>{setGeneratedPdf(null);},[viewer.profileKey,viewer.club?.id,viewer.user?.id,viewer.role,viewer.section]);
   const scopeLabel = section ? SECTION_LABELS[section] : "Tutte le sezioni abilitate";
   const sectionQuery = section ? `?section=${section}` : "";
 
@@ -92,13 +97,14 @@ export default function TrainingCallupsPage({ section: pageSection }: { section?
 
   async function exportPdf(match: Match, callups: MatchCallup[]) {
     setExportingMatchId(match.id);
+    setGeneratedPdf(null);
     try {
       if (callups.length === 0) throw new Error("Nessun convocato da esportare");
-      const { inlineUrl, downloadUrl } = serverCallupPdfUrls(match.id);
       const date = match.date ? new Date(match.date) : null;
       const datePart = date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : "data";
       const filename = `${(match.teamName || "squadra").toLowerCase().replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "") || "squadra"}-${datePart}-convocazione.pdf`;
-      setGeneratedPdf({ matchId: match.id, filename, url: inlineUrl, downloadUrl });
+      const artifact=await prepareServerCallupPdf(match.id,filename);
+      setGeneratedPdf({ matchId: match.id, filename:artifact.filename, url:artifact.previewUrl ?? artifact.url, downloadUrl:artifact.url, artifact });
       toast({
         title: "PDF convocazione pronto",
         description: "Puoi aprirlo o scaricarlo dai pulsanti sulla convocazione.",

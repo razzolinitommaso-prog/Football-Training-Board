@@ -51,7 +51,8 @@ import {
   isGenericPdfCategoryHint,
   type MatchPdfImportResult,
 } from "@/lib/match-calendar-pdf";
-import { downloadGeneratedPdf, serverCallupPdfUrls } from "@/lib/callup-pdf";
+import { downloadGeneratedPdf, prepareServerCallupPdf } from "@/lib/callup-pdf";
+import { releaseExport, type DownloadArtifact } from "@/lib/export-download";
 import { useGetMyClub } from "@workspace/api-client-react";
 import { analyseMatchReport, matchReportPlayerIds, matchReportSchema, matchReportScore, matchReportScoreError, type MatchReport } from "@workspace/api-zod";
 import { MatchReportEditor, MatchReportLineups, MatchReportReviewSummary, MatchReportSummary, type ReportPlayer } from "./MatchReportEditor";
@@ -1848,7 +1849,8 @@ function MatchCard({
   const [activeAlternative, setActiveAlternative] = useState<Record<string, string>>({});
   const [selectedPlayerIds, setSelectedPlayerIds] = useState<Set<number>>(new Set());
   const [exportingCallupPdf, setExportingCallupPdf] = useState(false);
-  const [generatedCallupPdf, setGeneratedCallupPdf] = useState<{ filename: string; url: string; downloadUrl: string } | null>(null);
+  const [generatedCallupPdf, setGeneratedCallupPdf] = useState<{ filename: string; url: string; downloadUrl: string; artifact:DownloadArtifact } | null>(null);
+  useEffect(()=>()=>releaseExport(generatedCallupPdf?.artifact),[generatedCallupPdf]);
   const [planDraft, setPlanDraft] = useState<MatchPlanData>(() =>
     normalizePlanPeriodsForSection(
       ensurePlanPeriods(match.matchPlan ?? null, defaultPeriodsForTeam(matchSection, teamName, teamCategory)),
@@ -2726,12 +2728,13 @@ function MatchCard({
       return;
     }
     setExportingCallupPdf(true);
+    setGeneratedCallupPdf(null);
     try {
-      const { inlineUrl, downloadUrl } = serverCallupPdfUrls(match.id, Date.now());
       const date = match.date ? new Date(match.date) : null;
       const datePart = date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : "data";
       const filename = `${(teamName || "squadra").toLowerCase().replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "") || "squadra"}-${datePart}-convocazione.pdf`;
-      setGeneratedCallupPdf({ filename, url: inlineUrl, downloadUrl });
+      const artifact=await prepareServerCallupPdf(match.id,filename);
+      setGeneratedCallupPdf({ filename:artifact.filename, url:artifact.previewUrl ?? artifact.url, downloadUrl:artifact.url, artifact });
       toast({
         title: "PDF convocazione pronto",
         description: "Puoi aprirlo o scaricarlo dai pulsanti della convocazione.",
@@ -2772,6 +2775,7 @@ function MatchCard({
   };
 
   const callupViewer = useAuth();
+  useEffect(()=>{setGeneratedCallupPdf(null);},[callupViewer.profileKey,callupViewer.club?.id,callupViewer.user?.id,callupViewer.role,callupViewer.section]);
   const eligibility = useQuery<import("@/components/dashboard/CallupRulesCard").Eligibility | null>({
     queryKey: ["/api/matches", match.id, "callup-eligibility", callupViewer.user?.id, callupViewer.role, callupViewer.section],
     queryFn: () => apiFetch("/api/matches/" + match.id + "/callup-eligibility"),

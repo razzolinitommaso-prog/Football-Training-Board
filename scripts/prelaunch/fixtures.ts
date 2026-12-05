@@ -153,11 +153,12 @@ export async function mockResponse(
       location.origin,
     ),
     p = url.pathname;
-  if(p.startsWith("/api/export-downloads"))return attachmentFetch(input,init);
+  if(p.startsWith("/api/export-downloads") || /^\/api\/matches\/\d+\/callups\/pdf$/.test(p))return attachmentFetch(input,init);
   if (!p.startsWith("/api/"))
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(scenario==="callup-download" && p==="/api/match-callup-summary")return Response.json([{match:{id:901,teamId:11,teamName:team.name,opponent:"BARBERINO CALCIO 1927",date:"2026-11-21T15:30:00Z",homeAway:"home",competition:"Campionato"},callups:[{id:1,playerId:101,status:"confirmed",playerName:"Atleta collaudo"}]}]);
   if(scenario==="bulk-match-layout" && p==="/api/matches")return Response.json(Array.from({length:113},(_,index)=>({id:3000+index,clubId:999,teamId:11,seasonId:70,teamName:team.name,opponent:`AUDAX RUFINA · squadra ospite numero ${index+1}`,date:new Date(Date.UTC(2027,0,2,14,index)).toISOString(),homeAway:index%2?"home":"away",competition:"Torneo di Natale · programma completo dicembre e gennaio, girone dell’annata",isPostponed:false,notes:null})));
   if(scenario==="player-clearance"){
     if(p==="/api/seasons")return Response.json([{id:70,name:"2026/2027",startDate:"2026-09-01",endDate:"2027-06-30",isActive:true}]);
