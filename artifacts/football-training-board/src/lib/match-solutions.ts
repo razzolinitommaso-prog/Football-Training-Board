@@ -1,4 +1,5 @@
-import {toggleFourthPeriod,type RotationPeriod} from "./match-period-rotation";
+import {toggleFourthPeriod,rotationUnits,type RotationPeriod} from "./match-period-rotation";
+import {splitMatchLineup} from './match-lineup';
 
 export const matchSolutionOptions = [
   {id:"three",label:"Principale · 3 tempi",fourth:false,optional:false},
@@ -7,6 +8,12 @@ export const matchSolutionOptions = [
   {id:"four-alt",label:"Alternativa · 4 tempi",fourth:true,optional:true},
 ] as const;
 export type MatchSolutionId = typeof matchSolutionOptions[number]["id"];
+/** Sporting source of a report; excludes editor state and rendering metadata. */
+export function solutionPlanKey<T extends RotationPeriod>(plan:MatchSolution<T>,limitFor:(p:T)=>number):string {
+  return JSON.stringify(rotationUnits(plan.periods).map(u=>({key:u.period.key,minutes:u.minutes,
+    starters:splitMatchLineup(u.period,limitFor(u.period)).starters.slice().sort((a,b)=>a-b),
+    keeper:u.period.lineupGoalkeeperId??null})));
+}
 export type MatchSolution<T extends RotationPeriod> = {
   periods:T[];fourthTime?:boolean;fourthPeriodDraft?:T;matchGoalkeeperId?:number|null;
 };

@@ -5,7 +5,8 @@ import { MatchAttendanceComparison, type AttendancePeriod, type MatchAttendanceS
 import {MatchCallupRoster, MatchRotationComparison, matchMinutesLabel} from "@/components/calendar/MatchRotationComparison";
 import {buildMatchRotationSummary, matchPeriodParts, matchPeriodPartLimit, matchPeriodLabel} from "@workspace/api-zod";
 import {matchPreparation, upcomingFirst, isUpcomingMatch} from "@/lib/match-presentation";
-import {activeMatchSolution,editMatchSolution,hydrateMatchSolutions,matchSolutionOptions,solutionSnapshot,type MatchSolutions,type MatchSolutionId} from "@/lib/match-solutions";
+import {activeMatchSolution,editMatchSolution,hydrateMatchSolutions,matchSolutionOptions,solutionSnapshot,solutionPlanKey,type MatchSolutions,type MatchSolutionId} from "@/lib/match-solutions";
+import {MatchSolutionComparison} from '@/components/calendar/MatchSolutionComparison';
 import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
@@ -367,6 +368,8 @@ type MatchDisciplineCard = {
 };
 type MatchPlanData = MatchSolutions<MatchPlanPeriodRuntime> & {
   postMatchReport?: MatchReport;
+  postMatchReportNeedsReview?: boolean;
+  postMatchReportSolutionId?: MatchSolutionId;
   postMatchConfirmation?: { confirmedAt: string; report?: MatchReport; notes?: string };
   boardLink?: string;
   fourthTime?: boolean;
@@ -1831,6 +1834,7 @@ function MatchCard({
   const workspaceSections = MATCH_WORKSPACE_SECTIONS.filter(section =>
     canViewMatchPlan || section.id === "gara" || section.id === "resoconto");
   function switchWorkspaceSection(section: MatchWorkspaceSection) {
+    if(section==='resoconto'&&!canOpenSavedReport())return;
     setWorkspaceSection(section);
     workspaceHeader.current?.closest("main")?.scrollTo({ top: 0 });
   }
@@ -1858,12 +1862,14 @@ function MatchCard({
     ),
   );
   const editingSolutionRef=useRef<MatchSolutionId|null>(null);
+  const savedSolutionsKey=useRef('');
+  const [comparisonOpen,setComparisonOpen]=useState(false);
   const editingSolution=editingSolutionRef.current??planDraft.activeSolutionId??(planDraft.fourthTime?"four":"three");
   function editSolution(target:MatchSolutionId){
     const initialized=planDraft.lineupSolutions?planDraft:hydrateMatchSolutions<MatchPlanPeriodRuntime,MatchPlanData>(planDraft);
     const next=editMatchSolution<MatchPlanPeriodRuntime,MatchPlanData>(initialized,editingSolution,target);
     editingSolutionRef.current=target;
-    setPlanDraft({...next,periods:applyScuolaCalcioPeriodRotation(next.periods,selectedPlayerIds,matchFormat,convokedById)});
+    setPlanDraft(next);
     setActiveAlternative({});setOpenAlternativePeriods(new Set());setLineupDialog(null);
   }
   function useSolutionForMatch(){
@@ -2095,6 +2101,18 @@ function MatchCard({
   const savedReportPlan = match.matchPlan?.periods?.length ? match.matchPlan
     : ensurePlanPeriods(match.matchPlan, defaultPeriodsForTeam(matchSection, teamName, teamCategory));
   const reportPeriods = savedReportPlan.periods;
+  const reportNeedsReview=savedReportPlan.postMatchReportNeedsReview||(!savedReportPlan.postMatchReportSolutionId&&savedReport.success&&(
+    savedReport.data.periods.length!==reportPeriods.length||savedReport.data.periods.some((p,i)=>p.minutes!==periodMinutes(reportPeriods[i]?.minutes))));
+  function solutionsKey(plan:MatchPlanData,editing:MatchSolutionId){
+    const slots:Record<string,import('@/lib/match-solutions').MatchSolution<MatchPlanPeriodRuntime>>=matchSection==='scuola_calcio'?{...plan.lineupSolutions,[editing]:solutionSnapshot(plan)}:{current:solutionSnapshot(plan)};
+    return JSON.stringify([plan.activeSolutionId??null,Object.entries(slots).sort(([a],[b])=>a.localeCompare(b)).map(([id,snapshot])=>[id,solutionPlanKey(snapshot,p=>startersLimitForPeriod(p,matchFormat))])]);
+  }
+  const planUnsaved=!!savedSolutionsKey.current&&solutionsKey(planDraft,editingSolution)!==savedSolutionsKey.current;
+  function canOpenSavedReport(){
+    if(matchSection!=='scuola_calcio'||!canManageMatchPlan||!planUnsaved)return true;
+    toast({title:'Salva le modifiche prima di proseguire',description:'Il resoconto usa la soluzione attiva salvata. Torna a Schieramenti e premi Salva piano partita.',variant:'destructive'});
+    return false;
+  }
   const reportPlayerLimits = reportPeriods.map(period => startersLimitForPeriod(period, matchFormat));
   function prefillReport() {
     return seedMatchReport(reportPeriods, new Set(reportPlayers.map(player => player.id)), period => startersLimitForPeriod(period, matchFormat));
@@ -2121,6 +2139,7 @@ function MatchCard({
   }
 
   function startPostNoteEditor() {
+    if(!canOpenSavedReport())return;
     setPendingReportLineup(false);
     const parsed = splitPostNotesAndAttachments(match.postMatchNotes);
     const parsedResult = splitMatchResult(match.result);
@@ -2161,6 +2180,7 @@ function MatchCard({
   }
 
   function savePostNotes() {
+    if(!canOpenSavedReport())return;
     const periodScore = postReportDraft ? matchReportScore(postReportDraft) : null;
     if (canManageMatchPlan && postReportDraft) {
       const parsedReport = matchReportSchema.safeParse(postReportDraft);
@@ -2191,7 +2211,7 @@ function MatchCard({
     patch.mutate({
       postMatchNotes: composePostNotes(postNoteValue, postAttachments),
       result,
-      ...(canManageMatchPlan ? { matchPlan: { ...savedReportPlan, disciplineCards: planDraft.disciplineCards, ...(postReportDraft ? { postMatchReport: postReportDraft } : {}) } } : {}),
+      ...(canManageMatchPlan ? { matchPlan: { ...savedReportPlan, disciplineCards: planDraft.disciplineCards, ...(postReportDraft ? { postMatchReport: postReportDraft,postMatchReportNeedsReview:false,postMatchReportSolutionId:savedReportPlan.activeSolutionId } : {}) } } : {}),
     }, { onSuccess: () => setPostMenuOpen(false) });
   }
 
@@ -2490,11 +2510,12 @@ function MatchCard({
     }
     if(matchSection==="scuola_calcio"){
       const initialized=hydrateMatchSolutions<MatchPlanPeriodRuntime,MatchPlanData>(next);
+      savedSolutionsKey.current=solutionsKey(initialized,initialized.activeSolutionId!);
       const requested=new URLSearchParams(window.location.search).get("solutionId");
       const target=editingSolutionRef.current??matchSolutionOptions.find(o=>o.id===requested)?.id??initialized.activeSolutionId!;
       editingSolutionRef.current=target;
       setPlanDraft(editMatchSolution<MatchPlanPeriodRuntime,MatchPlanData>(initialized,initialized.activeSolutionId!,target));
-    }else{editingSolutionRef.current=null;setPlanDraft(next);}
+    }else{editingSolutionRef.current=null;savedSolutionsKey.current=solutionsKey(next,editingSolution);setPlanDraft(next);}
     setConvocationDateInput(toDateInputValue(next.convocationAt));
     setConvocationTimeInput(toTimeInputValue(next.convocationAt));
     setDisciplineDraft({ playerId: 0, cardType: "giallo", reason: "fallo_di_gioco", notes: "", suspensionGames: null });
@@ -2572,12 +2593,17 @@ function MatchCard({
       const selectedKeys = new Set(Array.from(selected).map(String));
       const savedKeeper = (id: number | null | undefined) => id != null && !selected.has(id) ? null : id;
       const operativePlan=matchSection==="scuola_calcio"?activeMatchSolution<MatchPlanPeriodRuntime,MatchPlanData>(planDraft,editingSolution):planDraft;
+      const reportSourceChanged=matchSection==='scuola_calcio'&&savedReport.success&&(
+        solutionPlanKey(savedReportPlan,p=>startersLimitForPeriod(p,matchFormat))!==solutionPlanKey(operativePlan,p=>startersLimitForPeriod(p,matchFormat))||(savedReportPlan.activeSolutionId??(savedReportPlan.fourthTime?'four':'three'))!==operativePlan.activeSolutionId);
+      if(reportSourceChanged&&!window.confirm('La soluzione attiva è diversa da quella del resoconto già registrato. Salvare la nuova preparazione mantenendo gli effettivi? Il resoconto sarà segnalato da verificare; nessun riallineamento delle formazioni sarà automatico.'))return false;
       const reportForNewPeriodCount = savedReport.success && savedReport.data.periods.length !== operativePlan.periods.length
         ? toggleFourthPeriod({ ...operativePlan, postMatchReport: savedReport.data }, !!operativePlan.fourthTime).postMatchReport
         : undefined;
       const normalizedPlan: MatchPlanData = {
         ...operativePlan,
         postMatchReport: reportForNewPeriodCount,
+        postMatchReportNeedsReview:savedReportPlan.postMatchReportNeedsReview||reportSourceChanged,
+        postMatchReportSolutionId:savedReportPlan.postMatchReportSolutionId??(savedReport.success?(savedReportPlan.activeSolutionId??(savedReportPlan.periods.some(p=>p.key==='t4')?'four':'three')):undefined),
         matchGoalkeeperId: savedKeeper(operativePlan.matchGoalkeeperId),
         ...(operativePlan.fourthPeriodDraft ? { fourthPeriodDraft: { ...operativePlan.fourthPeriodDraft, lineupGoalkeeperId: savedKeeper(operativePlan.fourthPeriodDraft.lineupGoalkeeperId) } } : {}),
         periods: operativePlan.periods.map((p) => {
@@ -2635,6 +2661,7 @@ function MatchCard({
           matchPlan: normalizedPlan,
         }),
       });
+      savedSolutionsKey.current=solutionsKey(normalizedPlan,normalizedPlan.activeSolutionId??editingSolution);
       qc.invalidateQueries({ queryKey: ["/api/matches"] });
       qc.invalidateQueries({ queryKey: ["/api/matches", match.id, "callups"] });
       toast({ title: matchSection==="scuola_calcio"?"Soluzioni e schieramenti salvati":"Rosa e schieramenti salvati",description:matchSection==="scuola_calcio"?`Per la partita: ${matchSolutionOptions.find(o=>o.id===operativePlan.activeSolutionId)?.label}`:undefined });
@@ -3100,6 +3127,9 @@ function MatchCard({
                   <div className="flex flex-wrap gap-x-5 gap-y-3">{matchSolutionOptions.filter(o=>o.optional).map(option=><label key={option.id} className="flex items-center gap-2 text-xs"><Checkbox checked={editingSolution===option.id} onCheckedChange={checked=>editSolution(checked?option.id:option.fourth?"four":"three")} />Apri {option.label.toLowerCase()}{planDraft.lineupSolutions?.[option.id]?" · presente":""}</label>)}</div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><div><p>In preparazione: <strong>{matchSolutionOptions.find(o=>o.id===editingSolution)?.label}</strong></p><p className="mt-1">Per la partita: <strong>{matchSolutionOptions.find(o=>o.id===(planDraft.activeSolutionId??editingSolution))?.label}</strong></p></div>{editingSolution!==planDraft.activeSolutionId&&<Button type="button" size="sm" variant="outline" onClick={useSolutionForMatch}>Usa questa soluzione per la partita</Button>}</div>
                   <p className="text-xs text-muted-foreground">Ogni soluzione conserva durate, frazioni, formazioni e minutaggi propri. Salva piano partita le salva tutte; solo quella scelta alimenta il resoconto.</p>
+                  {planUnsaved&&<p role="status" className="text-xs font-semibold text-amber-700">Modifiche da salvare: il resoconto non è ancora aggiornato.</p>}
+                  <Button type="button" size="sm" variant="outline" aria-expanded={comparisonOpen} onClick={()=>setComparisonOpen(v=>!v)}>{comparisonOpen?'Chiudi confronto':'Confronta soluzioni'}</Button>
+                  {comparisonOpen&&<MatchSolutionComparison solutions={planDraft.lineupSolutions??{}} editing={editingSolution} live={planDraft} players={convokedPlayers} limit={playerLimitForFormat(matchFormat)}/>}
                 </section>}
                 <MatchRotationComparison
                   summary={buildMatchRotationSummary(planDraft,selectedPlayersOrdered.map(id=>convokedById.get(id)).filter((p):p is Player=>!!p),playerLimitForFormat(matchFormat))}
@@ -3707,6 +3737,12 @@ function MatchCard({
 
         </MatchWorkspacePanel>
         <MatchWorkspacePanel active={activePanel("resoconto")}>
+        {matchSection==='scuola_calcio'&&<section aria-label="Soluzione utilizzata dal resoconto" className="mb-3 space-y-1 rounded-lg border p-3 text-xs">
+          <strong>Soluzione salvata per la partita: {matchSolutionOptions.find(o=>o.id===savedReportPlan.activeSolutionId)?.label??`${reportPeriods.length} tempi`}</strong>
+          <p>{rotationUnits(reportPeriods).map(u=>`${matchPeriodLabel(reportPeriods[u.index].key,u.part,matchPeriodParts(reportPeriods[u.index],!!savedReportPlan.fourthTime).length)}: ${u.minutes} min`).join(' · ')}</p>
+          {savedReportPlan.postMatchReportSolutionId&&<p>Effettivi compilati sulla soluzione: {matchSolutionOptions.find(o=>o.id===savedReportPlan.postMatchReportSolutionId)?.label}</p>}
+          {reportNeedsReview&&<p role="alert" className="font-semibold text-amber-700">Preparazione ed effettivi da verificare: gli effettivi registrati sono stati conservati. Controlla le differenze prima di confermare il resoconto.</p>}
+        </section>}
         {workspace && <h2 className="text-xl font-semibold">Resoconto</h2>}
         {/* Post-match notes */}
         {(canEditPostNotes || isPast || hasPostNotes) && (
@@ -3717,8 +3753,9 @@ function MatchCard({
                 {hasPostNotes && <Badge variant="secondary" className="text-[10px] h-5">presenti</Badge>}
               </span>
               {canEditPostNotes && <MatchReportEditFrame inline={!!workspace} open={postMenuOpen}
-                onOpenChange={setPostMenuOpen} onStart={startPostNoteEditor} existing={hasPostNotes}>
+                onOpenChange={open=>{if(!open||canOpenSavedReport())setPostMenuOpen(open);}} onStart={startPostNoteEditor} existing={hasPostNotes}>
                     <p className="text-xs font-semibold text-muted-foreground">Modifica resoconto</p>
+                    {matchSection==='scuola_calcio'&&savedReport.success&&<div className="space-y-2 border-b pb-3 text-xs"><p>Il resoconto esistente resta conservato. Per sostituire la bozza con la preparazione attiva salvata usa il comando seguente; i dati online cambiano solo dopo Salva e conferma resoconto.</p><Button type="button" size="sm" variant="outline" onClick={()=>{if(window.confirm('Ricreare la bozza dalla soluzione attiva salvata? Nella bozza saranno sostituiti formazioni, minutaggi, gol, sostituzioni e note dei tempi. Il resoconto salvato resta invariato finché non confermi il salvataggio.')){setPostReportDraft(prefillReport());}}}>Riparti dalla soluzione salvata</Button></div>}
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"

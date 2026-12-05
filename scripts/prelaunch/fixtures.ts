@@ -159,13 +159,16 @@ export async function mockResponse(
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
   if(scenario==="callup-download" && p==="/api/match-callup-summary")return Response.json([{match:{id:901,teamId:11,teamName:team.name,opponent:"BARBERINO CALCIO 1927",date:"2026-11-21T15:30:00Z",homeAway:"home",competition:"Campionato"},callups:[{id:1,playerId:101,status:"confirmed",playerName:"Atleta collaudo"}]}]);
-  if(scenario==="manual-lineup"){
+  if(scenario==="manual-lineup"||scenario==="manual-lineup-report"){
     const roster=Array.from({length:8},(_,i)=>({...player,id:101+i,firstName:'Atleta',lastName:'Collaudo '+(i+1)}));
     if(p==='/api/players'||p==='/api/teams/11/players')return Response.json(roster);
     if(p==='/api/matches/901/callups')return Response.json(roster.map(player=>({id:player.id,matchId:901,playerId:player.id,status:'confirmed',player})));
     if(!solutionFixturePlan)solutionFixturePlan={periods:Array.from({length:4},(_,i)=>({key:'t'+(i+1),label:(i+1)+'° tempo',minutes:'12',format:'5v5',lineupPlayerIds:roster.map(p=>p.id),lineupStarterCount:5,rotationAuto:true})),fourthTime:true};
+    if(scenario==='manual-lineup-report'&&!solutionFixturePlan.postMatchReport)solutionFixturePlan.postMatchReport={version:1,periods:Array.from({length:4},()=>({minutes:12,starters:roster.slice(0,5).map(p=>p.id)})),goals:[{id:'goal-fixture',playerId:101,period:0,minute:3}],substitutions:[]};
     if(p==='/api/matches/901/plan'&&init?.method==='PUT'){
+      const previousReport=solutionFixturePlan.postMatchReport;
       solutionFixturePlan=JSON.parse(String(init.body)).matchPlan;
+      if(!solutionFixturePlan!.postMatchReport&&previousReport)solutionFixturePlan!.postMatchReport=previousReport;
       sessionStorage.setItem('ftb-test-solution-payload',JSON.stringify(solutionFixturePlan));
       return Response.json({id:901,matchPlan:solutionFixturePlan});
     }

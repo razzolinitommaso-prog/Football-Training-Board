@@ -30,3 +30,14 @@ const fromBoard=boardModule.exports.updatedBoardMatchPlan(saved,[101,102],{lineu
 assert.equal(fromBoard.activeSolutionId,'four');assert.equal(fromBoard.periods[2].secondPart.lineupPlayerIds[0],102);assert.equal(fromBoard.lineupSolutions['four-alt'].periods[2].secondPart.boardId,999);assert.equal(fromBoard.lineupSolutions.four.periods[2].secondPart.boardId,null);assert.equal(JSON.stringify(fromBoard.periods),JSON.stringify(saved.periods));assert.equal(JSON.stringify(fromBoard.postMatchReport),JSON.stringify(saved.postMatchReport));
 boardContext.boardSolutionId='three-alt';boardContext.matchPeriodKey='t4';assert.throws(()=>boardModule.exports.updatedBoardMatchPlan(saved,[101,102],{}),/non appartiene/);
 console.log('PASS tactical board solutions: real save targets the inactive fraction, preserves active plan/report and rejects fourth period in three-period solution.');
+
+const sourceKey=helpers.solutionPlanKey(original,()=>1);
+assert.equal(helpers.solutionPlanKey({...original,postMatchReport:{...original.postMatchReport,goals:[]}},()=>1),sourceKey,'actual report metadata cannot change planned source');
+const changedSource=clone(original);changedSource.periods[0].minutes='14';
+assert.notEqual(helpers.solutionPlanKey(changedSource,()=>1),sourceKey,'duration change must be saved before report');
+const changedStarter=clone(original);changedStarter.periods[0].lineupPlayerIds=[102,101];
+assert.notEqual(helpers.solutionPlanKey(changedStarter,()=>1),sourceKey,'starter change must be saved before report');
+const comparisonInput=JSON.stringify(saved);
+helpers.solutionPlanKey(saved.lineupSolutions['three-alt'],()=>1);
+assert.equal(JSON.stringify(saved),comparisonInput,'read-only comparison does not activate or alter slots');
+console.log('PASS report source keys: actuals excluded, changed minutes/starters detected and comparison leaves active snapshots untouched.');
