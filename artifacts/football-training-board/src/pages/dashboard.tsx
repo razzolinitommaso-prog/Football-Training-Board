@@ -1317,7 +1317,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
     const sessionsBySlot = new Map<string, DashboardTrainingSession | null>();
     for (const session of trainingSessionsForDash) {
       if (!session.teamId || (session.sessionKind && session.sessionKind !== "regular")) continue;
-      if (["cancelled", "canceled"].includes(session.status)) continue;
+      if (["cancelled", "canceled"].includes(session.status ?? "")) continue;
       const date = parseLocalDateTime(session.scheduledAt);
       if (!date) continue;
       const key = `${session.teamId}|${format(date, "yyyy-MM-dd|HH:mm")}`;
