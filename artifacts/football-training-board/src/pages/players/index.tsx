@@ -3392,7 +3392,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     },
   } as const;
 
-  const directoryTag = (label: string, classes: string, warning = false) => <span className={`player-directory-tag ${classes}`}>{warning && <AlertTriangle aria-hidden="true" />}{label}</span>;
+  const directoryTag = (label: string, classes: string, warning = false) => <span className={`player-directory-tag ${classes}`}>{warning && <AlertTriangle aria-hidden="true" />}<span className="min-w-0">{label}</span></span>;
   const neutralTag = "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
   function renderAvailabilityTag(player: Player) {
     return player.available === false ? directoryTag(t.notAvailable,toneClasses.badge[playerHealthTone(player)],true) : directoryTag(t.available,toneClasses.badge.green);
@@ -5958,12 +5958,12 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       )}
 
       <div className="player-directory">
-        <div className="hidden overflow-hidden rounded-xl border bg-card xl:block">
+        <div className="player-directory-desktop rounded-xl border bg-card">
           <table className="player-directory-table">
             <colgroup>
               {canDeletePlayer && <col style={{ width: 40 }} />}
-              <col /><col style={{ width: "18%" }} /><col style={{ width: 76 }} />
-              <col style={{ width: 136 }} /><col style={{ width: 154 }} /><col style={{ width: 100 }} /><col style={{ width: canDeletePlayer ? 104 : 76 }} />
+              <col /><col style={{ width: "15%" }} /><col style={{ width: 76 }} />
+              <col style={{ width: 124 }} /><col style={{ width: 144 }} /><col style={{ width: 182 }} /><col style={{ width: 108 }} />
             </colgroup>
             <thead className="border-b bg-muted/40 text-muted-foreground"><tr>
               {canDeletePlayer && <th><span className="sr-only">Selezione</span></th>}
@@ -5986,7 +5986,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             </tbody>
           </table>
         </div>
-        <div className="grid gap-3 md:grid-cols-2 xl:hidden">
+        <div className="player-directory-cards gap-3 md:grid-cols-2">
           {isLoading ? Array.from({length: 4},(_,i)=><Skeleton key={i} className="h-48 rounded-xl" />) : !filteredPlayers?.length ? <p className="rounded-xl border bg-card px-4 py-12 text-center text-sm text-muted-foreground">{t.noPlayersFound}</p> : filteredPlayers.map(player => {
             const { meta } = splitPlayerMeta(player.notes ?? "");
             const imageUrl = player.imageUrl ?? meta.imageUrl ?? null;
