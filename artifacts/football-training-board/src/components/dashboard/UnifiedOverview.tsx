@@ -136,7 +136,7 @@ type OverviewCardProps = {
 
 export function OverviewCard({ title, value, description, icon: Icon, tone = "default", href, onClick }: OverviewCardProps) {
   const colors = cardTones[tone];
-  const actionClass = "block h-full min-w-0 rounded-lg text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary";
+  const actionClass = "block h-full min-w-0 cursor-pointer rounded-lg text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary";
   const content = (
     <Card className={cn("h-full transition-colors hover:border-primary/40", colors.border)}>
       <CardContent className="flex items-start gap-2 p-3 sm:gap-3 sm:p-4">
