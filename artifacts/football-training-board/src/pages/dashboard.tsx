@@ -1313,6 +1313,26 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
 
     const programKeys=new Set<string>();
     for(let i=items.length-1;i>=0;i--){const item=items[i];if(item.kind!=="training"||!item.teamId||!item.originalDate||!item.originalStartTime)continue;const shared=trainingSessionsForDash.find(session=>session.teamId===item.teamId&&session.notes?.includes("[FTB_PROGRAM_TEAMS]")&&session.status!=="cancelled"&&format(new Date(session.scheduledAt??""),"yyyy-MM-dd|HH:mm")===item.originalDate+"|"+item.originalStartTime);if(!shared)continue;const key=shared.id+"";if(programKeys.has(key)){items.splice(i,1);continue;}programKeys.add(key);item.trainingSession=shared;item.trainingStatus="prepared";item.title="Allenamento congiunto · "+(shared.teamName??item.teamName);}
+    // Keep the saved session on its calendar occurrence so its actions remain available.
+    const sessionsBySlot = new Map<string, DashboardTrainingSession | null>();
+    for (const session of trainingSessionsForDash) {
+      if (!session.teamId || (session.sessionKind && session.sessionKind !== "regular")) continue;
+      if (["cancelled", "canceled"].includes(session.status)) continue;
+      const date = parseLocalDateTime(session.scheduledAt);
+      if (!date) continue;
+      const key = `${session.teamId}|${format(date, "yyyy-MM-dd|HH:mm")}`;
+      sessionsBySlot.set(key, sessionsBySlot.has(key) ? null : session);
+    }
+    const linkedSessionIds = new Set<number>();
+    for (const item of items) {
+      if (item.kind !== "training" || !item.teamId || item.trainingSession) continue;
+      if (["cancelled", "moved-original", "joined-original"].includes(item.trainingStatus ?? "")) continue;
+      const session = sessionsBySlot.get(`${item.teamId}|${format(item.date, "yyyy-MM-dd|HH:mm")}`);
+      if (session) {
+        item.trainingSession = session;
+        linkedSessionIds.add(session.id);
+      }
+    }
     const generatedTrainingKeys = new Set(
       items
         .filter((item): item is Extract<DashboardCalendarItem, { kind: "training" | "extra" }> =>
@@ -1332,7 +1352,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
       const originalDate = format(sessionDate, "yyyy-MM-dd");
       const originalStartTime = format(sessionDate, "HH:mm");
       const duplicateKey = `${session.teamId}|${originalDate}|${originalStartTime}`;
-      if (generatedTrainingKeys.has(duplicateKey)) return;
+      if (linkedSessionIds.has(session.id) || generatedTrainingKeys.has(duplicateKey)) return;
       const team = teamById.get(Number(session.teamId));
       items.push({
         kind: "training",
@@ -3693,6 +3713,12 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                       </Button>
                     </div>
                   )}
+                  {nr === "secretary" && !selectedCalendarItem.trainingSession &&
+                    !["cancelled", "moved-original", "joined-original"].includes(selectedCalendarItem.trainingStatus ?? "") && (
+                      <p className="text-sm text-muted-foreground">
+                        Ospiti in prova: disponibili quando la seduta è registrata e collegata al calendario.
+                      </p>
+                    )}
                   {nr === "secretary" && selectedCalendarItem.trainingSession && <Button
                     type="button" variant="outline"
                     onClick={() => setLocation(`/training?sessionId=${selectedCalendarItem.trainingSession!.id}`)}>
