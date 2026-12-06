@@ -292,7 +292,7 @@ export function AttendanceRegister({
             .map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
         </ScrollableSelect>}
       </div>
-      <div className="grid min-w-0 grid-cols-2 gap-2 rounded-xl border bg-card p-3 md:grid-cols-4 print:hidden">
+      <div className={family ? "min-w-0 print:hidden" : "grid min-w-0 grid-cols-2 gap-2 rounded-xl border bg-card p-3 md:grid-cols-4 print:hidden"}>
         <label className="min-w-0 space-y-1 text-xs font-medium">Periodo
           <ScrollableSelect aria-label="Periodo" className="w-full" value={period} onValueChange={setPeriod}>
             <option value="week">Settimana</option><option value="season">Stagione fino a oggi</option>
@@ -308,22 +308,22 @@ export function AttendanceRegister({
             <Input aria-label="Cerca giocatore" placeholder="Cerca per nome" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
         </>}
-        <label className="min-w-0 space-y-1 text-xs font-medium">Stato
+        {!family && <label className="min-w-0 space-y-1 text-xs font-medium">Stato
           <ScrollableSelect aria-label="Stato" className="w-full" value={status} onValueChange={setStatus}>
             {statusFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </ScrollableSelect>
-        </label>
+        </label>}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {!family && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {stats.map(stat => <div key={stat.label} className="min-w-0 rounded-xl border bg-card px-3 py-2">
           <p className={"text-xl font-semibold tabular-nums " + stat.className}>{stat.value}</p>
           <p className="text-xs text-muted-foreground">{stat.label}</p>
         </div>)}
-      </div>
+      </div>}
       <section className="min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-4">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-semibold">{season ? "Totali della stagione" : "Confronto per giocatore"}</h2>
+            <h2 className="font-semibold">{season ? "Totali della stagione" : family ? "Riepilogo della settimana" : "Confronto per giocatore"}</h2>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {!season && <Button type="button" variant="outline" size="icon" className="h-7 w-7 print:hidden" aria-label="Settimana precedente" onClick={() => setWeek(addDays(week, -7))}>‹</Button>}
               <span>{periodLabel}</span>
@@ -331,15 +331,44 @@ export function AttendanceRegister({
               <span>· {sessions.length} {sessions.length === 1 ? "seduta" : "sedute"} · {matches.length} {matches.length === 1 ? "gara" : "gare"}</span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {!family && <div className="flex flex-wrap items-center gap-2 print:hidden">
             {!family && <ScrollableSelect aria-label="Ordina per" value={sort} onValueChange={value => setSort(value as Sort)}>
               {sorts.map(([value, label]) => <option key={value} value={value}>Ordina · {label}</option>)}
             </ScrollableSelect>}
             <Button type="button" variant="outline" size="sm" onClick={exportReport}>Esporta CSV</Button>
             <Button type="button" variant="outline" size="sm" onClick={exportPdf}>Scarica PDF</Button>
             <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>Stampa</Button>
-          </div>
+          </div>}
         </header>
+        {family ? (
+          <ul className="divide-y">
+            {rows.map(row => (
+              <li key={row.player.id} className="space-y-3 py-3">
+                <div>
+                  <h3 className="break-words font-semibold">{row.player.name}</h3>
+                  <p className="text-sm text-muted-foreground">{row.player.team}</p>
+                </div>
+                <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <dt className="font-medium">Allenamenti</dt>
+                    <dd>{row.recorded ? `${row.present} presenze su ${row.recorded} appelli registrati` : "Nessun appello registrato"}</dd>
+                    <dd className="text-muted-foreground">{row.absent} {row.absent === 1 ? "assenza" : "assenze"}{row.missing > 0 && ` · ${row.missing} da registrare`}</dd>
+                    {(row.justified > 0 || row.injured > 0) && <dd className="text-muted-foreground">
+                      {[row.justified > 0 && `${row.justified} giustificate`, row.injured > 0 && `${row.injured} per infortunio`].filter(Boolean).join(" · ")}
+                    </dd>}
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <dt className="font-medium">Partite</dt>
+                    <dd>{row.called} {row.called === 1 ? "convocazione" : "convocazioni"}</dd>
+                    {row.actual !== null && <dd className="text-muted-foreground">Minuti giocati: {minuteLabel(row.actual)}</dd>}
+                    {row.actual === null && row.called > 0 && <dd className="text-muted-foreground">Minuti giocati non registrati</dd>}
+                    {row.planned !== null && <dd className="text-muted-foreground">Minuti previsti: {minuteLabel(row.planned)}</dd>}
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        ) : (
         <div role={compactOverview ? "region" : undefined} aria-label={compactOverview ? "Riepilogo presenze e minutaggi" : undefined}
           tabIndex={compactOverview ? 0 : undefined} className={compactOverview ? "max-w-full overflow-x-auto rounded-lg border print:overflow-visible" : undefined}>
         <table className={compactOverview ? "w-full min-w-[27rem] border-separate border-spacing-0 text-xs sm:text-sm" : "attendance-summary-table mobile-player-table w-full border-collapse text-sm"}>
@@ -382,14 +411,15 @@ export function AttendanceRegister({
           </tbody>
         </table>
         </div>
+        )}
         {!rows.length && <p className="p-2 text-sm text-muted-foreground">Nessun giocatore corrisponde ai filtri.</p>}
-        <p className="text-xs text-muted-foreground">
+        {!family && <p className="text-xs text-muted-foreground">
           Percentuale sugli appelli registrati. I minuti effettivi sommano le gare con resoconto. Il trattino indica un dato mancante.
           {compactOverview && " Il conteggio sotto gli effettivi indica quante convocazioni hanno un minutaggio registrato."}
           {showDates && <span className={compactOverview ? undefined : "hidden lg:inline print:inline"}> P presente · A assente · G giustificato · I infortunato · NR non registrato · N/A fuori elenco.</span>}
-        </p>
+        </p>}
         {!season && (sessions.length > 0 || matches.length > 0) && <details ref={details} className="rounded-lg border">
-          <DisclosureSummary className="px-3 py-2 text-sm font-medium">Dettaglio sedute e gare</DisclosureSummary>
+          <DisclosureSummary className="px-3 py-2 text-sm font-medium">{family ? "Dettaglio allenamenti e partite" : "Dettaglio sedute e gare"}</DisclosureSummary>
           <div className="divide-y border-t px-3">
             {sessions.map(session => <div key={session.id} className="py-2">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -418,7 +448,22 @@ export function AttendanceRegister({
           </div>
         </details>}
       </section>
-      {!season && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 print:hidden">
+      {family && <details className="rounded-xl border bg-card print:hidden">
+        <DisclosureSummary className="px-3 py-2 text-sm font-medium">Filtri, download e stampa</DisclosureSummary>
+        <div className="space-y-3 border-t p-3">
+          <label className="block space-y-1 text-xs font-medium">Stato
+            <ScrollableSelect aria-label="Stato" className="w-full" value={status} onValueChange={setStatus}>
+              {statusFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </ScrollableSelect>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={exportReport}>Esporta CSV</Button>
+            <Button type="button" variant="outline" size="sm" onClick={exportPdf}>Scarica PDF</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>Stampa</Button>
+          </div>
+        </div>
+      </details>}
+      {!family && !season && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 print:hidden">
         <div><h2 className="text-sm font-semibold">Totali della stagione</h2><p className="text-xs text-muted-foreground">{calendarLabel(data.start)} – {calendarLabel(data.through)}</p></div>
         <Button type="button" variant="outline" size="sm" onClick={() => setPeriod("season")}>Apri riepilogo</Button>
       </div>}
