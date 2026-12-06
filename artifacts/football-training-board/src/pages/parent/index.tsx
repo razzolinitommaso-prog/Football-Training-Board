@@ -2,13 +2,38 @@ import {ExportFileLink} from "@/components/export-file-link";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck } from "lucide-react";
+import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck, type LucideIcon } from "lucide-react";
 import { withApi } from "@/lib/api-base";
+import { cn } from "@/lib/utils";
 
 async function apiFetch(path: string) {
   const res = await fetch(withApi(`/api${path}`), { credentials: "include" });
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
+}
+
+function ParentShortcut({ href, icon: Icon, title, summary, iconColor = "text-primary", tone }: {
+  href: string;
+  icon: LucideIcon;
+  title: string;
+  summary: string;
+  iconColor?: string;
+  tone?: "danger" | "warning";
+}) {
+  return (
+    <Link href={href} className={cn(
+      "flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-4",
+      tone === "danger" && "border-red-500/30 bg-red-500/5",
+      tone === "warning" && "border-amber-500/30 bg-amber-500/5",
+    )}>
+      <div className="flex items-center justify-between gap-2">
+        <Icon className={cn("h-5 w-5 shrink-0", iconColor)} aria-hidden="true" />
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </div>
+      <span className="text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{title}</span>
+      <span className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{summary}</span>
+    </Link>
+  );
 }
 
 export default function ParentDashboard() {
@@ -98,85 +123,33 @@ export default function ParentDashboard() {
         <p className="text-muted-foreground text-sm mt-1">{club?.name ?? "La tua società"} — tutte le informazioni sulle squadre</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Link href="/parent/children">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-            <Users className="w-6 h-6 text-primary mb-2" />
-            <div className="text-2xl font-bold">{teams.length}</div>
-            <div className="text-xs text-muted-foreground">Squadr{teams.length === 1 ? "a" : "e"} · {totalPlayers} atleti</div>
-          </div>
-        </Link>
-        <Link href="/parent/player-card">
-          <div className={`border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer ${childStatus.tone === "danger" ? "bg-red-500/5 border-red-500/20" : "bg-card"}`}>
-            <User className={`w-6 h-6 mb-2 ${childStatus.tone === "danger" ? "text-red-400" : "text-primary"}`} />
-            <div className={`text-xl font-bold leading-tight ${childStatus.tone === "danger" ? "text-red-600" : ""}`}>{childStatus.label}</div>
-            <div className="text-xs text-muted-foreground">Stato figlio</div>
-            {childName && <div className="text-[11px] text-muted-foreground truncate mt-1">{childName}</div>}
-          </div>
-        </Link>
-        <Link href="/parent/callups">
-          <div className={`border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer ${pendingCallups.length > 0 ? "bg-amber-500/10 border-amber-500/30" : "bg-card"}`}>
-            <UserCheck className={`w-6 h-6 mb-2 ${pendingCallups.length > 0 ? "text-amber-500" : "text-muted-foreground"}`} />
-            <div className="text-2xl font-bold">{callups.length}</div>
-            <div className="text-xs text-muted-foreground">Convocazioni</div>
-          </div>
-        </Link>
-        <Link href="/parent/presenze">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-            <UserCheck className="w-6 h-6 text-primary mb-2" />
-            <div className="text-lg font-bold">Presenze</div>
-            <div className="text-xs text-muted-foreground">Riepilogo settimanale e totali della stagione</div>
-          </div>
-        </Link>
-        <Link href="/parent/attendance">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-            <CalendarDays className="w-6 h-6 text-primary mb-2" />
-            <div className="text-lg font-bold">Calendario generale</div>
-            <div className="text-xs text-muted-foreground">Allenamenti, partite, presenze e minuti giocati</div>
-          </div>
-        </Link>
-        <Link href="/parent/communications">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-            <MessageSquare className="w-6 h-6 text-blue-400 mb-2" />
-              <div className="text-lg font-bold">Apri</div>
-            <div className="text-xs text-muted-foreground">Comunicazioni</div>
-          </div>
-        </Link>
-        <Link href="/parent/payments">
-          <div className={`border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer ${pendingPayments.length > 0 ? "bg-red-500/5 border-red-500/20" : "bg-card"}`}>
-            <Banknote className={`w-6 h-6 mb-2 ${pendingPayments.length > 0 ? "text-red-400" : "text-muted-foreground"}`} />
-            <div className="text-2xl font-bold">{pendingPayments.length}</div>
-            <div className="text-xs text-muted-foreground">Pagamenti in sospeso</div>
-          </div>
-        </Link>
-        <Link href="/parent/documents">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-            <FileText className="w-6 h-6 text-blue-400 mb-2" />
-            <div className="text-2xl font-bold">{documents.length}</div>
-            <div className="text-xs text-muted-foreground">Documenti</div>
-          </div>
-        </Link>
-        <Link href="/parent/kit">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-            <Package className="w-6 h-6 text-purple-400 mb-2" />
-            <div className="text-2xl font-bold">{kitRows.length}</div>
-            <div className="text-xs text-muted-foreground">Kit</div>
-          </div>
-        </Link>
-        <Link href="/parent/matches">
-          <div className="h-full cursor-pointer rounded-xl border bg-card p-4 transition-all hover:border-primary/50">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <Trophy className="h-6 w-6 text-amber-500" aria-hidden="true" />
-              <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            </div>
-            <div className="text-lg font-bold">Partite</div>
-            <div className="text-xs text-muted-foreground">Calendario e disponibilità</div>
-          </div>
-        </Link>
-      </div>
+      <nav aria-label="Scorciatoie area genitori" className="grid auto-rows-fr grid-cols-2 gap-3">
+        <ParentShortcut href="/parent/children" icon={Users} title={teams.length === 1 ? "Squadra" : "Squadre"}
+          summary={`${teams.length} · ${totalPlayers} atleti`} />
+        <ParentShortcut href="/parent/player-card" icon={User} title="Stato figlio"
+          summary={[childStatus.label, childName].filter(Boolean).join(" · ")}
+          tone={childStatus.tone === "danger" ? "danger" : undefined}
+          iconColor={childStatus.tone === "danger" ? "text-red-600 dark:text-red-400" : undefined} />
+        <ParentShortcut href="/parent/callups" icon={UserCheck} title="Convocazioni"
+          summary={`${callups.length} totali`}
+          tone={pendingCallups.length ? "warning" : undefined} />
+        <ParentShortcut href="/parent/presenze" icon={UserCheck} title="Presenze" summary="Riepilogo e totali della stagione" />
+        <ParentShortcut href="/parent/attendance" icon={CalendarDays} title="Calendario generale" summary="Allenamenti, partite e presenze" />
+        <ParentShortcut href="/parent/communications" icon={MessageSquare} title="Comunicazioni" summary="Messaggi della società"
+          iconColor="text-blue-600 dark:text-blue-400" />
+        <ParentShortcut href="/parent/payments" icon={Banknote} title="Pagamenti" summary={`${pendingPayments.length} in sospeso`}
+          tone={pendingPayments.length ? "danger" : undefined}
+          iconColor={pendingPayments.length ? "text-red-600 dark:text-red-400" : undefined} />
+        <ParentShortcut href="/parent/documents" icon={FileText} title="Documenti" summary={`${documents.length} disponibili`}
+          iconColor="text-blue-600 dark:text-blue-400" />
+        <ParentShortcut href="/parent/kit" icon={Package} title="Kit" summary={`${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
+          iconColor="text-purple-600 dark:text-purple-400" />
+        <ParentShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
+          iconColor="text-amber-700 dark:text-amber-400" />
+      </nav>
 
       {unreadNotifications.length > 0 && (
-        <Link href="/parent/notifications">
+        <Link href="/parent/notifications" className="block">
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 hover:border-amber-400 transition-all cursor-pointer">
             <div className="flex items-center gap-2 mb-1">
               <Bell className="w-4 h-4 text-amber-500" />
@@ -190,7 +163,7 @@ export default function ParentDashboard() {
       )}
 
       {upcomingTraining && (
-        <Link href="/parent/attendance">
+        <Link href="/parent/attendance" className="block">
         <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
           <div className="flex items-center gap-2 mb-3">
             <CalendarDays className="w-4 h-4 text-primary" />
