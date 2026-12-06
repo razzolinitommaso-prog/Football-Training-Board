@@ -31,7 +31,7 @@ export function parentTrainingOccurrence(teamId: number, at: Date): string {
 
 /** Only an actual recorded report may establish zero played minutes. A callup,
  * a tactical formation or an invalid/absent report does not prove participation. */
-export function parentPlayedMinutes(plan: unknown, ownPlayerId: number): number | null {
+export function parentPlayedMatch(plan: unknown, ownPlayerId: number): { minutes: number; periods: number[] } | null {
   const source = plan && typeof plan === "object" ? plan as { postMatchReport?: unknown } : null;
   const parsed = matchReportSchema.safeParse(source?.postMatchReport);
   if (!parsed.success || parsed.data.periods.some(period => !period.starters.length)) return null;
@@ -39,5 +39,12 @@ export function parentPlayedMinutes(plan: unknown, ownPlayerId: number): number 
   const ids = new Set([ownPlayerId, ...report.periods.flatMap(period => period.starters), ...report.goals.map(goal => goal.playerId),
     ...report.substitutions.flatMap(change => change.inPlayerId === null ? [change.outPlayerId] : [change.outPlayerId, change.inPlayerId])]);
   const analysis = analyseMatchReport(report, [...ids]);
-  return analysis.errors.length ? null : analysis.minutes[ownPlayerId] ?? 0;
+  return analysis.errors.length ? null : {
+    minutes: analysis.minutes[ownPlayerId] ?? 0,
+    periods: analysis.playedPeriods[ownPlayerId] ?? [],
+  };
+}
+
+export function parentPlayedMinutes(plan: unknown, ownPlayerId: number): number | null {
+  return parentPlayedMatch(plan, ownPlayerId)?.minutes ?? null;
 }

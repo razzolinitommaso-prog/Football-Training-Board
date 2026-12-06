@@ -14,6 +14,7 @@ export async function saveAttendanceAndNotify(input:{clubId:number;sessionId:num
     // All attendance write paths share this lock, including the first insert.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`${input.clubId}|${input.sessionId}|${input.playerId}`}))`);
     const [existing]=await tx.select().from(trainingAttendancesTable).where(and(eq(trainingAttendancesTable.clubId,input.clubId),eq(trainingAttendancesTable.trainingSessionId,input.sessionId),eq(trainingAttendancesTable.playerId,input.playerId),input.id?eq(trainingAttendancesTable.id,input.id):staffAttendance)).orderBy(asc(trainingAttendancesTable.id)).limit(1);
+    if (existing?.notes === "Richiesta squadra supplementare approvata") return null;
     if(input.id&&!existing)return null;
     const status=input.status??existing?.status??"present";
     const legacyParent=Boolean(existing&&["requested","absent"].includes(existing.status)&&(existing.notes??"").startsWith("Genitore:"));
@@ -55,9 +56,9 @@ export async function clearRecordedAttendance(input: { clubId: number; sessionId
       eq(trainingAttendancesTable.playerId, input.playerId),
       staffAttendance,
     );
-    const [current] = await tx.select({ id: trainingAttendancesTable.id, status: trainingAttendancesTable.status })
+    const [current] = await tx.select({ id: trainingAttendancesTable.id, status: trainingAttendancesTable.status, notes: trainingAttendancesTable.notes })
       .from(trainingAttendancesTable).where(staffRecords).orderBy(asc(trainingAttendancesTable.id)).limit(1);
-    if (current?.id !== input.id || current.status !== input.status) return false;
+    if (current?.id !== input.id || current.status !== input.status || current.notes === "Richiesta squadra supplementare approvata") return false;
     await tx.delete(trainingAttendancesTable).where(staffRecords);
     return true;
   });

@@ -1,3 +1,4 @@
+import { PlayerEventRequests } from "@/components/calendar/PlayerEventRequests";
 import { compareTeamCategories } from "@workspace/api-zod";
 import { useTechnicalScope } from "@/components/technical-scope";
 import { MemberAttendance } from "@/components/members/member-attendance";
@@ -684,6 +685,14 @@ function AttendanceSheet({ section }: { section?: ClubSection } = {}) {
             </div>
           )}
 
+          {selectedSession?.teamId && <PlayerEventRequests
+            key={selectedSession.id}
+            kind="training" eventId={selectedSession.id} teamId={selectedSession.teamId}
+            candidates={filteredPlayers
+              .filter(player => player.supplementalTeamId === selectedSession.teamId &&
+                !sessionTeamIds(selectedSession.teamId, selectedSession.notes).includes(player.teamId ?? 0))
+              .map(player => ({ id:player.id, name:`${player.lastName} ${player.firstName}` }))}
+          />}
           {selectedSession?.teamId&&<TrainingAvailabilityPanel teamId={selectedSession.teamId} teamIds={sessionTeamIds(selectedSession.teamId,selectedSession.notes)} date={availabilityDay} start={availabilityStart} durationMinutes={selectedSession.durationMinutes}/>}
           <div role="group" aria-label="Registro allenamento" className="flex flex-wrap gap-2">
             <Button size="sm" variant={showConduct ? "outline" : "default"} aria-pressed={!showConduct} onClick={() => setShowConduct(false)}>Appello</Button>
@@ -729,6 +738,7 @@ function AttendanceSheet({ section }: { section?: ClubSection } = {}) {
                         <Icon className={`h-4 w-4 shrink-0 ${status ? statusColors[status as keyof typeof statusColors] : "text-muted-foreground"}`} />
                         <div className="min-w-0">
                           <span className="text-sm font-medium">{player.lastName} {player.firstName}</span>
+                          {status === "requested" && <Badge variant="outline" className="mt-1 border-red-500/30 text-red-700 dark:text-red-300">Richiesto</Badge>}
                           {readOnly && conduct && <p className="text-xs text-muted-foreground">Condotta: {conductLabels[conduct]}</p>}
                           {blocked && (
                             <p className="text-xs font-medium text-red-700">
@@ -745,23 +755,20 @@ function AttendanceSheet({ section }: { section?: ClubSection } = {}) {
                         <div className="col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)_112px] items-center gap-2 md:col-span-2 md:grid-cols-[minmax(0,1fr)_auto_132px]">
                         <div className="contents">
                           {player.status === "training_trial" ? <span className="text-xs font-medium">Ospite in prova</span> : parentAvailabilityError?<span role="alert" className="text-xs text-destructive">Disponibilità non disponibili</span>:parentAvailabilityLoading?<span className="text-xs">Caricamento disponibilità...</span>:<ParentAvailabilityBadge status={parentAvailability?.records.find(record=>record.playerId===player.id)?.status}/>}
-                          <div role="group" aria-label={`Presenza di ${player.lastName} ${player.firstName}`} className="col-span-2 row-start-2 grid grid-cols-4 gap-1 md:col-span-1 md:row-start-auto">
-                          {(["present", "absent", "requested", "injured"] as const).map(s => (
+                          <div role="group" aria-label={`Presenza di ${player.lastName} ${player.firstName}`} className="col-span-2 row-start-2 grid grid-cols-3 gap-1 md:col-span-1 md:row-start-auto">
+                          {(["present", "absent", "injured"] as const).map(s => (
                             <Button key={s} size="sm" variant={status === s ? "default" : "outline"}
                               aria-pressed={status === s}
                               className={`h-10 min-w-0 px-0 text-[11px] max-[359px]:text-[10px] sm:px-3 sm:text-xs ${
                                 status === s && s === "absent"
                                   ? "bg-red-500 hover:bg-red-600 border-red-500"
-                                  : status === s && s === "requested"
-                                    ? "bg-sky-500 hover:bg-sky-600 border-sky-500"
                                     : status === s && s === "injured"
                                       ? "bg-amber-500 hover:bg-amber-600 border-amber-500"
                                       : ""
                               }`}
-                              disabled={(blocked && s !== "absent" && status !== s) || (markAttendance.isPending && markAttendance.variables?.playerId === player.id)}
-                              title={s === "requested" ? "Richiesto da altra squadra: annotazione dell’appello. Nessuna richiesta viene inviata." : undefined}
+                              disabled={existingAttendance?.notes === "Richiesta squadra supplementare approvata" || (blocked && s !== "absent" && status !== s) || (markAttendance.isPending && markAttendance.variables?.playerId === player.id)}
                               onClick={() => handleStatusChange(player.id, s)}>
-                              {s === "requested" ? "Richiesto" : (t[s as keyof typeof t] as string)}
+                              {t[s as keyof typeof t] as string}
                             </Button>
                           ))}
                           </div>

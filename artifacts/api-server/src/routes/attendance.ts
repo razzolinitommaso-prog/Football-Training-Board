@@ -1,3 +1,4 @@
+import { ensurePlayerLoans, trainingLoanLocks } from "../lib/player-loans";
 import { isArchivedPlayer } from "@workspace/api-zod";
 import { conductLabels, type Conduct } from "../lib/callup-rules";
 import { ensureCallupRulesStorage, notifyChild, sqlRows } from "../lib/callup-rule-storage";
@@ -7,10 +8,10 @@ import { activeTrainingGroup } from "../lib/joint-training-program";
 import { splitPublicNotesAndPlan } from "../lib/match-plan-notes";
 import { listTrainingTrials, trainingTrialsForSession, trialIncludesDate, TRAINING_TRIAL_STATUS } from "../lib/training-trials";
 import { resolveAllowedClubSections } from "../lib/club-scope";
-import { rosterMembers } from "../lib/training-roster-policy";
+import { playerBirthYear, rosterMembers } from "../lib/training-roster-policy";
 import { assignedTrainingProgram } from "../lib/training-program-access";
 import { sessionTeamScope } from "../lib/session-team-scope";
-import { buildMatchRotationSummary, defaultRotationCapacity, parentPlayedMinutes, sessionTeamIds, trainingLocalDate } from "@workspace/api-zod";
+import { buildMatchRotationSummary, defaultRotationCapacity, parentPlayedMatch, sessionTeamIds, trainingLocalDate } from "@workspace/api-zod";
 import { clearRecordedAttendance, saveAttendanceAndNotify, staffAttendance } from "../lib/attendance-notifications";
 import { trainingAvailability } from "../lib/training-availability";
 import { Router, type IRouter } from "express";
@@ -21,7 +22,7 @@ import { requireAuth } from "../lib/auth";
 const router: IRouter = Router();
 const ATTENDANCE_MANAGE_ALL_ROLES = ["admin", "presidente", "director", "sporting_director", "technical_director"];
 const ATTENDANCE_TEAM_ROLES = ["coach", "fitness_coach", "athletic_director"];
-type RegisterGame = { called: boolean | null; minutes: number | null; plannedMinutes: number | null };
+type RegisterGame = { called: boolean | null; minutes: number | null; plannedMinutes: number | null; playedPeriods?: number[] };
 type PlayerAvailabilityOverrideFields = {
   availabilityOverrideActive?: boolean | null;
   availabilityOverrideFrom?: string | null;
@@ -177,6 +178,7 @@ router.get("/attendance-register", requireAuth, async (req, res) => {
   const rosterFields = {
     id: playersTable.id,
     teamId: playersTable.teamId,
+    dateOfBirth: playersTable.dateOfBirth,
     firstName: playersTable.firstName,
     lastName: playersTable.lastName,
     notes: playersTable.notes,
@@ -217,19 +219,26 @@ router.get("/attendance-register", requireAuth, async (req, res) => {
   const sectionTeams = clubTeams.filter(candidate => candidate.clubSection === team.clubSection && candidate.seasonId === team.seasonId);
   const sectionTeamIds = sectionTeams.map(candidate => candidate.id);
   const activeRosterTeams = activeTrainingGroup(sectionTeams, team, through);
-  const [sessionRows, roster] = await Promise.all([
+  const roster = parent ? own : await db.select(rosterFields).from(playersTable)
+    .where(and(eq(playersTable.clubId, clubId), eq(playersTable.teamId, team.id)));
+  const visibleTeamIds = new Set((parent ? clubTeams : teams).map(item => item.id));
+  const supplementalIds = [...new Set(roster.flatMap(player => {
+    const id = extractSupplementalTeamId(player.notes);
+    return id && visibleTeamIds.has(id) && clubTeams.some(candidate => candidate.id === id && candidate.seasonId === team.seasonId) ? [id] : [];
+  }))];
+  const sessionScopeIds = [...new Set([...sectionTeamIds, ...supplementalIds])];
+  const sessionRows = await
     db.select({ id: trainingSessionsTable.id, teamId: trainingSessionsTable.teamId, scheduledAt: trainingSessionsTable.scheduledAt,
       title: trainingSessionsTable.title, notes: trainingSessionsTable.notes }).from(trainingSessionsTable).where(and(
-      eq(trainingSessionsTable.clubId, clubId), or(isNull(trainingSessionsTable.teamId), inArray(trainingSessionsTable.teamId, sectionTeamIds)),
-      sessionTeamScope(team.id), eq(trainingSessionsTable.sessionKind, "regular"),
+      eq(trainingSessionsTable.clubId, clubId), or(isNull(trainingSessionsTable.teamId), inArray(trainingSessionsTable.teamId, sessionScopeIds)),
+      or(...[team.id, ...supplementalIds].map(sessionTeamScope)), eq(trainingSessionsTable.sessionKind, "regular"),
       sql`(${trainingSessionsTable.scheduledAt} AT TIME ZONE 'Europe/Rome')::date BETWEEN ${start}::date AND ${end}::date`,
       sql`${trainingSessionsTable.status} NOT IN ('cancelled','canceled')`,
-      sql`${trainingSessionsTable.notes} IS DISTINCT FROM '[FTB_AUTO_TRAINING] GROUPED'`)),
-    parent ? Promise.resolve(own) : db.select(rosterFields).from(playersTable).where(eq(playersTable.clubId, clubId)),
-  ]);
+      sql`${trainingSessionsTable.notes} IS DISTINCT FROM '[FTB_AUTO_TRAINING] GROUPED'`));
   const sessions = sessionRows.map(session => ({
     id: session.id, date: session.scheduledAt.toISOString(), title: session.title,
-    teamIds: sessionTeamIds(session.teamId, session.notes).filter(id => sectionTeamIds.includes(id)),
+    teamId: session.teamId, team: clubTeams.find(item => item.id === session.teamId)?.name,
+    teamIds: sessionTeamIds(session.teamId, session.notes).filter(id => sessionScopeIds.includes(id)),
   }));
   const rosterTeams = [...new Set([...activeRosterTeams, ...sessions.flatMap(session => session.teamIds)])];
   const rosterIds = new Set(rosterMembers(roster, rosterTeams).map(player => player.id));
@@ -241,8 +250,22 @@ router.get("/attendance-register", requireAuth, async (req, res) => {
     parent ? [] : listTrainingTrials(clubId, rosterTeams),
   ]);
   const recordMap = new Map(records.map(record => [`${record.sessionId}:${record.playerId}`, record.status]));
+  const approvedSupplemental = new Set<string>();
+  if (supplementalIds.length && sessions.length && roster.length) {
+    await ensurePlayerLoans();
+    const approvals = sqlRows<{ playerId: number; sessionId: number }>(await db.execute(sql`
+      SELECT player_id AS "playerId", event_id AS "sessionId" FROM player_event_requests
+      WHERE club_id=${clubId} AND kind='training' AND state='approved'
+        AND event_id IN (${sql.join(sessions.map(session => sql`${session.id}`), sql`,`)})
+        AND player_id IN (${sql.join(roster.map(player => sql`${player.id}`), sql`,`)})
+    `));
+    approvals.forEach(item => approvedSupplemental.add(`${item.sessionId}:${item.playerId}`));
+  }
   const membersBySession = new Map(sessions.map(session => {
-    const members = new Set(rosterMembers(roster, session.teamIds).map(player => player.id));
+    const members = new Set(rosterMembers(roster, session.teamIds)
+      .filter(player => (player.teamId != null && session.teamIds.includes(player.teamId)) ||
+        approvedSupplemental.has(`${session.id}:${player.id}`))
+      .map(player => player.id));
     const date = trainingLocalDate(new Date(session.date));
     for (const trial of trials) {
       if (session.teamIds.includes(trial.teamId) && trialIncludesDate(trial, date)) {
@@ -255,8 +278,8 @@ router.get("/attendance-register", requireAuth, async (req, res) => {
   const recordedIds = new Set(records.map(record => record.playerId));
   const scopedPlayers = roster.filter(player => rosterIds.has(player.id) || recordedIds.has(player.id));
   const scopedIds = new Set(scopedPlayers.map(player => player.id));
-  const otherTeams = role === "team_manager" ? [] : (parent ? sectionTeams : teams)
-    .filter(candidate => candidate.id !== team.id && sectionTeamIds.includes(candidate.id)).map(candidate => candidate.id);
+  const otherTeams = (parent ? clubTeams : teams)
+    .filter(candidate => candidate.id !== team.id && sessionScopeIds.includes(candidate.id)).map(candidate => candidate.id);
   const confirmedCallup = sql`lower(${callUpsTable.status}) NOT IN ('available','unavailable','availability','absent','declined','not_called')`;
   // Joint training grants attendance access. Only an authorized match and a saved callup grant extra match visibility.
   const matchRows = await db.select({ id: matchesTable.id, teamId: matchesTable.teamId, opponent: matchesTable.opponent,
@@ -281,31 +304,34 @@ router.get("/attendance-register", requireAuth, async (req, res) => {
   const gamePlayers = new Set<number>();
   const matchStats = matchRows.map(match => {
     const other = match.teamId !== team.id;
-    const matchTeam = sectionTeams.find(candidate => candidate.id === match.teamId);
+    const matchTeam = clubTeams.find(candidate => candidate.id === match.teamId);
     const saved = callupsByMatch.get(match.id);
     const called = [...(saved?.values() ?? [])].filter(player => parent ? player.id === own[0].id : !other || scopedIds.has(player.id));
     const plan = match.matchPlan ?? splitPublicNotesAndPlan(match.notes).plan;
     const rotation = buildMatchRotationSummary(plan, called, defaultRotationCapacity(matchTeam?.name, matchTeam?.category, matchTeam?.clubSection));
     const stats = new Map(rotation.rows.map(row => {
       gamePlayers.add(row.playerId);
+      const played = parentPlayedMatch(plan, row.playerId);
       return [row.playerId, { called: true,
         plannedMinutes: row.cells.some(cell => cell.status !== "—") ? row.plannedMinutes : null,
-        minutes: parentPlayedMinutes(plan, row.playerId),
+        minutes: played?.minutes ?? null,
+        playedPeriods: played?.periods,
       }];
     }));
     return { id: match.id, date: (match.rescheduleDate ?? match.date).toISOString(), title: match.opponent,
-      team: matchTeam?.name, other, published: !!saved?.size, stats };
+      teamId: match.teamId, team: matchTeam?.name, other, published: !!saved?.size, stats };
   });
   const eligible = roster.filter(player => scopedIds.has(player.id) || gamePlayers.has(player.id));
   res.json({
     teams: options, activeRosterTeams, teamId: team.id, start, through, today,
     canEdit: !parent && role !== "secretary" && role !== "team_manager" && role !== "technical_director",
-    sessions: sessions.map(({ teamIds, ...session }) => ({ ...session, shared: teamIds.length > 1 })),
-    matches: matchStats.map(({ id, date, title, team }) => ({ id, date, title, team })),
+    sessions: sessions.map(session => ({ ...session, shared: session.teamIds.length > 1 })),
+    matches: matchStats.map(({ id, date, title, team, teamId }) => ({ id, date, title, team, teamId })),
     players: eligible.map(player => ({
       id: player.id,
       name: `${player.lastName} ${player.firstName}`,
       teamId: player.teamId,
+      birthYear: playerBirthYear(player.dateOfBirth),
       team: clubTeams.find(item => item.id === player.teamId)?.name ?? team.name,
       attendance: Object.fromEntries(sessions.flatMap(session => {
         const status = recordMap.get(`${session.id}:${player.id}`);
@@ -464,13 +490,16 @@ router.post("/attendance", requireAuth, async (req, res): Promise<void> => {
     return;
   }
   const nextStatus = status ?? "present";
-  if(!["present","absent","requested","injured"].includes(nextStatus)){res.status(400).json({error:"Stato appello non valido"});return;}
+  if(!["present","absent","injured"].includes(nextStatus)){res.status(400).json({error:"Stato appello non valido"});return;}
   if (nextStatus !== "absent") {
     const availability = await playerCanAttend(playerNumericId, req.session.clubId!);
     if (!availability.ok) {
       res.status(400).json({ error: "Giocatore non disponibile per questa seduta", reason: availability.reason });
       return;
     }
+  }
+  if (await trainingLoanLocks(req.session.clubId!, sessionId, playerNumericId)) {
+    res.status(409).json({ error: "Il giocatore è richiesto dalla squadra supplementare." }); return;
   }
   const saved=await saveAttendanceAndNotify({clubId:req.session.clubId!,sessionId,playerId:playerNumericId,status:nextStatus,notes:notes??null});
   res.status(saved?.created?201:200).json(saved?.record);
@@ -481,7 +510,7 @@ router.patch("/attendance/:id", requireAuth, async (req, res): Promise<void> => 
   const id = parseInt(String(req.params.id));
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { status, notes } = req.body;
-  if(status!==undefined&&!["present","absent","requested","injured"].includes(status)){res.status(400).json({error:"Stato appello non valido"});return;}
+  if(status!==undefined&&!["present","absent","injured"].includes(status)){res.status(400).json({error:"Stato appello non valido"});return;}
   const [existing] = await db
     .select()
     .from(trainingAttendancesTable)
@@ -491,6 +520,9 @@ router.patch("/attendance/:id", requireAuth, async (req, res): Promise<void> => 
   if (!(await userCanManageAttendanceForSession(req.session.userId!, req.session.clubId!, req.session.role ?? "", existing.trainingSessionId))) {
     res.status(403).json({ error: "Non autorizzato a modificare presenze di questa seduta" });
     return;
+  }
+  if (await trainingLoanLocks(req.session.clubId!, existing.trainingSessionId, existing.playerId)) {
+    res.status(409).json({ error: "Il giocatore è richiesto dalla squadra supplementare." }); return;
   }
   const saved=await saveAttendanceAndNotify({id,clubId:req.session.clubId!,sessionId:existing.trainingSessionId,playerId:existing.playerId,status,notes});
   if(!saved){res.status(404).json({error:"Not found"});return;}
@@ -513,6 +545,9 @@ router.delete("/attendance/:id", requireAuth, async (req, res): Promise<void> =>
   if (!await userCanManageAttendanceForSession(req.session.userId!, clubId, req.session.role ?? "", record.trainingSessionId)) {
     res.status(403).json({ error: "Non autorizzato a modificare presenze di questa seduta" });
     return;
+  }
+  if (await trainingLoanLocks(clubId, record.trainingSessionId, record.playerId)) {
+    res.status(409).json({ error: "Il giocatore è richiesto dalla squadra supplementare." }); return;
   }
   const cleared = await clearRecordedAttendance({ clubId, sessionId: record.trainingSessionId, playerId: record.playerId, id, status });
   if (!cleared) { res.status(409).json({ error: "La registrazione è cambiata. Riprova dopo aver aggiornato l’appello." }); return; }

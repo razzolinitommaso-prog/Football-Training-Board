@@ -1,3 +1,4 @@
+import { PlayerEventRequests, useMatchPlayerEventContext } from "@/components/calendar/PlayerEventRequests";
 import { downloadDocument, readDocumentFile, type DocumentFileData } from "@/lib/document-files";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
 import { MatchAttendanceComparison, type AttendancePeriod, type MatchAttendanceState } from "@/components/calendar/MatchAttendanceComparison";
@@ -241,6 +242,8 @@ function normalizeMatchSection(value?: string | null): MatchSection | null {
 }
 
 interface Player {
+  teamId?: number | null;
+  supplementalTeamId?: number | null;
   id: number;
   firstName: string;
   lastName: string;
@@ -2806,17 +2809,20 @@ function MatchCard({
     enabled: canManageMatchPlan,
     refetchOnMount: "always",
   });
+  const eventContext = useMatchPlayerEventContext(match.id, canManageMatchPlan);
+  const eventContextByPlayer = new Map((Array.isArray(eventContext.data) ? eventContext.data : []).map(row => [row.playerId, row]));
   const eligibilityByPlayer = new Map(eligibility.data?.rows.map(row => [row.id, row]));
   const callupRoster = sortedTeamPlayers.map(p => {
     const rule = eligibility.data?.rule;
     const row = eligibilityByPlayer.get(p.id);
     const unavailability = parentUnavailableCallupsByPlayer.has(p.id) ? "Indisponibile dai genitori" : playerUnavailableLabel(p).replace(/^\s*-\s*/, "");
     const unavailable = Boolean(unavailability) || p.available === false;
-    const state = rule && unavailable ? "blocked" : row?.state;
+    const otherEvent = eventContextByPlayer.get(p.id);
+    const state = otherEvent?.blocked || (rule && unavailable) ? "blocked" : row?.state;
     const evidence = row && rule ? [row.present + "/" + rule.sessions + " presenze", row.conduct && "Condotta " + row.conduct, ...row.reasons] : [];
     return { id: p.id, name: (p.jerseyNumber ? p.jerseyNumber + " · " : "") + p.lastName + " " + p.firstName,
       called: selectedPlayerIds.has(p.id), disabled: unavailable || state === "blocked" || state === "pending", state,
-      note: [...evidence, unavailability].filter(Boolean).join(" · ") };
+      note: [...evidence, unavailability, ...otherEvent?.notes ?? []].filter(Boolean).join(" · "), highlighted: Boolean(otherEvent?.notes.length && !otherEvent.blocked) };
   });
   const changeCallup = (id: number, called: boolean)=>setSelectedPlayerIds(previous=>{const next=new Set(previous);if(called)next.add(id);else next.delete(id);return next;});
   const cardActions = !workspace && !onOpenMatch;
@@ -3027,6 +3033,10 @@ function MatchCard({
                 <p className="mt-2 text-xs text-muted-foreground">Presenze minime sugli allenamenti settimanali a partire da lunedì {eligibility.data.weekStart.split("-").reverse().join("/")}. Vale l’ultima condotta registrata. Buona o Ottima consentono la convocazione; Insufficiente la blocca. {eligibility.data.rule.allowUnratedConduct ? "La regola ammette anche la condotta ancora da registrare." : "La condotta ancora da registrare richiede verifica."} La riga di ciascun giocatore spiega gli eventuali blocchi.</p>
               </details>}
               {eligibility.isError && <p role="alert" className="text-sm text-destructive">Impossibile caricare la verifica delle regole di convocazione.</p>}
+              {!logisticsOnly && <PlayerEventRequests kind="match" eventId={match.id} teamId={match.teamId}
+                candidates={rosterForMatch
+                  .filter(player => player.teamId !== match.teamId && (("isSupplemental" in player && player.isSupplemental) || ("supplementalTeamId" in player && player.supplementalTeamId === match.teamId)))
+                  .map(player => ({ id:player.id, name:`${player.lastName} ${player.firstName}` }))} />}
               <MatchCallupRoster roster={canManageMatchPlan ? callupRoster : callupRoster.filter(player => player.called)}
                 onCallup={canManageMatchPlan ? changeCallup : undefined} />
               {canManageMatchPlan && <div className="flex flex-wrap justify-end gap-2">

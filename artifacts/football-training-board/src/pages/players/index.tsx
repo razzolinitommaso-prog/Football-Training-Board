@@ -1501,6 +1501,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const initialTeamFilter = typeof window !== "undefined"
     ? new URLSearchParams(window.location.search).get("teamId") || "all"
     : "all";
+  const [birthYearFilter, setBirthYearFilter] = useState("all");
   const [teamFilter, setTeamFilter] = useState<string>(initialTeamFilter);
   const isAssignedStaffRole = nr === "coach" || nr === "fitness_coach" || nr === "athletic_director";
   const playersUrl = section
@@ -1540,7 +1541,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     const byId = new Map<number, Player>();
     (sectionPlayers ?? []).forEach((player) => byId.set(player.id, player));
     selectedTeamPlayers.forEach((player) => byId.set(player.id, player));
-    return Array.from(byId.values()).filter(player=>!technicalScope.enabled||technicalScope.teams.some(team=>(!section||team.clubSection===section)&&(!technicalScope.teamId||team.id===technicalScope.teamId)&&(player.teamId===team.id||player.supplementalTeamId===team.id))||!technicalScope.teamId&&!player.teamId&&!player.supplementalTeamId&&technicalScope.sections.some(allowed=>allowed===player.clubSection&&(!section||section===allowed)));
+    return Array.from(byId.values()).filter(player=>!technicalScope.enabled||technicalScope.teams.some(team=>(!section||team.clubSection===section)&&(!technicalScope.teamId||team.id===technicalScope.teamId)&&player.teamId===team.id)||!technicalScope.teamId&&!player.teamId&&!player.supplementalTeamId&&technicalScope.sections.some(allowed=>allowed===player.clubSection&&(!section||section===allowed)));
   }, [sectionPlayers, selectedTeamPlayers, technicalScope.enabled, technicalScope.teams, technicalScope.teamId, technicalScope.sections, section]);
   const isLoading =
     isPlayersLoading ||
@@ -3329,11 +3330,13 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     return true;
   });
 
-  const filteredPlayers = playersMatchingFilters?.filter(p => {
+  const birthYears = [...new Set((playersMatchingFilters ?? []).map(player => player.dateOfBirth?.slice(0, 4)).filter((year): year is string => Boolean(year && /^\d{4}$/.test(year))))].sort();
+  const yearFilteredPlayers = playersMatchingFilters?.filter(player => birthYearFilter === "all" || player.dateOfBirth?.slice(0, 4) === birthYearFilter);
+  const filteredPlayers = yearFilteredPlayers?.filter(p => {
     if (teamFilter === "all") return true;
     if (teamFilter === "unassigned") return !p.teamId;
     const selectedTeamId = Number(teamFilter);
-    return Number(p.teamId ?? 0) === selectedTeamId || Number(p.supplementalTeamId ?? 0) === selectedTeamId;
+    return Number(p.teamId ?? 0) === selectedTeamId;
   }).sort(comparePlayersBySurname);
   const filteredPlayerIds = (filteredPlayers ?? []).map((player) => player.id);
   const selectedVisiblePlayerIds = selectedPlayerIds.filter((id) => filteredPlayerIds.includes(id));
@@ -3341,10 +3344,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
 
   const teamsByAnnata = [...typedTeams].sort(compareTeamsByAnnata);
   const playersByTeam = new Map<number, Player[]>();
-  (playersMatchingFilters ?? []).forEach((player) => {
+  (yearFilteredPlayers ?? []).forEach((player) => {
     const teamId = Number(player.teamId ?? 0);
-    const supplementalTeamId = Number(player.supplementalTeamId ?? 0);
-    const ids = [teamId, supplementalTeamId].filter((id, index, source) => id > 0 && source.indexOf(id) === index);
+    const ids = teamId > 0 ? [teamId] : [];
     ids.forEach((id) => {
       const list = playersByTeam.get(id) ?? [];
       list.push(player);
@@ -3354,14 +3356,14 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   playersByTeam.forEach((list) => {
     list.sort(comparePlayersBySurname);
   });
-  const unassignedPlayers = (playersMatchingFilters ?? [])
-    .filter((player) => !player.teamId && !player.supplementalTeamId)
+  const unassignedPlayers = (yearFilteredPlayers ?? [])
+    .filter((player) => !player.teamId)
     .sort(comparePlayersBySurname);
   const teamCountLabel = (team: TeamWithSeason, loadedCount: number) => {
     const fallbackCount = typeof team.playerCount === "number" ? team.playerCount : null;
     if (loadedCount > 0) return String(loadedCount);
     if (isLoading && fallbackCount == null) return "...";
-    if (fallbackCount != null) return String(fallbackCount);
+    if (isLoading && fallbackCount != null) return String(fallbackCount);
     return String(loadedCount);
   };
   const allPlayersCountLabel = isLoading && (playersMatchingFilters ?? []).length === 0
@@ -5799,6 +5801,13 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
         </div>
 
         <div className="flex max-w-full flex-col gap-2 px-1 sm:flex-row sm:flex-wrap sm:items-center">
+          <Select value={birthYearFilter} onValueChange={setBirthYearFilter}>
+            <SelectTrigger aria-label="Anno di nascita" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tutti gli anni di nascita</SelectItem>
+              {birthYears.map(year => <SelectItem key={year} value={year}>{year}</SelectItem>)}
+            </SelectContent>
+          </Select>
           {/* Position */}
           <div className="flex max-w-full flex-wrap items-center gap-1 rounded-lg border bg-card px-2 py-1">
             <span className="shrink-0 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mr-1">Ruolo</span>

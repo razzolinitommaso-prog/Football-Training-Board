@@ -20,7 +20,7 @@ const MANAGE_ROLES = ["admin", "presidente", "director", "technical_director"];
 const VIEW_ROLES = [...MANAGE_ROLES, "secretary", "sporting_director", "coach", "fitness_coach", "athletic_director"];
 const SESSION_NOTE_MARKER = "[FTB_TRAINING_CALENDAR]";
 
-async function ensureTrainingCalendarOverridesTable() {
+export async function ensureTrainingCalendarOverridesTable() {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS training_calendar_overrides (
       id SERIAL PRIMARY KEY,

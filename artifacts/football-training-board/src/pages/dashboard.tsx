@@ -1,3 +1,4 @@
+import { PlayerEventRequests } from "@/components/calendar/PlayerEventRequests";
 import { TrainingClosureDialog } from "@/components/calendar/TrainingClosureDialog";
 import {ExportFileLink} from "@/components/export-file-link";
 import {downloadExport} from "@/lib/export-download";
@@ -2753,6 +2754,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
         teamId={workScope.teamId}
       />
 
+      {["technical_director", "sporting_director", "coach"].includes(nr) && <PlayerEventRequests />}
       <UnifiedOverview
         dataState={{
           players: playersError ? "error" : playersPending ? "loading" : "ready",

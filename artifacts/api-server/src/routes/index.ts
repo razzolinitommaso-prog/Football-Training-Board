@@ -1,3 +1,4 @@
+import playerEventRequestsRouter from "./player-event-requests";
 import warehouseFinanceRouter from "./warehouse-finance";
 import exportDownloadsRouter from "./export-downloads";
 import { enforceSocietyAccess } from "../lib/society-access";
@@ -70,6 +71,7 @@ router.use(tournamentDocumentsRouter);
 router.use(sharedTournamentsRouter);
 router.use(tournamentAiRouter);
 router.use(attendanceRouter);
+router.use(playerEventRequestsRouter);
 router.use(callupRulesRouter);
 router.use(exercisesRouter);
 router.use(secretaryRouter);

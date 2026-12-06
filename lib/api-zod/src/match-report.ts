@@ -60,9 +60,10 @@ export function analyseMatchReport(report: MatchReport, calledPlayerIds: number[
   const errors: string[] = [];
   const called = new Set(calledPlayerIds);
   const minutes = new Map(calledPlayerIds.map(id => [id, 0]));
+  const playedPeriods: Record<number, number[]> = {};
   const intervals: { period: number; outPlayerIds: number[]; inPlayerIds: number[]; notes: string }[] = [];
   if (!matchReportSchema.safeParse(report).success) {
-    return { errors: ["Completa giocatori, durata, tempi e minuti degli eventi."], minutes: Object.fromEntries(minutes) as Record<number, number>, intervals };
+    return { errors: ["Completa giocatori, durata, tempi e minuti degli eventi."], minutes: Object.fromEntries(minutes) as Record<number, number>, intervals, playedPeriods };
   }
   const known = (id: number) => {
     if (!called.has(id)) errors.push(`Il giocatore ${id} non è tra i convocati salvati.`);
@@ -88,7 +89,11 @@ export function analyseMatchReport(report: MatchReport, calledPlayerIds: number[
     active.forEach(known);
     let last = 0;
     const accrue = (end: number) => {
-      active.forEach(id => minutes.set(id, (minutes.get(id) ?? 0) + end - last));
+      if (end > last) active.forEach(id => {
+        minutes.set(id, (minutes.get(id) ?? 0) + end - last);
+        const periods = playedPeriods[id] ??= [];
+        if (periods.at(-1) !== index + 1) periods.push(index + 1);
+      });
       last = end;
     };
     const changes = report.substitutions.filter(change => change.period === index)
@@ -122,5 +127,5 @@ export function analyseMatchReport(report: MatchReport, calledPlayerIds: number[
       if (!onField.has(goal.playerId) && !atChange) errors.push(`Marcatore non in campo al ${goal.minute}′ del ${index + 1}° tempo.`);
     }
   });
-  return { errors: [...new Set(errors)], minutes: Object.fromEntries(minutes) as Record<number, number>, intervals };
+  return { errors: [...new Set(errors)], minutes: Object.fromEntries(minutes) as Record<number, number>, intervals, playedPeriods };
 }

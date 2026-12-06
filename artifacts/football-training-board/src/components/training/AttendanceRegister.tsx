@@ -14,13 +14,14 @@ import { Input } from "@/components/ui/input";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { ScrollableSelect } from "@/components/ui/scrollable-select";
 
-type Event = { id: number; date: string; title: string; shared?: boolean; team?: string };
-type Game = { called: boolean | null; minutes: number | null; plannedMinutes: number | null };
+type Event = { id: number; date: string; title: string; shared?: boolean; team?: string; teamId?: number | null; teamIds?: number[] };
+type Game = { called: boolean | null; minutes: number | null; plannedMinutes: number | null; playedPeriods?: number[] };
 type Player = {
   id: number;
   name: string;
   team: string;
   teamId: number | null;
+  birthYear?: number | null;
   attendance: Record<number, string | null>;
   games: Record<number, Game>;
 };
@@ -152,6 +153,7 @@ export function AttendanceRegister({
   const teamId = scope.enabled && !allowedTeams.some(team => String(team.id) === requestedTeamId)
     ? String(allowedTeams[0]?.id ?? "") : requestedTeamId;
   const [week, setWeek] = useState(() => startOfWeek(new Date(dateKey(new Date().toISOString()) + "T12:00:00"), { weekStartsOn: 1 }));
+  const [birthYear, setBirthYear] = useState("");
   const [period, setPeriod] = useState("week");
   const [ageGroup, setAgeGroup] = useState("");
   const [search, setSearch] = useState("");
@@ -213,15 +215,31 @@ export function AttendanceRegister({
   const byDate = (a: Event, b: Event) => a.date.localeCompare(b.date);
   const sessions = data.sessions.filter(inPeriod).sort(byDate);
   const matches = data.matches.filter(inPeriod).sort(byDate);
-  const currentWeek = from <= data.today && data.today <= to;
-  const candidates = data.players.filter(player => family || player.teamId === data.teamId ||
-    ((season || currentWeek) && data.activeRosterTeams?.includes(player.teamId ?? -1)) ||
-    sessions.some(session => session.id in player.attendance) || matches.some(match => match.id in player.games));
+  const candidates = data.players.filter(player => family || player.teamId === data.teamId);
+  const years = [...new Set(candidates.flatMap(player => player.birthYear ? [player.birthYear] : []))].sort((a, b) => a - b);
+  const activeYear = years.some(year => String(year) === birthYear) ? birthYear : "";
   const ageGroups = [...new Set(candidates.map(player => player.team))].sort((a, b) => compareTeamCategories({name:a},{name:b}));
   const activeAgeGroup = ageGroups.includes(ageGroup) ? ageGroup : "";
   const rows = candidates.filter(player => (!activeAgeGroup || player.team === activeAgeGroup) &&
-    searchKey(player.name).includes(searchKey(search)))
-    .map(player => ({ player, ...summarize(player, sessions, matches, data.today) }))
+    searchKey(player.name).includes(searchKey(search)) && (!activeYear || String(player.birthYear) === activeYear))
+        .map(player => {
+      const sessionIsOwn = (event: Event) => event.teamIds?.length ? event.teamIds.includes(player.teamId ?? -1) : !event.teamId || event.teamId === player.teamId;
+      const matchIsOwn = (event: Event) => !event.teamId || event.teamId === player.teamId;
+      const supplemental = new Map<number, string>();
+      for (const event of sessions.filter(event => !sessionIsOwn(event) && player.attendance[event.id] != null)) {
+        if (event.teamId) supplemental.set(event.teamId, event.team ?? "Altra squadra");
+      }
+      for (const event of matches.filter(event => !matchIsOwn(event) && player.games[event.id]?.called)) {
+        if (event.teamId) supplemental.set(event.teamId, event.team ?? "Altra squadra");
+      }
+      return {
+        player, ...summarize(player, sessions, matches, data.today),
+        extra: [...supplemental].map(([id, name]) => ({ name, ...summarize(player,
+          sessions.filter(event => !sessionIsOwn(event) && event.teamId === id),
+          matches.filter(event => !matchIsOwn(event) && event.teamId === id), data.today) })),
+        own: summarize(player, sessions.filter(sessionIsOwn), matches.filter(matchIsOwn), data.today),
+      };
+    })
     .filter(row => {
       if (!status) return true;
       if (status === "called") return row.called > 0;
@@ -256,11 +274,13 @@ export function AttendanceRegister({
       ...sessions.map(fullEventName),
       ...matches.flatMap(match => ["Convocazione", "Minuti previsti", "Minuti effettivi"].map(label => fullEventName(match) + " · " + label)),
     ];
-    return [[...summaryHeaders, ...details], ...rows.map(row => [
+    const includeSupplemental = rows.some(row => row.extra.length > 0);
+    return [[...summaryHeaders, ...(includeSupplemental ? ["Squadre supplementari"] : []), ...details], ...rows.map(row => [
       row.player.name, row.player.team, String(row.present), String(row.recorded),
       row.recorded ? String(Math.round(row.present / row.recorded * 100)) + "%" : "—",
       String(row.absent), String(row.justified), String(row.injured), String(row.missing), String(row.called),
       minuteLabel(row.planned), minuteLabel(row.actual),
+      ...(includeSupplemental ? [row.extra.map(item => `${item.name}: ${item.present} presenze, ${item.absent} assenze, ${item.called} convocazioni, ${minuteLabel(item.planned)} previsti, ${minuteLabel(item.actual)} effettivi`).join(" · ")] : []),
       ...(season ? [] : [
         ...sessions.map(session => attendanceLabel(row.player, session, today)),
         ...matches.flatMap(match => {
@@ -269,6 +289,14 @@ export function AttendanceRegister({
         }),
       ]),
     ])];
+  }
+
+  function breakdown(row: typeof rows[number], key: "present" | "absent" | "called" | "planned" | "actual", label?: string) {
+    const display = (value: number | null) => key === "planned" || key === "actual" ? minuteLabel(value) : String(value ?? 0);
+    const extras = row.extra.filter(item => item[key] !== null && (key === "planned" || key === "actual" || item[key] !== 0));
+    if (!extras.length) return null;
+    const detail = `${display(row.own[key])} ${row.player.team}${extras.map(item => ` + ${display(item[key])} ${item.name}`).join("")}`;
+    return label ? <dd className="text-xs text-muted-foreground">{label} · {detail}</dd> : <span className="block text-xs text-muted-foreground">{detail}</span>;
   }
 
   function exportReport(){exportCsv(csvTitle,reportRows());}
@@ -304,6 +332,12 @@ export function AttendanceRegister({
               <option value="">Tutte nel registro</option>{ageGroups.map(name => <option key={name} value={name}>{name}</option>)}
             </ScrollableSelect>
           </label>
+          {years.length > 0 && <label className="min-w-0 space-y-1 text-xs font-medium">Anno di nascita
+            <ScrollableSelect aria-label="Anno di nascita" className="w-full" value={activeYear} onValueChange={setBirthYear}>
+              <option value="">Tutti gli anni</option>
+              {years.map(year => <option key={year} value={year}>{year}</option>)}
+            </ScrollableSelect>
+          </label>}
           <label className="min-w-0 space-y-1 text-xs font-medium">Giocatore
             <Input aria-label="Cerca giocatore" placeholder="Cerca per nome" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
@@ -353,6 +387,7 @@ export function AttendanceRegister({
                     <dt className="font-medium">Allenamenti</dt>
                     <dd>{row.recorded ? `${row.present} presenze su ${row.recorded} appelli registrati` : "Nessun appello registrato"}</dd>
                     <dd className="text-muted-foreground">{row.absent} {row.absent === 1 ? "assenza" : "assenze"}{row.missing > 0 && ` · ${row.missing} da registrare`}</dd>
+                    {breakdown(row,"present","Presenze")}{breakdown(row,"absent","Assenze")}
                     {(row.justified > 0 || row.injured > 0) && <dd className="text-muted-foreground">
                       {[row.justified > 0 && `${row.justified} giustificate`, row.injured > 0 && `${row.injured} per infortunio`].filter(Boolean).join(" · ")}
                     </dd>}
@@ -363,6 +398,7 @@ export function AttendanceRegister({
                     {row.actual !== null && <dd className="text-muted-foreground">Minuti giocati: {minuteLabel(row.actual)}</dd>}
                     {row.actual === null && row.called > 0 && <dd className="text-muted-foreground">Minuti giocati non registrati</dd>}
                     {row.planned !== null && <dd className="text-muted-foreground">Minuti previsti: {minuteLabel(row.planned)}</dd>}
+                    {breakdown(row,"called","Convocazioni")}{breakdown(row,"planned","Minuti previsti")}{breakdown(row,"actual","Minuti giocati")}
                   </div>
                 </dl>
               </li>
@@ -392,18 +428,18 @@ export function AttendanceRegister({
                   <span title={label} aria-label={label} className={"rounded px-1.5 py-0.5 text-xs font-medium " + (badge?.tone ?? "bg-muted text-muted-foreground")}>{badge?.letter ?? short}</span>
                 </td>;
               })}
-              <StatCell label="Presenze">{row.recorded ? row.present + "/" + row.recorded + " · " + Math.round(row.present / row.recorded * 100) + "%" : "—"}</StatCell>
+              <StatCell label="Presenze">{row.recorded ? row.present + "/" + row.recorded + " · " + Math.round(row.present / row.recorded * 100) + "%" : "—"}{breakdown(row,"present")}</StatCell>
               <StatCell label="Assenze">
-                {row.absent}
+                {row.absent}{breakdown(row,"absent")}
                 {(row.justified > 0 || row.injured > 0 || row.missing > 0) && <span className="block text-[10px] text-muted-foreground">
                   {[row.justified > 0 && row.justified + " giust.", row.injured > 0 && row.injured + " inf.",
                     row.missing > 0 && row.missing + " non reg."].filter(Boolean).join(" · ")}
                 </span>}
               </StatCell>
-              <StatCell label="Convocazioni">{row.called}</StatCell>
-              <StatCell label="Min. previsti">{minuteLabel(row.planned)}</StatCell>
+              <StatCell label="Convocazioni">{row.called}{breakdown(row,"called")}</StatCell>
+              <StatCell label="Min. previsti">{minuteLabel(row.planned)}{breakdown(row,"planned")}</StatCell>
               <StatCell label="Min. effettivi">
-                <strong>{minuteLabel(row.actual)}</strong>
+                <strong>{minuteLabel(row.actual)}</strong>{breakdown(row,"actual")}
                 {compactOverview && row.called > row.reportedCallups &&
                   <span className="block text-[10px] text-muted-foreground">{row.reportedCallups}/{row.called} gare</span>}
               </StatCell>
@@ -440,6 +476,7 @@ export function AttendanceRegister({
                   return <li key={player.id} className="py-0.5">
                     {player.name} <span className="text-muted-foreground">· {callupLabel(game)}
                       {game.called && (" · " + minuteLabel(game.plannedMinutes) + " previsti · " + minuteLabel(game.minutes) + " effettivi")}
+                      {!!game.playedPeriods?.length && ` · tempi giocati: ${game.playedPeriods.join(", ")}`}
                     </span>
                   </li>;
                 })}

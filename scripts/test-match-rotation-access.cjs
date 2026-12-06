@@ -48,6 +48,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--training-closure")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as trainingClosure} from '../../artifacts/api-server/src/routes/training-calendar-overrides';");
     }
+    if (process.argv.includes("--player-event-requests")) {
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as eventRequests} from '../../artifacts/api-server/src/routes/player-event-requests';");
+    }
     const bundle = path.join(dir, "bundle.cjs");
     if(process.argv.includes("--school-lnd"))fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {championshipRecentResults} from '../../artifacts/football-training-board/src/lib/championship-recent-results';");
     if (process.argv.includes("--member-services")) {
@@ -208,6 +211,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
     app.use("/api",routes.accountProfile);
+    if (routes.eventRequests) app.use("/api", routes.eventRequests);
     if (routes.trainingClosure) app.use("/api", routes.trainingClosure);
     if (routes.fitness) app.use("/api", routes.fitness);
     if (routes.memberServices) app.use("/api", routes.memberServices);
@@ -224,6 +228,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
 
+    if (process.argv.includes("--player-event-requests")) {
+      await require("./test-player-event-requests.cjs")({ pg, base, call });
+      return;
+    }
     if(process.argv.includes("--training-closure")){await require("./test-training-closure.cjs")({pg,base,call});return;}
     if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call});return;}
     if(process.argv.includes("--mobile-downloads")){await require("./test-mobile-downloads.cjs")({base,call});return;}
@@ -1419,26 +1427,29 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     assert.equal(managerRegister.data.canEdit,false);
     assert.deepEqual(managerRegister.data.sessions.map(session=>session.id),[911]);
     assert.deepEqual(managerRegister.data.matches.map(match=>match.id).sort(),[911,915,917]);
-    const joinedPlayer = managerRegister.data.players.find(player=>player.id===912);
-    assert.equal(joinedPlayer.attendance[911],"present");
-    assert.deepEqual(joinedPlayer.games[911],{called:true,plannedMinutes:12,minutes:12});
-    assert.deepEqual(joinedPlayer.games[917],{called:true,plannedMinutes:12,minutes:null});
-    assert.equal(joinedPlayer.games[915],undefined);
+    assert.deepEqual(managerRegister.data.players.map(player=>player.id),[911]);
+    assert.equal(managerRegister.data.players[0].attendance[911],null);
     assert.equal((await call("/attendance-register?teamId=912",managerHeaders)).status,403);
     assert.equal((await call(registerUrl,{...managerHeaders,"x-club":"1"})).status,403);
     assert.equal((await call(registerUrl,{...managerHeaders,"x-user":"92"})).status,403);
     assert.equal((await fetch(base+"/attendance",{method:"POST",headers:managerHeaders})).status,403);
     const coachRegister = await call(registerUrl,{...managerHeaders,"x-role":"coach"});
-    assert.ok(coachRegister.data.matches.some(match=>match.id===912));
+    assert.deepEqual(coachRegister.data.players.map(player=>player.id),[911]);
+    assert.ok(!coachRegister.data.matches.some(match=>match.id===912));
     assert.ok(!coachRegister.data.matches.some(match=>match.id===918));
     const parentRegister = await call("/attendance-register?teamId=912",{...managerHeaders,"x-role":"parent","x-child":"912"});
     assert.deepEqual(parentRegister.data.players.map(player=>player.id),[912]);
-    assert.equal(parentRegister.data.players[0].games[911].minutes,12);
+    assert.equal(parentRegister.data.players[0].attendance[911],"present");
+    assert.deepEqual(parentRegister.data.players[0].games[911],{called:true,plannedMinutes:12,minutes:12,playedPeriods:[1]});
+    assert.deepEqual(parentRegister.data.players[0].games[917],{called:true,plannedMinutes:12,minutes:null});
+    assert.equal(parentRegister.data.players[0].games[915],undefined);
     await pg.query("UPDATE teams SET training_schedule=$1::jsonb WHERE id=912", [JSON.stringify([{...joinedSlot,validUntil:"2025-01-02"}])]);
     const separated = await call("/dirigenti/overview?teamId=911",managerHeaders);
     assert.deepEqual(separated.data.players.map(player=>player.id),[911]);
     const history = await call(registerUrl,managerHeaders);
-    assert.equal(history.data.players.find(player=>player.id===912).attendance[911],"present");
+    assert.deepEqual(history.data.players.map(player=>player.id),[911]);
+    const familyHistory = await call("/attendance-register?teamId=912",{...managerHeaders,"x-role":"parent","x-child":"912"});
+    assert.equal(familyHistory.data.players[0].attendance[911],"present");
     console.log("PASS attendance register: joined current and historical roster, manager read only, protected away fixtures, saved callups, legacy report, and planned versus actual.");
     const future = await call("/parent/activity");
     const upcoming = future.data.matches.find((match) => match.id === 504);
