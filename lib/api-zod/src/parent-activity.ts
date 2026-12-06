@@ -18,7 +18,7 @@ export function parentTrainingType(objectives: string | null): string | null {
   const goal = sessionObjectiveLabel(objectives);
   if (goal) return goal;
   const catalog = trainingPrinciple(objectives);
-  return catalog?.area ?? labels[String(objectives ?? "").trim().toLowerCase()] ?? null;
+  return catalog?.principle ?? labels[String(objectives ?? "").trim().toLowerCase()] ?? null;
 }
 
 export function parentTrainingOccurrence(teamId: number, at: Date): string {

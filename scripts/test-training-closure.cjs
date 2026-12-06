@@ -45,7 +45,16 @@ module.exports = async ({ pg, base, call }) => {
   await pg.query("UPDATE teams SET training_schedule=$1::jsonb WHERE id=11", [JSON.stringify([{ day:weekday, startTime:"17:30", endTime:"19:00" }])]);
   const familyPreview = await send("secretary", familyBody);
   assert.equal((await send("secretary", { ...familyBody, confirmation:familyPreview.data.signature })).status, 200);
+  const nextDate = new Date(Date.parse(familyDate + "T12:00:00Z") + 7 * 86400000).toISOString().slice(0, 10);
+  await pg.query(
+    "INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,status,session_kind,objectives) VALUES (504,1,11,'Allenamento da preparare',($1::date + time '17:30') AT TIME ZONE 'Europe/Rome','scheduled','regular','goal1:motor')",
+    [nextDate],
+  );
   const familyCalendar = await call("/parent/training");
+  const planned = familyCalendar.data.find(item => item.date === nextDate);
+  assert.equal(planned.title, "Allenamento");
+  assert.equal(planned.trainingType, "Motorio e coordinativo");
+  assert.ok(familyCalendar.data.some(item => item.date > nextDate && item.trainingType === null));
   assert.equal(familyCalendar.status, 200, JSON.stringify(familyCalendar.data));
   const training = familyCalendar.data.filter(item => item.date === familyDate);
   assert.equal(training.length, 1);

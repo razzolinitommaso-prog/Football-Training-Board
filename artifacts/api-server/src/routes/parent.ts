@@ -467,7 +467,7 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
 
 async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect,fromDate:Date) {
  const rows=generateParentTrainingCalendar(team,fromDate);
- const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,status:trainingSessionsTable.status,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),sql`${trainingSessionsTable.notes} LIKE '%[FTB_SESSION_TEAMS]%'`,gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+46*86400000))));
+ const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,status:trainingSessionsTable.status,objectives:trainingSessionsTable.objectives,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+46*86400000))));
   await ensureTrainingCalendarOverridesTable();
   const from = trainingLocalDate(fromDate);
   const end = new Date(from + "T12:00:00Z");
@@ -483,7 +483,16 @@ async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect
   }).from(overrides).where(and(eq(overrides.clubId, team.clubId), eq(overrides.status, "cancelled"), inArray(overrides.teamId, calendarTeamIds),
     gte(overrides.originalDate, from), lte(overrides.originalDate, to)));
   const activeSessions = sessions.filter(session => !cancelledSessions.includes(session));
-  const calendar = new Map(overlaySharedTrainingRows(rows, activeSessions, team.id, team.name).map(row => [String(row.id), row]));
+  const principles = new Map(activeSessions.flatMap(session => {
+    const principle = parentTrainingType(session.objectives);
+    return principle ? [[parentTrainingOccurrence(team.id, session.scheduledAt), principle] as const] : [];
+  }));
+  const calendar = new Map<string, Record<string, unknown>>(overlaySharedTrainingRows(rows, activeSessions, team.id, team.name).map(row => {
+    const occurrence = row.source === "shared_training_session"
+      ? parentTrainingOccurrence(team.id, new Date(String(row.scheduledAt)))
+      : String(row.id);
+    return [String(row.id), { ...row, trainingType: principles.get(occurrence) ?? null }];
+  }));
   for (const item of cancellations) {
     const id = `${team.id}-${item.date}-${item.startTime}`;
     const shared = cancelledSessions.some(session => session.teamId === item.teamId && parentTrainingOccurrence(team.id, session.scheduledAt) === id);

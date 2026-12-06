@@ -1,3 +1,4 @@
+import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { ParentTournamentCard, parentTournamentDays, type ParentTournament } from "@/components/parent-tournament-card";
 import {ScrollableSelect} from "@/components/ui/scrollable-select";
 import {MatchRotationComparison} from "@/components/calendar/MatchRotationComparison";
@@ -336,6 +337,9 @@ function TrainingScheduleCard({ session, onUpdated }: { session: any; onUpdated:
               {session.endTime ? `-${session.endTime}` : ""}
             </p>
           )}
+          {session.status !== "cancelled" && session.trainingType && (
+            <p className="mt-2 text-sm text-muted-foreground">Principio · {session.trainingType}</p>
+          )}
           {session.campo && (
             <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
               <MapPin className="h-3.5 w-3.5" />
@@ -501,12 +505,6 @@ export default function ParentAttendance() {
         <h1 className="text-2xl font-bold">Calendario generale</h1>
         <p className="mt-1 text-sm text-muted-foreground">Allenamenti, partite, disponibilità e riepiloghi di tuo figlio in un solo calendario.</p>
       </div>
-      <section id="minutaggio" className="rounded-2xl border bg-card p-4 text-sm space-y-2">
-        <h2 className="font-semibold">Tempi e minutaggio · partite</h2>
-        {!!activity?.matches.length&&<><ScrollableSelect aria-label="Partita per minutaggio del figlio" value={rotationMatch?String(rotationMatch.id):''} onValueChange={setRotationMatchId}>{activity.matches.map(match=><option key={match.id} value={String(match.id)}>{new Date(match.date).toLocaleDateString('it-IT')} · {match.opponent}</option>)}</ScrollableSelect>{rotationMatch?.rotation&&<MatchRotationComparison summary={rotationMatch.rotation} title="Tempi e minuti di tuo figlio"/>}</>}
-        <p>{historyError ? "Riepilogo non disponibile." : recordedMatches.length ? `${recordedMatches.reduce((sum, match) => sum + (match.minutes ?? 0), 0)} minuti su ${recordedMatches.length} ${recordedMatches.length === 1 ? "partita" : "partite"} con resoconto.` : "Nessun minutaggio ancora registrato."}</p>
-        <p className="text-xs text-muted-foreground">Apri il giorno della partita per il dettaglio. La convocazione non prova l'ingresso in campo; i dati mancanti non valgono zero.</p>
-      </section>
 
       <div className="rounded-2xl border bg-card p-4">
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -588,7 +586,7 @@ export default function ParentAttendance() {
         {selectedHistory.map(item => <div key={item.id} className="rounded-2xl border bg-card p-4 text-sm space-y-2">
           <p className="font-semibold">Allenamento · {item.teamName}</p>
           <p>{new Date(item.scheduledAt).toLocaleString("it-IT")}</p>
-          <p>Tipologia: {item.trainingType ?? "Non indicata dallo staff"}</p>
+          {item.trainingType && <p>Principio · {item.trainingType}</p>}
           <p>Disponibilità comunicata: {item.availability === "available" ? "Disponibile" : item.availability === "unavailable" ? "Non disponibile" : "Non comunicata"}{item.availabilityReason && ` · ${item.availabilityReason}`}</p>
           <p>Presenza effettiva: {item.attendance === "present" ? "Presente" : item.attendance === "absent" ? "Assente" : item.attendance === "injured" ? "Assente per infortunio" : item.attendance === "requested" ? "Richiesto da altra squadra" : "Non ancora registrata dallo staff"}</p>
           <p>Condotta: {item.conduct === "ottima" ? "Ottima" : item.conduct === "buona" ? "Buona" : item.conduct === "insufficiente" ? "Insufficiente" : "Non registrata"}</p>
@@ -619,39 +617,50 @@ export default function ParentAttendance() {
         {!tournamentsLoading&&!tournamentsError&&!selectedTournaments.length&&<p className="text-sm text-muted-foreground">Nessun torneo futuro o nella data selezionata.</p>}
       </section>
 
-      <div className="space-y-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold"><Trophy className="h-4 w-4 text-amber-500" /> Partite singole</h2>
-            <p className="text-xs text-muted-foreground">Filtra le partite del giorno selezionato.</p>
+      <details id="minutaggio" className="rounded-2xl border bg-card">
+        <DisclosureSummary className="p-4 font-semibold">Dettaglio partite</DisclosureSummary>
+        <div className="space-y-4 border-t p-4">
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold"><Trophy className="h-4 w-4 text-amber-500" /> Partite singole</h2>
+                <p className="text-xs text-muted-foreground">Filtra le partite del giorno selezionato.</p>
+              </div>
+              <Select value={matchFilter} onValueChange={setMatchFilter}>
+                <SelectTrigger className="h-9 sm:w-56">
+                  <SelectValue placeholder="Filtro partite" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Tutte</SelectItem>
+                  <SelectItem value="called">Convocato</SelectItem>
+                  <SelectItem value="not_called">Non convocato</SelectItem>
+                  <SelectItem value="missing">Disponibilita da indicare</SelectItem>
+                  <SelectItem value="unavailable">Non disponibile</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {selectedMatches.length === 0 ? (
+              <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Nessuna partita con questo filtro in questa data.</div>
+            ) : (
+              selectedMatches.map((match) => (
+                <MatchScheduleCard
+                  key={match.id}
+                  match={match}
+                  minutes={activity?.matches.find(item => item.id === match.id)?.minutes}
+                  callup={callups.find(item => item.match?.id === match.id)}
+                  onUpdated={(parentAvailability) => updateMatchAvailability(match.id, parentAvailability)}
+                />
+              ))
+            )}
           </div>
-          <Select value={matchFilter} onValueChange={setMatchFilter}>
-            <SelectTrigger className="h-9 sm:w-56">
-              <SelectValue placeholder="Filtro partite" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tutte</SelectItem>
-              <SelectItem value="called">Convocato</SelectItem>
-              <SelectItem value="not_called">Non convocato</SelectItem>
-              <SelectItem value="missing">Disponibilita da indicare</SelectItem>
-              <SelectItem value="unavailable">Non disponibile</SelectItem>
-            </SelectContent>
-          </Select>
+          <section aria-label="Tempi e minutaggio" className="space-y-2 border-t pt-4 text-sm">
+            <h2 className="font-semibold">Tempi e minutaggio · partite</h2>
+            {!!activity?.matches.length&&<><ScrollableSelect aria-label="Partita per minutaggio del figlio" value={rotationMatch?String(rotationMatch.id):''} onValueChange={setRotationMatchId}>{activity.matches.map(match=><option key={match.id} value={String(match.id)}>{new Date(match.date).toLocaleDateString('it-IT')} · {match.opponent}</option>)}</ScrollableSelect>{rotationMatch?.rotation&&<MatchRotationComparison summary={rotationMatch.rotation} title="Tempi e minuti di tuo figlio"/>}</>}
+            <p>{historyError ? "Riepilogo non disponibile." : recordedMatches.length ? `${recordedMatches.reduce((sum, match) => sum + (match.minutes ?? 0), 0)} minuti su ${recordedMatches.length} ${recordedMatches.length === 1 ? "partita" : "partite"} con resoconto.` : "Nessun minutaggio ancora registrato."}</p>
+            <p className="text-xs text-muted-foreground">I minuti effettivi vengono dal resoconto della partita.</p>
+          </section>
         </div>
-        {selectedMatches.length === 0 ? (
-          <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Nessuna partita con questo filtro in questa data.</div>
-        ) : (
-          selectedMatches.map((match) => (
-            <MatchScheduleCard
-              key={match.id}
-              match={match}
-              minutes={activity?.matches.find(item => item.id === match.id)?.minutes}
-              callup={callups.find(item => item.match?.id === match.id)}
-              onUpdated={(parentAvailability) => updateMatchAvailability(match.id, parentAvailability)}
-            />
-          ))
-        )}
-      </div>
+      </details>
       {callupError && <p role="alert" className="text-sm text-destructive">Dettagli del ritrovo non disponibili. Riprova aggiornando la pagina.</p>}
 
     </div>
