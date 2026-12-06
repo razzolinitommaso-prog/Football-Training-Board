@@ -2306,7 +2306,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       {/* Header + Season Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">
             Cruscotto
@@ -2317,16 +2317,18 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
         </div>
 
         {/* Season indicator */}
-        <div className="flex flex-col items-start sm:items-end gap-2">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-primary flex-shrink-0" />
-            <span className="text-sm text-muted-foreground font-medium whitespace-nowrap">Stagione sportiva:</span>
+        <div className="flex min-w-0 max-w-full flex-col items-start gap-2 sm:items-end">
+          <div className="flex min-w-0 max-w-full flex-col items-start gap-1">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span id="dashboard-season-label" className="text-sm font-medium text-muted-foreground">Stagione sportiva</span>
+            </div>
             {canManageSeasons && seasons.length > 1 ? (
               <Select
                 value={String(selectedSeasonId ?? activeSeason?.id ?? "")}
                 onValueChange={v => setSelectedSeasonId(Number(v))}
               >
-                <SelectTrigger className="h-7 text-sm font-semibold border-primary/30 bg-primary/5 hover:bg-primary/10 min-w-[110px]">
+                <SelectTrigger aria-labelledby="dashboard-season-label" className="h-auto min-h-9 w-auto whitespace-normal break-words border-primary/30 bg-primary/5 font-semibold hover:bg-primary/10 [&>span]:line-clamp-none [&>span]:[overflow-wrap:anywhere]">
                   <SelectValue placeholder="Seleziona..." />
                 </SelectTrigger>
                 <SelectContent>
@@ -2338,7 +2340,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                 </SelectContent>
               </Select>
             ) : (
-              <span className="text-sm font-bold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full">
+              <span className="max-w-full rounded-full bg-primary/10 px-2.5 py-1 text-sm font-bold text-primary [overflow-wrap:anywhere]">
                 {viewedSeason?.name ?? "—"}
               </span>
             )}
