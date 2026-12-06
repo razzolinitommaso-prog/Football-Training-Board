@@ -1,6 +1,6 @@
 import { WITHDRAWN_PLAYER_STATUS } from "@workspace/api-zod";
 import {buildMatchRotationSummary,defaultRotationCapacity,matchPreparationStatus,matchReportPlayerIds,matchReportSchema,trainingLocalDate} from "@workspace/api-zod";
-import { activeTrainingGroup } from "../lib/joint-training-program";
+import { activeTrainingGroup, programParticipants } from "../lib/joint-training-program";
 import { sessionTeamScope } from "../lib/session-team-scope";
 import { Router } from "express";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
@@ -40,28 +40,33 @@ router.get("/dirigenti/overview", requireAuth, async (req, res): Promise<void> =
     seasonTrainingStartDate: teamsTable.seasonTrainingStartDate, officialTrainingEndDate: teamsTable.officialTrainingEndDate,
   }).from(teamsTable).where(eq(teamsTable.clubId, clubId));
   const selectedProgram = programTeams.find(team => team.id === selectedTeamId);
+  const sourceTeamIds = [...new Set([selectedTeamId, ...(selectedProgram?.trainingSchedule ?? []).flatMap(slot => slot.jointTeamId ? [slot.jointTeamId] : [])])];
   const rosterTeamIds = selectedProgram ? activeTrainingGroup(programTeams, selectedProgram, trainingLocalDate()) : [selectedTeamId];
   const rosterTeams = programTeams.filter(team => rosterTeamIds.includes(team.id)).map(({ id, name }) => ({ id, name }));
   const [playerRows, training, matchRows, changes] = await Promise.all([
     db.select({ id:playersTable.id, firstName:playersTable.firstName, lastName:playersTable.lastName, teamId:playersTable.teamId, jerseyNumber:playersTable.jerseyNumber, position:playersTable.position, registered:playersTable.registered, registrationNumber:playersTable.registrationNumber, medicalCertificateExpiry:playersTable.medicalCertificateExpiry }).from(playersTable).where(and(eq(playersTable.clubId,clubId),inArray(playersTable.teamId,rosterTeamIds),sql`${playersTable.status} NOT IN ('withdrawn','not_renewed','transferred','retired_definitive','clearance_transfer') AND NOT ${playersTable.isTest}`)).orderBy(asc(playersTable.lastName)),
     db.select({ id:trainingSessionsTable.id, title:trainingSessionsTable.title, scheduledAt:trainingSessionsTable.scheduledAt, location:trainingSessionsTable.location, durationMinutes:trainingSessionsTable.durationMinutes, shared:sql<boolean>`${trainingSessionsTable.notes} LIKE '%[FTB_SESSION_TEAMS]%'`, status:trainingSessionsTable.status }).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,clubId),sessionTeamScope(selectedTeamId),sql`${trainingSessionsTable.notes} IS DISTINCT FROM '[FTB_AUTO_TRAINING] GROUPED'`)).orderBy(asc(trainingSessionsTable.scheduledAt)),
     db.select({ id:matchesTable.id, opponent:matchesTable.opponent, date:matchesTable.date, competition:matchesTable.competition, location:matchesTable.location, homeAway:matchesTable.homeAway, result:matchesTable.result, isPostponed:matchesTable.isPostponed, rescheduleDate:matchesTable.rescheduleDate, rescheduleTbd:matchesTable.rescheduleTbd, matchPlan:matchesTable.matchPlan, notes:matchesTable.notes }).from(matchesTable).where(and(eq(matchesTable.clubId,clubId),eq(matchesTable.teamId,selectedTeamId))).orderBy(asc(matchesTable.date)),
-    db.select({id:trainingCalendarOverridesTable.id, teamId:trainingCalendarOverridesTable.teamId, originalDate:trainingCalendarOverridesTable.originalDate, originalStartTime:trainingCalendarOverridesTable.originalStartTime, originalEndTime:trainingCalendarOverridesTable.originalEndTime, status:trainingCalendarOverridesTable.status, newDate:trainingCalendarOverridesTable.newDate, newStartTime:trainingCalendarOverridesTable.newStartTime, newEndTime:trainingCalendarOverridesTable.newEndTime, targetDate:trainingCalendarOverridesTable.targetDate, targetStartTime:trainingCalendarOverridesTable.targetStartTime, targetEndTime:trainingCalendarOverridesTable.targetEndTime, location:trainingCalendarOverridesTable.location})
+    db.select({id:trainingCalendarOverridesTable.id, teamId:trainingCalendarOverridesTable.teamId, originalDate:trainingCalendarOverridesTable.originalDate, originalStartTime:trainingCalendarOverridesTable.originalStartTime, originalEndTime:trainingCalendarOverridesTable.originalEndTime, status:trainingCalendarOverridesTable.status, newDate:trainingCalendarOverridesTable.newDate, newStartTime:trainingCalendarOverridesTable.newStartTime, newEndTime:trainingCalendarOverridesTable.newEndTime, targetDate:trainingCalendarOverridesTable.targetDate, targetTeamId:trainingCalendarOverridesTable.targetTeamId, targetStartTime:trainingCalendarOverridesTable.targetStartTime, targetEndTime:trainingCalendarOverridesTable.targetEndTime, location:trainingCalendarOverridesTable.location, notes:trainingCalendarOverridesTable.notes})
       .from(trainingCalendarOverridesTable).innerJoin(teamsTable,and(eq(teamsTable.id,trainingCalendarOverridesTable.teamId),eq(teamsTable.clubId,clubId)))
-      .where(and(eq(trainingCalendarOverridesTable.clubId,clubId),or(eq(trainingCalendarOverridesTable.teamId,selectedTeamId),and(eq(trainingCalendarOverridesTable.status,"joined"),eq(trainingCalendarOverridesTable.targetTeamId,selectedTeamId))))),
+      .where(and(eq(trainingCalendarOverridesTable.clubId,clubId),or(inArray(trainingCalendarOverridesTable.teamId,sourceTeamIds),and(eq(trainingCalendarOverridesTable.status,"joined"),eq(trainingCalendarOverridesTable.targetTeamId,selectedTeamId))))),
   ]);
   const players = playerRows.map(({ teamId, ...player }) => ({ ...player, teamName: rosterTeams.find(team => team.id === teamId)?.name }));
   const trainingCalendar = {
     start:selectedProgram?.seasonTrainingStartDate ?? null, end:selectedProgram?.officialTrainingEndDate ?? null,
-    slots:(selectedProgram?.trainingSchedule ?? []).map(slot=>({day:slot.day,startTime:slot.startTime,endTime:slot.endTime,campo:slot.campo ?? null})),
-    changes:changes.map(change=>({id:change.id,status:change.status,location:change.location,
-      originalDate:change.teamId === selectedTeamId ? change.originalDate : null,
-      originalStartTime:change.teamId === selectedTeamId ? change.originalStartTime : null,
-      originalEndTime:change.teamId === selectedTeamId ? change.originalEndTime : null,
-      newDate:change.teamId === selectedTeamId ? change.newDate : change.targetDate,
-      newStartTime:change.teamId === selectedTeamId ? change.newStartTime : change.targetStartTime,
-      newEndTime:change.teamId === selectedTeamId ? change.newEndTime : change.targetEndTime,
-    })),
+    slots:(selectedProgram?.trainingSchedule ?? []).map(slot=>({ ...slot, campo:slot.campo ?? null })),
+    changes:changes.flatMap(change=>{
+      const original = programParticipants(programTeams, change.teamId, change.originalDate, change.originalStartTime).includes(selectedTeamId);
+      if (!original && change.targetTeamId !== selectedTeamId) return [];
+      return [{id:change.id,status:change.status,location:change.location,notes:change.notes,
+      originalDate:original ? change.originalDate : null,
+      originalStartTime:original ? change.originalStartTime : null,
+      originalEndTime:original ? change.originalEndTime : null,
+      newDate:original ? change.newDate : change.targetDate,
+      newStartTime:original ? change.newStartTime : change.targetStartTime,
+      newEndTime:original ? change.newEndTime : change.targetEndTime,
+      }];
+    }),
   };
   const callups = matchRows.length ? await db.select({ matchId:callUpsTable.matchId, id:playersTable.id, firstName:playersTable.firstName, lastName:playersTable.lastName, jerseyNumber:playersTable.jerseyNumber, position:playersTable.position, status:callUpsTable.status }).from(callUpsTable).innerJoin(playersTable,and(eq(playersTable.id,callUpsTable.playerId),eq(playersTable.clubId,clubId))).where(inArray(callUpsTable.matchId,matchRows.map(match=>match.id))).orderBy(asc(playersTable.lastName)) : [];
   const coachCallups = callups.filter(callup=>!["available","unavailable","availability","absent","declined","not_called"].includes(callup.status.toLowerCase()));

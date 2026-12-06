@@ -59,7 +59,21 @@ module.exports = async ({ pg, base, call }) => {
   const training = familyCalendar.data.filter(item => item.date === familyDate);
   assert.equal(training.length, 1);
   assert.equal(training[0].status, "cancelled");
+  assert.equal(training[0].changeReason, "Chiusura di prova");
+  const managerCalendar = await call("/dirigenti/overview?teamId=11", { "x-role": "team_manager" });
+  assert.equal(managerCalendar.status, 200);
+  assert.equal(managerCalendar.data.trainingCalendar.changes.find(change => change.originalDate === familyDate)?.notes, "Chiusura di prova");
   assert.equal(training[0].parentAvailabilityLocked, true);
   assert.ok(familyCalendar.data.some(item => item.date > familyDate && item.status !== "cancelled"));
+  const movedDate = new Date(Date.parse(nextDate + "T12:00:00Z") + 7 * 86400000).toISOString().slice(0, 10);
+  const destination = new Date(Date.parse(movedDate + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+  await pg.query(
+    "INSERT INTO training_calendar_overrides(club_id,team_id,original_date,original_start_time,original_end_time,status,new_date,new_start_time,new_end_time,notes) VALUES(1,11,$1,'17:30','19:00','moved',$2,'16:00','17:30','Allerta arancione')",
+    [movedDate, destination],
+  );
+  const moved = (await call("/parent/training")).data;
+  assert.equal(moved.find(item => item.date === movedDate)?.status, "relocated");
+  assert.equal(moved.find(item => item.date === movedDate)?.changeReason, "Allerta arancione");
+  assert.equal(moved.find(item => item.date === destination)?.startTime, "16:00");
   console.log("PASS training closure: permission, preview, period, shared teams, atomic save, and safe retry");
 };

@@ -1,10 +1,11 @@
+import { GeneralCalendarMonth } from "@/components/calendar/GeneralCalendarMonth";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { ParentTournamentCard, parentTournamentDays, type ParentTournament } from "@/components/parent-tournament-card";
 import {ScrollableSelect} from "@/components/ui/scrollable-select";
 import {MatchRotationComparison} from "@/components/calendar/MatchRotationComparison";
 import { useEffect, useState } from "react";
 import type { ParentActivity, ParentTrainingActivity } from "@workspace/api-zod";
-import { CheckCircle2, ChevronLeft, ChevronRight, Lock, MapPin, Shirt, Trophy, XCircle } from "lucide-react";
+import { CheckCircle2, Lock, MapPin, Shirt, Trophy, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -63,26 +64,6 @@ function startOfMonth(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
 
-function addMonths(date: Date, amount: number) {
-  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
-}
-
-function buildCalendarDays(monthDate: Date) {
-  const first = startOfMonth(monthDate);
-  const mondayOffset = (first.getDay() + 6) % 7;
-  const gridStart = new Date(first);
-  gridStart.setDate(first.getDate() - mondayOffset);
-
-  return Array.from({ length: 42 }, (_, index) => {
-    const day = new Date(gridStart);
-    day.setDate(gridStart.getDate() + index);
-    return day;
-  });
-}
-
-function monthTitle(date: Date) {
-  return date.toLocaleDateString("it-IT", { month: "long", year: "numeric" });
-}
 
 function matchCallupLabel(match: any) {
   const ownCallup = Array.isArray(match.callUps)
@@ -353,9 +334,11 @@ function TrainingScheduleCard({ session, onUpdated }: { session: any; onUpdated:
             </p>
           )}
         </div>
-        {session.status === "cancelled" ? <Badge variant="destructive">Annullato</Badge> : <Badge variant="outline">Calendario</Badge>}
+        {session.status === "cancelled" ? <Badge className="bg-red-600 text-white">Annullato</Badge> : <Badge variant="outline">{session.status === "relocated" ? "Spostato" : "Calendario"}</Badge>}
       </div>
-      {session.parentPlayerId && session.status !== "cancelled" && (
+      {session.changeReason && <p className="mt-2 whitespace-pre-line break-words text-sm">{session.changeReason}</p>}
+      {session.changeDestination && <p className="mt-1 text-sm text-muted-foreground">{session.changeDestination}</p>}
+      {session.parentPlayerId && !["cancelled", "relocated"].includes(session.status) && (
         <TrainingAvailability
           session={session}
           onUpdated={onUpdated}
@@ -421,7 +404,6 @@ export default function ParentAttendance() {
   const [loading, setLoading] = useState(true);
   const [selectedDateKey, setSelectedDateKey] = useState(dateKey(new Date()));
   const [visibleMonth, setVisibleMonth] = useState(startOfMonth(new Date()));
-  const calendarDays = buildCalendarDays(visibleMonth);
   const trainingByDay = training.reduce<Record<string, any[]>>((acc, session) => {
     const key = dateKey(session.scheduledAt);
     if (!key) return acc;
@@ -506,68 +488,19 @@ export default function ParentAttendance() {
         <p className="mt-1 text-sm text-muted-foreground">Allenamenti, partite, disponibilità e riepiloghi di tuo figlio in un solo calendario.</p>
       </div>
 
-      <div className="rounded-2xl border bg-card p-4">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <Button type="button" variant="outline" size="icon" onClick={() => setVisibleMonth((current) => addMonths(current, -1))}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <div className="text-center">
-            <h2 className="text-base font-semibold capitalize">{monthTitle(visibleMonth)}</h2>
-            <p className="text-xs text-muted-foreground">Tocca una data per vedere allenamenti, partite e appuntamenti.</p>
-          </div>
-          <Button type="button" variant="outline" size="icon" onClick={() => setVisibleMonth((current) => addMonths(current, 1))}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-muted-foreground">
-          {["L", "M", "M", "G", "V", "S", "D"].map((day, index) => <div key={index}>{day}</div>)}
-        </div>
-
-        <div className="mt-2 grid grid-cols-7 gap-1">
-          {calendarDays.map((day) => {
-            const key = dateKey(day);
-            const sessions = trainingByDay[key] ?? [];
-            const dayMatches = matchesByDay[key] ?? [];
-            const isSelected = key === selectedDateKey;
-            const isCurrentMonth = day.getMonth() === visibleMonth.getMonth();
-            const hasCancellation = sessions.some(session => session.status === "cancelled");
-            const hasTraining = sessions.some(session => session.status !== "cancelled") || history.some(item => dateKey(item.scheduledAt) === key);
-            const hasTournament = tournaments.some(t=>parentTournamentDays(t).includes(key));
-            const hasMatch = dayMatches.length > 0 || hasTournament;
-            const hasAppointment = appointments.some(event => appointmentOccursOn(event, day));
-
-            return (
-              <button
-                type="button"
-                key={key}
-                aria-label={day.toLocaleDateString("it-IT") + (hasCancellation ? ", allenamento annullato" : "") + (hasTournament ? ", torneo" : "") + (hasAppointment ? ", appuntamento" : "")}
-                aria-pressed={isSelected}
-                onClick={() => setSelectedDateKey(key)}
-                className={[
-                  "min-h-14 rounded-xl border p-1 text-left transition-colors",
-                  isSelected ? "border-primary bg-primary/10" : "border-transparent bg-muted/30 hover:border-primary/40",
-                  isCurrentMonth ? "opacity-100" : "opacity-40",
-                ].join(" ")}
-              >
-                <span className="block text-xs font-semibold">{day.getDate()}</span>
-                <span className="mt-2 flex gap-1">
-                  {hasCancellation && <span className="block h-1.5 w-1.5 rounded-full bg-destructive" />}
-                  {hasTraining && <span className="block h-1.5 w-1.5 rounded-full bg-emerald-500" />}
-                  {hasMatch && <span className="block h-1.5 w-1.5 rounded-full bg-amber-500" />}
-                  {hasAppointment && <span className="block h-1.5 w-1.5 rounded-full bg-sky-500" />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Allenamento</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-destructive" /> Annullato</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Partita</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-500" /> Appuntamento</span>
-        </div>
-      </div>
+      <GeneralCalendarMonth month={visibleMonth} selected={selectedDateKey} onMonth={setVisibleMonth} onDay={setSelectedDateKey}
+        eventsOn={(day, key) => {
+          const sessions = trainingByDay[key] ?? [];
+          const cancelled = sessions.some(session => session.status === "cancelled");
+          const relocated = sessions.some(session => session.status === "relocated");
+          return {
+            cancelled, relocated,
+            training: sessions.some(session => !["cancelled", "relocated"].includes(session.status))
+              || (!cancelled && !relocated && history.some(item => dateKey(item.scheduledAt) === key)),
+            match: Boolean(matchesByDay[key]?.length) || tournaments.some(t => parentTournamentDays(t).includes(key)),
+            appointment: appointments.some(event => appointmentOccursOn(event, day)),
+          };
+        }} />
 
       <div className="space-y-3">
         <div>

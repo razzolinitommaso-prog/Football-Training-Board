@@ -438,7 +438,7 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
     const teamPlayers = await db.select().from(playersTable)
       .where(and(eq(playersTable.clubId, clubId), inArray(playersTable.teamId, rosterTeamIds)))
       .orderBy(asc(playersTable.lastName), asc(playersTable.firstName));
-    const nextTraining = (await parentTrainingCalendarForTeam(team, now)).filter(row => row.status !== "cancelled").slice(0, 1);
+    const nextTraining = (await parentTrainingCalendarForTeam(team, now)).filter(row => !["cancelled", "relocated"].includes(String(row.status))).slice(0, 1);
     const nextMatch = await db.select().from(matchesTable)
       .where(and(eq(matchesTable.clubId, clubId), eq(matchesTable.teamId, team.id), gte(matchesTable.date, now)))
       .orderBy(asc(matchesTable.date)).limit(1);
@@ -453,7 +453,7 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
       .where(and(eq(playersTable.clubId, clubId), eq(playersTable.teamId, team.id)))
       .orderBy(asc(playersTable.lastName));
 
-    const nextTraining = (await parentTrainingCalendarForTeam(team, now)).filter(row => row.status !== "cancelled").slice(0, 1);
+    const nextTraining = (await parentTrainingCalendarForTeam(team, now)).filter(row => !["cancelled", "relocated"].includes(String(row.status))).slice(0, 1);
 
     const nextMatch = await db.select().from(matchesTable)
       .where(and(eq(matchesTable.clubId, clubId), eq(matchesTable.teamId, team.id), gte(matchesTable.date, now)))
@@ -477,11 +477,10 @@ async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect
   const cancelledSessions = sessions.filter(session => ["cancelled", "canceled"].includes(session.status));
   const calendarTeamIds = [...new Set([team.id, ...(team.trainingSchedule ?? []).flatMap(slot => slot.jointTeamId ? [slot.jointTeamId] : []),
     ...cancelledSessions.flatMap(session => session.teamId ? [session.teamId] : [])])];
-  const cancellations = await db.select({
-    teamId: overrides.teamId, date: overrides.originalDate,
-    startTime: overrides.originalStartTime, endTime: overrides.originalEndTime,
-  }).from(overrides).where(and(eq(overrides.clubId, team.clubId), eq(overrides.status, "cancelled"), inArray(overrides.teamId, calendarTeamIds),
-    gte(overrides.originalDate, from), lte(overrides.originalDate, to)));
+  const changes = await db.select().from(overrides).where(and(eq(overrides.clubId, team.clubId), or(inArray(overrides.teamId, calendarTeamIds), eq(overrides.targetTeamId, team.id)),
+    or(and(gte(overrides.originalDate, from), lte(overrides.originalDate, to)),
+      and(gte(overrides.newDate, from), lte(overrides.newDate, to)),
+      and(gte(overrides.targetDate, from), lte(overrides.targetDate, to)))));
   const activeSessions = sessions.filter(session => !cancelledSessions.includes(session));
   const principles = new Map(activeSessions.flatMap(session => {
     const principle = parentTrainingType(session.objectives);
@@ -493,12 +492,40 @@ async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect
       : String(row.id);
     return [String(row.id), { ...row, trainingType: principles.get(occurrence) ?? null }];
   }));
-  for (const item of cancellations) {
+  for (const change of changes.sort((a, b) => Number(a.status === "cancelled") - Number(b.status === "cancelled"))) {
+    const item = { teamId: change.teamId, date: change.originalDate, startTime: change.originalStartTime, endTime: change.originalEndTime };
+    const relatesToOriginal = programParticipants([team], item.teamId, item.date, item.startTime).includes(team.id);
+    const joinedDestination = change.status === "joined" && change.targetTeamId === team.id;
+    const destinationDate = change.newDate ?? change.targetDate;
+    const destinationTime = change.newStartTime ?? change.targetStartTime;
     const id = `${team.id}-${item.date}-${item.startTime}`;
     const shared = cancelledSessions.some(session => session.teamId === item.teamId && parentTrainingOccurrence(team.id, session.scheduledAt) === id);
-    if (!shared && !programParticipants([team], item.teamId, item.date, item.startTime).includes(team.id)) continue;
+    const relates = relatesToOriginal || shared;
+    if (!relates && !joinedDestination) continue;
+    const original = calendar.get(id);
+    if (change.status === "note") {
+      if (original && relates) calendar.set(id, { ...original, changeReason: change.notes, campo: change.location ?? original.campo });
+      continue;
+    }
+    const cancelled = change.status === "cancelled";
+    if (!cancelled && destinationDate && destinationTime && destinationDate >= from && destinationDate <= to) {
+      const destinationId = `${team.id}-${destinationDate}-${destinationTime}`;
+      const destination = calendar.get(destinationId);
+      calendar.set(destinationId, {
+        ...destination, id: destinationId, teamId: team.id, teamName: team.name,
+        title: change.status === "joined" ? "Allenamento congiunto" : "Allenamento riprogrammato",
+        status: "scheduled", date: destinationDate, startTime: destinationTime,
+        endTime: change.newEndTime ?? change.targetEndTime, scheduledAt: `${destinationDate}T${destinationTime}:00`,
+        changeReason: change.notes, campo: change.location ?? destination?.campo ?? null,
+      });
+      if (destinationId === id) continue;
+    }
+    if (!relates || item.date < from || item.date > to) continue;
     calendar.set(id, {
-      id, source: "team_training_schedule", title: "Allenamento annullato", status: "cancelled",
+      id, source: "team_training_schedule", title: cancelled ? "Allenamento annullato" : "Allenamento spostato",
+      status: cancelled ? "cancelled" : "relocated", changeReason: change.notes,
+      changeDestination: !cancelled && destinationDate && destinationTime
+        ? `Nuovo appuntamento · ${destinationDate.split("-").reverse().join("/")} alle ${destinationTime}` : null,
       teamId: team.id, teamName: team.name, date: item.date, startTime: item.startTime, endTime: item.endTime,
       scheduledAt: `${item.date}T${item.startTime}:00`,
     });
@@ -563,7 +590,7 @@ router.get("/parent/training", requireParentSession, async (req, res): Promise<v
         }
         : null,
       parentAvailabilityDeadline: deadline.toISOString(),
-      parentAvailabilityLocked: row.status === "cancelled" || now > deadline,
+      parentAvailabilityLocked: ["cancelled", "relocated"].includes(String(row.status)) || now > deadline,
     };
   }));
 });
@@ -604,8 +631,8 @@ router.patch("/parent/training-availability/:sessionId/:playerId", requireParent
     res.status(404).json({ error: "Allenamento non trovato nel calendario generale" }); return;
   }
 
-  if (occurrence.status === "cancelled") {
-    res.status(409).json({ error: "Allenamento annullato" }); return;
+  if (["cancelled", "relocated"].includes(String(occurrence.status))) {
+    res.status(409).json({ error: "Allenamento annullato o spostato" }); return;
   }
   const scheduledAt = new Date(String(occurrence.scheduledAt));
   if (new Date() > parentTrainingAvailabilityDeadline(scheduledAt)) {

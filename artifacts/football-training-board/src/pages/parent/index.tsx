@@ -1,39 +1,16 @@
+import { DashboardNextEvent } from "@/components/dashboard/DashboardNextEvent";
+import { DashboardShortcut } from "@/components/dashboard/DashboardShortcut";
 import {ExportFileLink} from "@/components/export-file-link";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck, type LucideIcon } from "lucide-react";
+import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck } from "lucide-react";
 import { withApi } from "@/lib/api-base";
-import { cn } from "@/lib/utils";
 
 async function apiFetch(path: string) {
   const res = await fetch(withApi(`/api${path}`), { credentials: "include" });
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
-}
-
-function ParentShortcut({ href, icon: Icon, title, summary, iconColor = "text-primary", tone }: {
-  href: string;
-  icon: LucideIcon;
-  title: string;
-  summary: string;
-  iconColor?: string;
-  tone?: "danger" | "warning";
-}) {
-  return (
-    <Link href={href} className={cn(
-      "flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-4",
-      tone === "danger" && "border-red-500/30 bg-red-500/5",
-      tone === "warning" && "border-amber-500/30 bg-amber-500/5",
-    )}>
-      <div className="flex items-center justify-between gap-2">
-        <Icon className={cn("h-5 w-5 shrink-0", iconColor)} aria-hidden="true" />
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </div>
-      <span className="text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{title}</span>
-      <span className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{summary}</span>
-    </Link>
-  );
 }
 
 export default function ParentDashboard() {
@@ -103,7 +80,7 @@ export default function ParentDashboard() {
   const childName = primaryChild
     ? `${primaryChild.firstName ?? ""} ${primaryChild.lastName ?? ""}`.trim()
     : "";
-  const upcomingTraining = training.filter(t => t.status !== "cancelled" && new Date(t.scheduledAt) >= now).slice(0, 1)[0];
+  const upcomingTraining = training.filter(t => !["cancelled", "relocated"].includes(t.status) && new Date(t.scheduledAt) >= now).slice(0, 1)[0];
   const upcomingMatch = matches.filter(m => new Date(m.date) >= now).slice(0, 1)[0];
   const upcomingExtraEvent = extraEvents
     .map((event) => ({ ...event, at: new Date(`${event.dateFrom}T${event.startTime || "00:00"}:00`) }))
@@ -124,27 +101,27 @@ export default function ParentDashboard() {
       </div>
 
       <nav aria-label="Scorciatoie area genitori" className="grid auto-rows-fr grid-cols-2 gap-3">
-        <ParentShortcut href="/parent/children" icon={Users} title={teams.length === 1 ? "Squadra" : "Squadre"}
+        <DashboardShortcut href="/parent/children" icon={Users} title={teams.length === 1 ? "Squadra" : "Squadre"}
           summary={`${teams.length} · ${totalPlayers} atleti`} />
-        <ParentShortcut href="/parent/player-card" icon={User} title="Stato figlio"
+        <DashboardShortcut href="/parent/player-card" icon={User} title="Stato figlio"
           summary={[childStatus.label, childName].filter(Boolean).join(" · ")}
           tone={childStatus.tone === "danger" ? "danger" : undefined}
           iconColor={childStatus.tone === "danger" ? "text-red-600 dark:text-red-400" : undefined} />
-        <ParentShortcut href="/parent/callups" icon={UserCheck} title="Convocazioni"
+        <DashboardShortcut href="/parent/callups" icon={UserCheck} title="Convocazioni"
           summary={`${callups.length} totali`}
           tone={pendingCallups.length ? "warning" : undefined} />
-        <ParentShortcut href="/parent/presenze" icon={UserCheck} title="Presenze" summary="Riepilogo e totali della stagione" />
-        <ParentShortcut href="/parent/attendance" icon={CalendarDays} title="Calendario generale" summary="Allenamenti, partite e presenze" />
-        <ParentShortcut href="/parent/communications" icon={MessageSquare} title="Comunicazioni" summary="Messaggi della società"
+        <DashboardShortcut href="/parent/presenze" icon={UserCheck} title="Presenze" summary="Riepilogo e totali della stagione" />
+        <DashboardShortcut href="/parent/attendance" icon={CalendarDays} title="Calendario generale" summary="Allenamenti, partite e presenze" />
+        <DashboardShortcut href="/parent/communications" icon={MessageSquare} title="Comunicazioni" summary="Messaggi della società"
           iconColor="text-blue-600 dark:text-blue-400" />
-        <ParentShortcut href="/parent/payments" icon={Banknote} title="Pagamenti" summary={`${pendingPayments.length} in sospeso`}
+        <DashboardShortcut href="/parent/payments" icon={Banknote} title="Pagamenti" summary={`${pendingPayments.length} in sospeso`}
           tone={pendingPayments.length ? "danger" : undefined}
           iconColor={pendingPayments.length ? "text-red-600 dark:text-red-400" : undefined} />
-        <ParentShortcut href="/parent/documents" icon={FileText} title="Documenti" summary={`${documents.length} disponibili`}
+        <DashboardShortcut href="/parent/documents" icon={FileText} title="Documenti" summary={`${documents.length} disponibili`}
           iconColor="text-blue-600 dark:text-blue-400" />
-        <ParentShortcut href="/parent/kit" icon={Package} title="Kit" summary={`${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
+        <DashboardShortcut href="/parent/kit" icon={Package} title="Kit" summary={`${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
           iconColor="text-purple-600 dark:text-purple-400" />
-        <ParentShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
+        <DashboardShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
           iconColor="text-amber-700 dark:text-amber-400" />
       </nav>
 
@@ -162,40 +139,10 @@ export default function ParentDashboard() {
         </Link>
       )}
 
-      {upcomingTraining && (
-        <Link href="/parent/attendance" className="block">
-        <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer">
-          <div className="flex items-center gap-2 mb-3">
-            <CalendarDays className="w-4 h-4 text-primary" />
-            <span className="font-semibold text-sm">Prossimo Allenamento</span>
-          </div>
-          <p className="font-medium">{upcomingTraining.title}</p>
-          {upcomingTraining.teamName && <p className="text-sm text-muted-foreground">{upcomingTraining.teamName}</p>}
-          <p className="text-sm text-primary mt-1">
-            {new Date(upcomingTraining.scheduledAt).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
-          </p>
-          <p className="text-xs text-muted-foreground mt-2">Apri il calendario generale della squadra.</p>
-        </div>
-        </Link>
-      )}
-
-      {upcomingMatch && (
-        <div className="bg-card border rounded-xl p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Trophy className="w-4 h-4 text-amber-500" />
-            <span className="font-semibold text-sm">Prossima Partita</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium">vs {upcomingMatch.opponent}</p>
-              {upcomingMatch.teamName && <p className="text-sm text-muted-foreground">{upcomingMatch.teamName}</p>}
-              <p className="text-sm text-amber-500 mt-1">
-                {new Date(upcomingMatch.date).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {upcomingTraining && <DashboardNextEvent kind="training" title={upcomingTraining.title} team={upcomingTraining.teamName}
+        date={upcomingTraining.scheduledAt} href="/parent/attendance" />}
+      {upcomingMatch && <DashboardNextEvent kind="match" title={`vs ${upcomingMatch.opponent}`} team={upcomingMatch.teamName}
+        date={upcomingMatch.date} />}
 
       {upcomingExtraEvent && (
         <div className="bg-card border rounded-xl p-4">
