@@ -39,5 +39,18 @@ module.exports = async ({ pg, base, call }) => {
   assert.deepEqual(sessions.rows.map(row => row.status), ["cancelled", "scheduled", "scheduled"]);
   assert.equal((await send("secretary", { ...body, confirmation: preview.data.signature })).status, 409);
   assert.equal((await pg.query("SELECT id FROM club_notifications")).rows.length, 1);
+  const familyDate = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10);
+  const familyBody = { ...body, from: familyDate, to: familyDate };
+  const weekday = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"][new Date(familyDate).getUTCDay()];
+  await pg.query("UPDATE teams SET training_schedule=$1::jsonb WHERE id=11", [JSON.stringify([{ day:weekday, startTime:"17:30", endTime:"19:00" }])]);
+  const familyPreview = await send("secretary", familyBody);
+  assert.equal((await send("secretary", { ...familyBody, confirmation:familyPreview.data.signature })).status, 200);
+  const familyCalendar = await call("/parent/training");
+  assert.equal(familyCalendar.status, 200, JSON.stringify(familyCalendar.data));
+  const training = familyCalendar.data.filter(item => item.date === familyDate);
+  assert.equal(training.length, 1);
+  assert.equal(training[0].status, "cancelled");
+  assert.equal(training[0].parentAvailabilityLocked, true);
+  assert.ok(familyCalendar.data.some(item => item.date > familyDate && item.status !== "cancelled"));
   console.log("PASS training closure: permission, preview, period, shared teams, atomic save, and safe retry");
 };

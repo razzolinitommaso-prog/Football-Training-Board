@@ -349,9 +349,9 @@ function TrainingScheduleCard({ session, onUpdated }: { session: any; onUpdated:
             </p>
           )}
         </div>
-        <Badge variant="outline">Calendario</Badge>
+        {session.status === "cancelled" ? <Badge variant="destructive">Annullato</Badge> : <Badge variant="outline">Calendario</Badge>}
       </div>
-      {session.parentPlayerId && (
+      {session.parentPlayerId && session.status !== "cancelled" && (
         <TrainingAvailability
           session={session}
           onUpdated={onUpdated}
@@ -533,7 +533,8 @@ export default function ParentAttendance() {
             const dayMatches = matchesByDay[key] ?? [];
             const isSelected = key === selectedDateKey;
             const isCurrentMonth = day.getMonth() === visibleMonth.getMonth();
-            const hasTraining = sessions.length > 0 || history.some(item => dateKey(item.scheduledAt) === key);
+            const hasCancellation = sessions.some(session => session.status === "cancelled");
+            const hasTraining = sessions.some(session => session.status !== "cancelled") || history.some(item => dateKey(item.scheduledAt) === key);
             const hasTournament = tournaments.some(t=>parentTournamentDays(t).includes(key));
             const hasMatch = dayMatches.length > 0 || hasTournament;
             const hasAppointment = appointments.some(event => appointmentOccursOn(event, day));
@@ -542,7 +543,7 @@ export default function ParentAttendance() {
               <button
                 type="button"
                 key={key}
-                aria-label={day.toLocaleDateString("it-IT") + (hasTournament ? ", torneo" : "") + (hasAppointment ? ", appuntamento" : "")}
+                aria-label={day.toLocaleDateString("it-IT") + (hasCancellation ? ", allenamento annullato" : "") + (hasTournament ? ", torneo" : "") + (hasAppointment ? ", appuntamento" : "")}
                 aria-pressed={isSelected}
                 onClick={() => setSelectedDateKey(key)}
                 className={[
@@ -553,6 +554,7 @@ export default function ParentAttendance() {
               >
                 <span className="block text-xs font-semibold">{day.getDate()}</span>
                 <span className="mt-2 flex gap-1">
+                  {hasCancellation && <span className="block h-1.5 w-1.5 rounded-full bg-destructive" />}
                   {hasTraining && <span className="block h-1.5 w-1.5 rounded-full bg-emerald-500" />}
                   {hasMatch && <span className="block h-1.5 w-1.5 rounded-full bg-amber-500" />}
                   {hasAppointment && <span className="block h-1.5 w-1.5 rounded-full bg-sky-500" />}
@@ -563,6 +565,7 @@ export default function ParentAttendance() {
         </div>
         <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Allenamento</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-destructive" /> Annullato</span>
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Partita</span>
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-500" /> Appuntamento</span>
         </div>

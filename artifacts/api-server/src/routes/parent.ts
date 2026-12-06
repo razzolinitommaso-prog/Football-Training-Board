@@ -7,7 +7,8 @@ import { parseDocumentUpload } from "../lib/document-upload";
 import { parentKitRows } from "../lib/warehouse-kit";
 import {buildMatchRotationSummary,parentPublicMatch,defaultRotationCapacity} from "@workspace/api-zod";
 import { trainingLocalDate, trainingSlotOnDate } from "@workspace/api-zod";
-import { activeTrainingGroup } from "../lib/joint-training-program";
+import { ensureTrainingCalendarOverridesTable } from "./training-calendar-overrides";
+import { activeTrainingGroup, programParticipants } from "../lib/joint-training-program";
 import { calendarParentMessage } from "../lib/parent-calendar-communication";
 import { sessionTeamScope, sessionTeamIds } from "../lib/session-team-scope";
 import { overlaySharedTrainingRows, trainingReplyMatches } from "@workspace/api-zod";
@@ -19,7 +20,7 @@ import { normalizeParentAccessCode, validateParentAccessCode } from "@workspace/
 import bcrypt from "bcryptjs";
 import {
   pool, db, clubsTable, playersTable, teamsTable,
-  trainingSessionsTable, matchesTable, callUpsTable,
+  trainingSessionsTable, trainingCalendarOverridesTable, matchesTable, callUpsTable,
   trainingAttendancesTable, equipmentAssignmentsTable,
   playerPaymentsTable, playerDocumentsTable,
   platformAnnouncementsTable, parentNotificationsTable,
@@ -437,7 +438,7 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
     const teamPlayers = await db.select().from(playersTable)
       .where(and(eq(playersTable.clubId, clubId), inArray(playersTable.teamId, rosterTeamIds)))
       .orderBy(asc(playersTable.lastName), asc(playersTable.firstName));
-    const nextTraining = generateParentTrainingCalendar(team, now).slice(0, 1);
+    const nextTraining = (await parentTrainingCalendarForTeam(team, now)).filter(row => row.status !== "cancelled").slice(0, 1);
     const nextMatch = await db.select().from(matchesTable)
       .where(and(eq(matchesTable.clubId, clubId), eq(matchesTable.teamId, team.id), gte(matchesTable.date, now)))
       .orderBy(asc(matchesTable.date)).limit(1);
@@ -452,7 +453,7 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
       .where(and(eq(playersTable.clubId, clubId), eq(playersTable.teamId, team.id)))
       .orderBy(asc(playersTable.lastName));
 
-    const nextTraining = generateParentTrainingCalendar(team, now).slice(0, 1);
+    const nextTraining = (await parentTrainingCalendarForTeam(team, now)).filter(row => row.status !== "cancelled").slice(0, 1);
 
     const nextMatch = await db.select().from(matchesTable)
       .where(and(eq(matchesTable.clubId, clubId), eq(matchesTable.teamId, team.id), gte(matchesTable.date, now)))
@@ -466,8 +467,34 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
 
 async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect,fromDate:Date) {
  const rows=generateParentTrainingCalendar(team,fromDate);
- const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),sql`${trainingSessionsTable.status} NOT IN ('cancelled','canceled')`,sql`${trainingSessionsTable.notes} LIKE '%[FTB_SESSION_TEAMS]%'`,gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+46*86400000))));
- return overlaySharedTrainingRows(rows,sessions,team.id,team.name);
+ const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,status:trainingSessionsTable.status,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),sql`${trainingSessionsTable.notes} LIKE '%[FTB_SESSION_TEAMS]%'`,gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+46*86400000))));
+  await ensureTrainingCalendarOverridesTable();
+  const from = trainingLocalDate(fromDate);
+  const end = new Date(from + "T12:00:00Z");
+  end.setUTCDate(end.getUTCDate() + 44);
+  const to = trainingLocalDate(end);
+  const overrides = trainingCalendarOverridesTable;
+  const cancelledSessions = sessions.filter(session => ["cancelled", "canceled"].includes(session.status));
+  const calendarTeamIds = [...new Set([team.id, ...(team.trainingSchedule ?? []).flatMap(slot => slot.jointTeamId ? [slot.jointTeamId] : []),
+    ...cancelledSessions.flatMap(session => session.teamId ? [session.teamId] : [])])];
+  const cancellations = await db.select({
+    teamId: overrides.teamId, date: overrides.originalDate,
+    startTime: overrides.originalStartTime, endTime: overrides.originalEndTime,
+  }).from(overrides).where(and(eq(overrides.clubId, team.clubId), eq(overrides.status, "cancelled"), inArray(overrides.teamId, calendarTeamIds),
+    gte(overrides.originalDate, from), lte(overrides.originalDate, to)));
+  const activeSessions = sessions.filter(session => !cancelledSessions.includes(session));
+  const calendar = new Map(overlaySharedTrainingRows(rows, activeSessions, team.id, team.name).map(row => [String(row.id), row]));
+  for (const item of cancellations) {
+    const id = `${team.id}-${item.date}-${item.startTime}`;
+    const shared = cancelledSessions.some(session => session.teamId === item.teamId && parentTrainingOccurrence(team.id, session.scheduledAt) === id);
+    if (!shared && !programParticipants([team], item.teamId, item.date, item.startTime).includes(team.id)) continue;
+    calendar.set(id, {
+      id, source: "team_training_schedule", title: "Allenamento annullato", status: "cancelled",
+      teamId: team.id, teamName: team.name, date: item.date, startTime: item.startTime, endTime: item.endTime,
+      scheduledAt: `${item.date}T${item.startTime}:00`,
+    });
+  }
+  return [...calendar.values()].sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt)));
 }
 
 router.get("/parent/training", requireParentSession, async (req, res): Promise<void> => {
@@ -527,7 +554,7 @@ router.get("/parent/training", requireParentSession, async (req, res): Promise<v
         }
         : null,
       parentAvailabilityDeadline: deadline.toISOString(),
-      parentAvailabilityLocked: now > deadline,
+      parentAvailabilityLocked: row.status === "cancelled" || now > deadline,
     };
   }));
 });
@@ -568,6 +595,9 @@ router.patch("/parent/training-availability/:sessionId/:playerId", requireParent
     res.status(404).json({ error: "Allenamento non trovato nel calendario generale" }); return;
   }
 
+  if (occurrence.status === "cancelled") {
+    res.status(409).json({ error: "Allenamento annullato" }); return;
+  }
   const scheduledAt = new Date(String(occurrence.scheduledAt));
   if (new Date() > parentTrainingAvailabilityDeadline(scheduledAt)) {
     res.status(409).json({ error: "La disponibilita puo essere modificata fino all'orario dell'allenamento" }); return;

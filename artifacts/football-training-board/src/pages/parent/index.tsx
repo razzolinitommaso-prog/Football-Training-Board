@@ -103,7 +103,7 @@ export default function ParentDashboard() {
   const childName = primaryChild
     ? `${primaryChild.firstName ?? ""} ${primaryChild.lastName ?? ""}`.trim()
     : "";
-  const upcomingTraining = training.filter(t => new Date(t.scheduledAt) >= now).slice(0, 1)[0];
+  const upcomingTraining = training.filter(t => t.status !== "cancelled" && new Date(t.scheduledAt) >= now).slice(0, 1)[0];
   const upcomingMatch = matches.filter(m => new Date(m.date) >= now).slice(0, 1)[0];
   const upcomingExtraEvent = extraEvents
     .map((event) => ({ ...event, at: new Date(`${event.dateFrom}T${event.startTime || "00:00"}:00`) }))
