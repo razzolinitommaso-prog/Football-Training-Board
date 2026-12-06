@@ -210,23 +210,23 @@ export default function LoginClubPage() {
 
       <header className="mobile-safe-header relative z-10 flex items-center justify-between px-4 pb-5 sm:px-8 sm:py-6">
         <Link href="/">
-          <button className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors text-sm">
+          <button className="flex items-center gap-2 text-slate-300 hover:text-white transition-colors text-sm">
             <ArrowLeft className="w-4 h-4" />
             {t.backToHome}
           </button>
         </Link>
         <div className="flex items-center gap-3">
           {/* Language toggle */}
-          <div className="flex items-center gap-1 rounded-lg border border-white/10 p-1 bg-white/5">
+          <div className="flex items-center gap-1 rounded-lg border border-slate-500 p-1 bg-white/5">
             <button
               onClick={() => setLanguage("en")}
-              className={`px-2 py-0.5 rounded text-xs font-semibold transition-all ${language === "en" ? "bg-emerald-500 text-white" : "text-gray-400 hover:text-white"}`}
+              className={`px-2 py-0.5 rounded text-xs font-semibold transition-all ${language === "en" ? "bg-emerald-700 text-white" : "text-slate-300 hover:text-white"}`}
             >
               🇬🇧 EN
             </button>
             <button
               onClick={() => setLanguage("it")}
-              className={`px-2 py-0.5 rounded text-xs font-semibold transition-all ${language === "it" ? "bg-emerald-500 text-white" : "text-gray-400 hover:text-white"}`}
+              className={`px-2 py-0.5 rounded text-xs font-semibold transition-all ${language === "it" ? "bg-emerald-700 text-white" : "text-slate-300 hover:text-white"}`}
             >
               🇮🇹 IT
             </button>
@@ -248,8 +248,8 @@ export default function LoginClubPage() {
             <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-6">
               <Lock className="w-8 h-8 text-emerald-400" />
             </div>
-            <h1 className="text-3xl font-bold mb-3">{t.findYourClub}</h1>
-            <p className="text-gray-400 leading-relaxed">
+            <h1 className="text-3xl font-bold mb-3 !text-white">{t.findYourClub}</h1>
+            <p className="text-slate-300 leading-relaxed">
               {parentMode
                 ? language === "it"
                   ? "Inserisci il nome del club, la tua e-mail e la password personale."
@@ -277,8 +277,8 @@ export default function LoginClubPage() {
                 className={
                   "min-h-11 rounded-xl border px-4 py-3 font-semibold transition-colors " +
                   (mode === value
-                    ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-400"
-                    : "border-white/10 bg-white/5 text-gray-400")
+                    ? "border-emerald-400 bg-emerald-500/15 text-emerald-200"
+                    : "border-slate-500 bg-white/5 text-slate-300")
                 }
               >
                 {value === "members"
@@ -295,7 +295,7 @@ export default function LoginClubPage() {
             <div>
               <label
                 htmlFor="entry-club-name"
-                className="block text-sm font-medium text-gray-300 mb-2"
+                className="block text-sm font-medium text-slate-200 mb-2"
               >
                 {t.clubNameLabel}
               </label>
@@ -311,7 +311,7 @@ export default function LoginClubPage() {
                   setSelectedParentClub("");
                 }}
                 placeholder="es. ASD Paolo Rossi"
-                className="w-full px-4 py-3.5 rounded-xl bg-white/5 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/20 transition-all text-base"
+                className="w-full px-4 py-3.5 rounded-xl bg-white/5 border border-slate-500 text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/40 transition-all text-base"
                 autoFocus
               />
             </div>
@@ -320,7 +320,7 @@ export default function LoginClubPage() {
               <div>
                 <label
                   htmlFor="entry-club-code"
-                  className="block text-sm font-medium text-gray-300 mb-2"
+                  className="block text-sm font-medium text-slate-200 mb-2"
                 >
                   {t.clubCodeLabel}
                 </label>
@@ -334,7 +334,7 @@ export default function LoginClubPage() {
                   }}
                   placeholder={t.clubCodePlaceholder}
                   maxLength={8}
-                  className="w-full px-4 py-3.5 rounded-xl bg-white/5 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/20 transition-all text-base tracking-widest font-mono"
+                  className="w-full px-4 py-3.5 rounded-xl bg-white/5 border border-slate-500 text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/40 transition-all text-base tracking-widest font-mono"
                 />
               </div>
             )}
@@ -344,7 +344,7 @@ export default function LoginClubPage() {
                   <div>
                     <label
                       htmlFor="entry-parent-club"
-                      className="mb-2 block text-sm font-medium text-gray-300"
+                      className="mb-2 block text-sm font-medium text-slate-200"
                     >
                       {language === "it" ? "Seleziona società" : "Select club"}
                     </label>
@@ -356,7 +356,7 @@ export default function LoginClubPage() {
                         setSelectedParentClub(event.target.value);
                         setError("");
                       }}
-                      className="min-h-12 w-full rounded-xl border border-white/10 bg-[#080d18] px-4 text-base text-white"
+                      className="min-h-12 w-full rounded-xl border border-slate-500 bg-[#080d18] px-4 text-base text-white"
                     >
                       <option value="">
                         {language === "it"
@@ -375,7 +375,7 @@ export default function LoginClubPage() {
                 <div>
                   <label
                     htmlFor="entry-parent-email"
-                    className="mb-2 block text-sm font-medium text-gray-300"
+                    className="mb-2 block text-sm font-medium text-slate-200"
                   >
                     E-mail
                   </label>
@@ -397,13 +397,13 @@ export default function LoginClubPage() {
                         : "Your email"
                     }
                     maxLength={254}
-                    className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3.5 text-base text-white placeholder-gray-500 focus:border-emerald-500/50 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    className="w-full rounded-xl border border-slate-500 bg-white/5 px-4 py-3.5 text-base text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/40"
                   />
                 </div>
-                <div className="[&_button]:text-gray-300 [&_button:hover]:text-white">
+                <div className="[&_button]:text-slate-200 [&_button:hover]:text-white">
                   <label
                     htmlFor="entry-parent-password"
-                    className="mb-2 block text-sm font-medium text-gray-300"
+                    className="mb-2 block text-sm font-medium text-slate-200"
                   >
                     {language === "it"
                       ? "Password personale"
@@ -423,13 +423,13 @@ export default function LoginClubPage() {
                     placeholder={
                       language === "it" ? "La tua password" : "Your password"
                     }
-                    className="h-auto rounded-xl border-white/10 bg-white/5 px-4 py-3.5 text-base text-white placeholder-gray-500 focus-visible:border-emerald-500/50 focus-visible:ring-emerald-500/20"
+                    className="h-auto rounded-xl border-slate-500 bg-white/5 px-4 py-3.5 text-base text-white placeholder:text-slate-400 focus-visible:border-emerald-400 focus-visible:ring-emerald-400/40"
                   />
                 </div>
               </>
             )}
             {error && (
-              <p role="alert" className="text-sm text-red-400">
+              <p role="alert" className="text-sm text-red-300">
                 {error}
               </p>
             )}
@@ -437,7 +437,7 @@ export default function LoginClubPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-base rounded-xl transition-all shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/30 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base rounded-xl transition-all shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/30 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
@@ -479,7 +479,7 @@ export default function LoginClubPage() {
               type="button"
               disabled={loading}
               onClick={() => void firstParentAccess()}
-              className="mt-4 min-h-11 text-left text-sm font-medium text-emerald-400 hover:text-emerald-300"
+              className="mt-4 min-h-11 text-left text-sm font-medium text-emerald-300 hover:text-emerald-200"
             >
               {language === "it"
                 ? "Primo accesso? Accedi con i codici della società"
@@ -488,17 +488,17 @@ export default function LoginClubPage() {
           )}
 
           <div className="mt-8 pt-6 border-t border-white/5 text-center">
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-slate-300">
               {t.dontHaveClub}{" "}
               <Link href="/register">
-                <span className="text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer">
+                <span className="text-emerald-300 hover:text-emerald-200 font-medium cursor-pointer">
                   {t.createOneFree}
                 </span>
               </Link>
             </p>
             <a
               href="/installa.html"
-              className="mt-4 inline-block text-sm font-medium text-emerald-400 hover:text-emerald-300"
+              className="mt-4 inline-block text-sm font-medium text-emerald-300 hover:text-emerald-200"
             >
               {language === "en"
                 ? "Install FTB on your phone"
