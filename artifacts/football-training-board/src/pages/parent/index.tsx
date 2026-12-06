@@ -163,6 +163,16 @@ export default function ParentDashboard() {
             <div className="text-xs text-muted-foreground">Kit</div>
           </div>
         </Link>
+        <Link href="/parent/matches">
+          <div className="h-full cursor-pointer rounded-xl border bg-card p-4 transition-all hover:border-primary/50">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <Trophy className="h-6 w-6 text-amber-500" aria-hidden="true" />
+              <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <div className="text-lg font-bold">Partite</div>
+            <div className="text-xs text-muted-foreground">Calendario e disponibilità</div>
+          </div>
+        </Link>
       </div>
 
       {unreadNotifications.length > 0 && (
@@ -239,16 +249,6 @@ export default function ParentDashboard() {
           )}
         </div>
       )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <Link href="/parent/matches">
-          <div className="bg-card border rounded-xl p-4 hover:border-primary/50 transition-all cursor-pointer flex items-center gap-3">
-            <Trophy className="w-5 h-5 text-amber-400" />
-            <span className="text-sm font-medium">Partite</span>
-            <ChevronRight className="w-4 h-4 text-muted-foreground ml-auto" />
-          </div>
-        </Link>
-      </div>
 
       {teams.length === 0 && (
         <div className="text-center py-12 text-muted-foreground">
