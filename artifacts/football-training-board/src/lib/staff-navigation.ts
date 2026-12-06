@@ -4,7 +4,6 @@ import {
   Users,
   CalendarDays,
   BookOpen,
-  Trophy,
   BarChart3,
   CalendarCheck,
   Layers,
@@ -49,17 +48,8 @@ export function staffNavigation(role: string) {
     });
   if (technical)
     items.push({ label: "Stazioni", url: "/exercises", icon: BookOpen });
-  items.push({
-    label: role === "secretary" ? "Supporto gare" : "Partite",
-    url: role === "secretary" ? "/programmazione-gare" : "/partite",
-    icon: Trophy,
-  });
+  items.push({ label: "Campionati e classifiche", url: "/campionati", icon: BarChart3 });
   if (role !== "secretary") {
-    items.push({
-      label: "Campionati e classifiche",
-      url: "/campionati",
-      icon: BarChart3,
-    });
     items.push({ label: "Presenze", url: "/attendance", icon: CalendarCheck });
   }
   if (

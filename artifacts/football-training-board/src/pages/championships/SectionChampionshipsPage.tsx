@@ -726,7 +726,7 @@ export function LndSyncDialog({
   );
 }
 
-export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBasePath, onClearTeam }: { section: SectionKey; scopeTeamId?: number|null; scopeBasePath?:string; onClearTeam?:()=>void }) {
+export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBasePath, onClearTeam, embedded = false }: { section: SectionKey; scopeTeamId?: number|null; scopeBasePath?:string; onClearTeam?:()=>void; embedded?: boolean }) {
   const {role} = useAuth();
   const workScope = useTechnicalScope();
   const search = useSearch();
@@ -758,16 +758,16 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
     const teamScopeCache = new Map<number, number[]>();
     const enrich = (championship: Championship): Championship => ({ ...championship, groups: championship.groups.map(group => ({ ...group, fixtures: group.fixtures.map(fixture => {
       const match = section !== "prima_squadra" ? resolveChampionshipMatch(fixture, championship, championships, sectionMatches, teams, clubNames, teamScopeCache) : null;
-      return { ...fixture, linkedMatchId: match?.id, linkedTeamId: match?.teamId ?? undefined, matchHref: match?.teamId ? championshipMatchPath(section, match.teamId, match.id, championship.id, group.id) : undefined };
+      return { ...fixture, linkedMatchId: match?.id, linkedTeamId: match?.teamId ?? undefined, matchHref: role !== "secretary" && match?.teamId ? championshipMatchPath(section, match.teamId, match.id, championship.id, group.id) : undefined };
     }) })) });
     const official = championships.map(enrich);
-    const coveredIds = new Set(official.flatMap(item => item.groups.flatMap(group => group.fixtures.filter(fixture => fixture.matchHref).map(fixture => fixture.linkedMatchId!))));
+    const coveredIds = new Set(official.flatMap(item => item.groups.flatMap(group => group.fixtures.filter(fixture => fixture.linkedMatchId).map(fixture => fixture.linkedMatchId!))));
     const fallback = section !== "prima_squadra" || championships.length === 0
       ? buildFallbackChampionships(sectionMatches.filter(match => !coveredIds.has(match.id)), section).map(enrich) : [];
     // Prefer the LND view where it covers the same imported match sheets completely.
     const lndLinks = new Set(official.filter(item => item.sourceProvider === "lnd").flatMap(item => item.groups.flatMap(group => group.fixtures.map(fixture => fixture.linkedMatchId).filter(Boolean))));
-    return [...official.filter(item => item.sourceProvider === "lnd" || !item.groups.length || !item.groups.every(group => group.fixtures.length > 0 && group.fixtures.filter(fixture => fixture.matchHref).length > 0 && group.fixtures.filter(fixture => fixture.matchHref).every(fixture => lndLinks.has(fixture.linkedMatchId)))), ...fallback];
-  }, [championships, sectionMatches, allTeams, club, section]);
+    return [...official.filter(item => item.sourceProvider === "lnd" || !item.groups.length || !item.groups.every(group => group.fixtures.length > 0 && group.fixtures.filter(fixture => fixture.linkedMatchId).length > 0 && group.fixtures.filter(fixture => fixture.linkedMatchId).every(fixture => lndLinks.has(fixture.linkedMatchId)))), ...fallback];
+  }, [championships, sectionMatches, allTeams, club, section, role]);
 
   const groupOptions = displayedChampionships.flatMap(championship => championship.groups.map(group => ({ championship, group, key: `${championship.id}:${group.id}` })))
     .filter(option => !["coach","fitness_coach","athletic_director"].includes(role??"") || teams.some(team=>team.id===option.championship.teamId || !!option.championship.category && [team.name,team.category??""].some(name=>championshipNameKey(name)===championshipNameKey(option.championship.category!)) || option.group.fixtures.some(fixture=>fixture.linkedTeamId===team.id)))
@@ -776,7 +776,7 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
       || option.group.fixtures.some(fixture => fixture.linkedTeamId === requestedTeamId));
   const queryKey = params.has("championshipId") && params.has("groupId") ? `${params.get("championshipId")}:${params.get("groupId")}` : "";
   const activeOption = groupOptions.find(option => option.key === (queryKey || selectedKey)) ?? groupOptions[0] ?? null;
-  const selectedMatch = sectionMatches.find(match => match.id === requestedMatchId && (!requestedTeamId || match.teamId === requestedTeamId) && teams.some(team => team.id === match.teamId));
+  const selectedMatch = role === "secretary" ? undefined : sectionMatches.find(match => match.id === requestedMatchId && (!requestedTeamId || match.teamId === requestedTeamId) && teams.some(team => team.id === match.teamId));
   const basePath = scopeBasePath ?? `/${section.replace(/_/g, "-")}/campionati`;
   const sourceUrl = activeOption?.championship.sourceProvider === "lnd" && /^https:\/\/(?:[a-z0-9-]+\.)*lnd\.it(?:[/:?#]|$)/i.test(activeOption.championship.sourceUrl??"") ? activeOption.championship.sourceUrl : null;
   useEffect(() => {
@@ -793,11 +793,11 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
             <Trophy className="h-5 w-5 text-primary" />
             <Badge variant="secondary">{SECTION_LABELS[section]}</Badge>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">Campionati e Classifiche</h1>
+          {!embedded && <h1 className="text-2xl font-bold tracking-tight">Campionati e Classifiche</h1>}
           <p className="text-sm text-muted-foreground">Calendario completo del girone, prossima giornata, risultati e classifica.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-        {["admin","director","secretary","sporting_director","technical_director"].includes(role??"")&&<Button variant="outline" asChild><Link href={requestedTeam ? `/${section.replace(/_/g,"-")}/calendari/${requestedTeam.id}?phase=campionato&importPdf=federal` : `/${section.replace(/_/g,"-")}/programmazione-gare`}>Calendario FTB / Importa PDF</Link></Button>}
+        {!embedded && ["admin","director","secretary","sporting_director","technical_director"].includes(role??"")&&<Button variant="outline" asChild><Link href={requestedTeam ? `/${section.replace(/_/g,"-")}/calendari/${requestedTeam.id}?phase=campionato&importPdf=federal` : `/${section.replace(/_/g,"-")}/programmazione-gare`}>Calendario FTB / Importa PDF</Link></Button>}
         {sourceUrl && <Button variant="outline" asChild><a href={sourceUrl} target="_blank" rel="noopener noreferrer">Apri fonte LND</a></Button>}
         <Button type="button" className="gap-2" onClick={() => setSyncOpen(true)}>
           <RefreshCw className="h-4 w-4" />

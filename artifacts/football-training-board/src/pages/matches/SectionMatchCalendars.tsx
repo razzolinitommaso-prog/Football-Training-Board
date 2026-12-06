@@ -1185,7 +1185,7 @@ async function apiFetch(url: string, options?: RequestInit) {
   return res.json();
 }
 
-export default function SectionMatchCalendars({ section, programming = false }: { section: string; programming?: boolean }) {
+export default function SectionMatchCalendars({ section, programming = false, canProgram = false, selectedTeamId }: { section: string; programming?: boolean; canProgram?: boolean; selectedTeamId?: number | null }) {
   const workScope = useTechnicalScope();
   const { role, user } = useAuth();
   const [, navigate] = useLocation();
@@ -1219,7 +1219,7 @@ export default function SectionMatchCalendars({ section, programming = false }: 
     [sectionTeams, user?.id],
   );
 
-  const visibleTeams = (isManagement ? sectionTeams : staffTeams).filter(team => !workScope.enabled || workScope.teams.some(allowed=>allowed.id===team.id) && (!workScope.teamId || team.id===workScope.teamId));
+  const visibleTeams = (isManagement ? sectionTeams : staffTeams).filter(team => !workScope.enabled || workScope.teams.some(allowed=>allowed.id===team.id) && (!(selectedTeamId ?? workScope.teamId) || team.id === (selectedTeamId ?? workScope.teamId)));
   const canImportYouthFederalPdf = isManagement && section === "settore_giovanile";
   const visibleTeamIds = useMemo(() => new Set(visibleTeams.map((team) => team.id)), [visibleTeams]);
 
@@ -1467,13 +1467,21 @@ export default function SectionMatchCalendars({ section, programming = false }: 
     return (
       <div className="w-full min-w-0 space-y-5">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
+          <h2 className="text-lg font-semibold flex items-center gap-2">
             <Trophy className="w-6 h-6 text-primary" />
             {programming ? "Programmazione gare" : "Calendari Partite"} — {SECTION_LABEL[section]}
-          </h1>
+          </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            {programming ? "Seleziona un’annata per gestire il calendario FTB, importare il PDF federale, inserire tornei e amichevoli." : "Seleziona un'annata per vedere il calendario gare"}
+            {programming && canProgram ? "Scegli un’annata per programmare gare, tornei e amichevoli. Per il PDF federale, selezionala nel filtro in alto." : "Seleziona un’annata per vedere il calendario gare."}
           </p>
+          {programming && canProgram && visibleTeams.length === 1 && (
+            <Button className="mt-3 gap-2" size="sm" onClick={() =>
+              navigate(teamCalendarPath(visibleTeams[0], true) + "&importPdf=federal")
+            }>
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              Importa PDF federale · {visibleTeams[0].name}
+            </Button>
+          )}
           {section==="scuola_calcio"&&<SchoolLndActions teams={visibleTeams}/>}
           {canImportYouthFederalPdf && (
             <div className="mt-4 flex flex-wrap items-center gap-2">

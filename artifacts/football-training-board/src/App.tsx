@@ -33,7 +33,6 @@ import ParentAccess from "@/pages/parent/access";
 import ParentAdminManagement from "@/pages/parent/admin-management";
 import Dashboard from "@/pages/dashboard";
 import TechnicalDashboard from "@/pages/technical-dashboard";
-import ScopedMatchCalendars from "@/pages/matches/ScopedMatchCalendars";
 import { unifiedStaffRoles } from "@/components/technical-scope";
 import TeamsList from "@/pages/teams/index";
 import TeamDetail from "@/pages/teams/detail";
@@ -70,7 +69,6 @@ import PrimaSquadraPage from "@/pages/prima-squadra/index";
 import SectionCalendar from "@/pages/calendar/SectionCalendar";
 import SeasonTransitionPage from "@/pages/season-transition/index";
 import TeamCalendar from "@/pages/calendari/TeamCalendar";
-import SectionMatchCalendars from "@/pages/matches/SectionMatchCalendars";
 import TechnicalChampionshipsPage from "@/pages/championships/TechnicalChampionshipsPage";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -98,9 +96,9 @@ function ProtectedAppRoutes() {
         <Route path="/technical/dashboard"><ProtectedRoute allowedRoles={["technical_director"]}><Dashboard /></ProtectedRoute></Route>
         <Route path="/technical/matches"><ProtectedRoute allowedRoles={["technical_director"]}><TechnicalDashboard matches /></ProtectedRoute></Route>
         <Route path="/technical/championships"><ProtectedRoute allowedRoles={["technical_director"]}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
-        <Route path="/partite"><ProtectedRoute allowedRoles={unifiedStaffRoles}><ScopedMatchCalendars /></ProtectedRoute></Route>
-        <Route path="/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><ScopedMatchCalendars programming /></ProtectedRoute></Route>
-        <Route path="/campionati"><ProtectedRoute allowedRoles={unifiedStaffRoles.filter(role=>role!=="secretary")}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
+        <Route path="/partite"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
+        <Route path="/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
+        <Route path="/campionati"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
         {["/dirigenti","/dirigenti/calendario","/dirigenti/convocazioni","/dirigenti/squadra","/dirigenti/presenze"].map(path=><Route key={path} path={path}><ProtectedRoute allowedRoles={["team_manager"]}><TeamManagerArea/></ProtectedRoute></Route>)}
         <Route path="/scuola-calcio/dashboard">
           <ProtectedRoute allowedRoles={unifiedStaffRoles}><Dashboard sectionOverride="scuola_calcio" /></ProtectedRoute>
@@ -303,13 +301,13 @@ function ProtectedAppRoutes() {
         </Route>
         <Route path="/scuola-calcio/matches">
           <ProtectedRoute allowedRoles={["admin", "director", "secretary", "sporting_director", "coach", "fitness_coach", "athletic_director", "technical_director"]}>
-            <SectionMatchCalendars section="scuola_calcio" />
+            <TechnicalChampionshipsPage programming />
           </ProtectedRoute>
         </Route>
-        <Route path="/scuola-calcio/campionati"><ProtectedRoute allowedRoles={unifiedStaffRoles.filter(role=>role!=="secretary")}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
-        <Route path="/scuola-calcio/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><SectionMatchCalendars section="scuola_calcio" programming /></ProtectedRoute></Route>
-        <Route path="/settore-giovanile/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><SectionMatchCalendars section="settore_giovanile" programming /></ProtectedRoute></Route>
-        <Route path="/prima-squadra/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><SectionMatchCalendars section="prima_squadra" programming /></ProtectedRoute></Route>
+        <Route path="/scuola-calcio/campionati"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
+        <Route path="/scuola-calcio/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
+        <Route path="/settore-giovanile/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
+        <Route path="/prima-squadra/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
         <Route path="/scuola-calcio/attendance">
           <ProtectedRoute allowedRoles={sectionAttendanceRoles}><AttendancePage section="scuola_calcio" /></ProtectedRoute>
         </Route>
@@ -389,7 +387,7 @@ function ProtectedAppRoutes() {
         </Route>
         <Route path="/prima-squadra/matches">
           <ProtectedRoute allowedRoles={["admin", "director", "secretary", "sporting_director", "coach", "fitness_coach", "athletic_director", "technical_director"]}>
-            <SectionMatchCalendars section="prima_squadra" />
+            <TechnicalChampionshipsPage programming />
           </ProtectedRoute>
         </Route>
         <Route path="/prima-squadra/campionati">

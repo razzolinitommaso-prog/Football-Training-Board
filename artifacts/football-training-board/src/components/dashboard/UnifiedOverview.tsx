@@ -262,7 +262,7 @@ export function UnifiedOverview({
     })
     .sort((a, b) => a.player.lastName.localeCompare(b.player.lastName, "it") || a.player.firstName.localeCompare(b.player.firstName, "it"));
   const programPath =
-    role === "secretary" ? "/programmazione-gare" : "/partite";
+    "/campionati?view=programmazione";
   const stats = [
     {
       title: "Annate",

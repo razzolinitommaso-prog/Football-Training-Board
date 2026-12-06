@@ -76,7 +76,7 @@ const SEZIONE_SUB_ITEMS: SubItem[] = [
 ];
 
 const CHAMPIONSHIP_SUB_ITEM: SubItem = {
-  label: "Campionati",
+  label: "Campionati e classifiche",
   url: "campionati",
   icon: BarChart3,
   roles: ["admin", "presidente", "director", "secretary", "sporting_director", "technical_director", "coach", "fitness_coach", "athletic_director"],
@@ -238,12 +238,11 @@ export function AppSidebar({ rolePreview, onRolePreviewChange, roleLabels }: {
     const subItems = [
       { label: "Cruscotto", url: `${basePath}/dashboard`, icon: LayoutDashboard },
       ...SEZIONE_SUB_ITEMS
-      .filter(s => s.roles.includes(role || "") && !(sectionKey === "settore-giovanile" && s.url === "matches")
+      .filter(s => s.roles.includes(role || "") && s.url !== "matches"
         && !(role === "presidente" && ["training", "exercises"].includes(s.url))
         && !(role === "secretary" && ["teams", "matches", "attendance"].includes(s.url)))
       .map(s => ({ ...s, url: `${basePath}/${s.url}` })),
-      ...(role === "secretary" ? [{label:"Programmazione gare",url:`${basePath}/programmazione-gare`,icon:CalendarDays}] : []),
-      ...(role !== "secretary" && CHAMPIONSHIP_SUB_ITEM.roles.includes(role || "")
+      ...(CHAMPIONSHIP_SUB_ITEM.roles.includes(role || "")
         ? [{ ...CHAMPIONSHIP_SUB_ITEM, url: `${basePath}/${CHAMPIONSHIP_SUB_ITEM.url}` }]
         : []),
     ];

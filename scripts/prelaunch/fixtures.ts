@@ -199,6 +199,18 @@ export async function mockResponse(
     seasonId:70, section:"scuola_calcio", phases:[], teams:[{id:11,name:team.name}],
   }]);
   if(scenario === "tournament-role-layout" && p === "/api/shared-tournaments/700/program") return Response.json({program:[],revision:1});
+  if (scenario === "unified-competitions" && ["/api/teams", "/api/teams/navigation-scope"].includes(p)) {
+    const teams = [
+      { ...team, name: "Primi Calci 1° anno" },
+      { ...team, id: 12, name: "Juniores", category: "Juniores", clubSection: "settore_giovanile" },
+      { ...team, id: 13, name: "Prima Squadra", category: "Prima Squadra", clubSection: "prima_squadra" },
+    ];
+    return Response.json(p === "/api/teams" ? teams : {
+      sections: ["scuola_calcio", "settore_giovanile", "prima_squadra"],
+      teams,
+    });
+  }
+
   if(scenario==="team-display-order" && ["/api/teams","/api/teams/navigation-scope"].includes(p)) {
     const names=['Primi Calci 1° anno','Pulcini 1° anno','Esordienti 1° anno','Piccoli Amici','Primi Calci 2° anno','Pulcini 2° anno','Esordienti 2° anno'];
     const teams=names.map((name,index)=>({...team,id:11+index,name,category:name.split(' ').slice(0,-2).join(' '),ageGroup:name.includes('1°')?'1° anno':'2° anno'}));

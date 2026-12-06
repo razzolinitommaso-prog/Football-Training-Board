@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { withApi } from "@/lib/api-base";
 import {
@@ -79,6 +79,7 @@ export function TechnicalScopeProvider({ children }: { children: ReactNode }) {
     section: loginSection,
   } = useAuth();
   const [location, navigate] = useLocation();
+  const search = useSearch();
   const enabled = unifiedStaffRoles.includes(role ?? "");
   // Keep the existing DT selection and isolate other roles/accounts/clubs.
   const key =
@@ -226,7 +227,9 @@ export function TechnicalScopeProvider({ children }: { children: ReactNode }) {
         /^\/(scuola-calcio|settore-giovanile|prima-squadra)/,
         "",
       );
-      navigate(value ? `/${value.replaceAll("_", "-")}${rest}` : rest);
+      const destination = value ? `/${value.replaceAll("_", "-")}${rest}` : rest;
+      const view = rest === "/campionati" ? new URLSearchParams(search).get("view") : null;
+      navigate(destination + (view === "programmazione" || view === "classifiche" ? "?view=" + view : ""));
     }
   };
   const setSection = (value: string) => {
