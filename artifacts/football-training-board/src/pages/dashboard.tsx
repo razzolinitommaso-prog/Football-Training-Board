@@ -515,6 +515,7 @@ export default function Dashboard({ sectionOverride }: DashboardProps = {}) {
   const dashboardSectionsKey = dashboardSections.join("|");
   const dashboardMembersAreClubWide = dashboardIsClubWide;
   const canPrepareFromDashboardCalendar = nr === "coach" || nr === "fitness_coach" || nr === "athletic_director" || nr === "technical_director";
+  const canEditTrainingCalendar = ["admin", "presidente", "director", "technical_director"].includes(nr);
   const canEditDashboardCalendar = nr === "secretary" || nr === "sporting_director" || nr === "admin" || nr === "director" || nr === "presidente";
 
   const { data: stats, isLoading } = useGetDashboardStats({
@@ -1311,8 +1312,41 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
       });
     });
 
+    // Keep cancellations visible even when the recurring slot is skipped for a joint programme.
+    for (const override of overrideByOccurrence.values()) {
+      if (override.status !== "cancelled" || !allowedTeamIds.has(override.teamId)) continue;
+      const date = combineLocalDateAndTime(new Date(override.originalDate + "T00:00:00"), override.originalStartTime);
+      if (date < monthStart || date > monthEnd) continue;
+      const team = teamById.get(override.teamId);
+      const existing = items.find(item => item.kind === "training" &&
+        item.teamId === override.teamId && item.date.getTime() === date.getTime());
+      if (existing?.kind === "training") {
+        existing.trainingStatus = "cancelled";
+        existing.title = `Allenamento annullato ${team?.name ?? ""}`.trim();
+        existing.trainingOverride = override;
+        existing.trainingNotes = override.notes;
+      } else {
+        items.push({
+          kind: "training",
+          key: `training-cancelled-${override.id}`,
+          date,
+          time: `${override.originalStartTime}-${override.originalEndTime}`,
+          title: `Allenamento annullato ${team?.name ?? ""}`.trim(),
+          subtitle: team?.name ?? "Allenamento annullato",
+          teamId: override.teamId,
+          teamName: team?.name,
+          originalDate: override.originalDate,
+          originalStartTime: override.originalStartTime,
+          originalEndTime: override.originalEndTime,
+          trainingStatus: "cancelled",
+          trainingOverride: override,
+          trainingNotes: override.notes,
+        });
+      }
+    }
+
     const programKeys=new Set<string>();
-    for(let i=items.length-1;i>=0;i--){const item=items[i];if(item.kind!=="training"||!item.teamId||!item.originalDate||!item.originalStartTime)continue;const shared=trainingSessionsForDash.find(session=>session.teamId===item.teamId&&session.notes?.includes("[FTB_PROGRAM_TEAMS]")&&session.status!=="cancelled"&&format(new Date(session.scheduledAt??""),"yyyy-MM-dd|HH:mm")===item.originalDate+"|"+item.originalStartTime);if(!shared)continue;const key=shared.id+"";if(programKeys.has(key)){items.splice(i,1);continue;}programKeys.add(key);item.trainingSession=shared;item.trainingStatus="prepared";item.title="Allenamento congiunto · "+(shared.teamName??item.teamName);}
+    for(let i=items.length-1;i>=0;i--){const item=items[i];if(item.kind!=="training"||item.trainingStatus==="cancelled"||!item.teamId||!item.originalDate||!item.originalStartTime)continue;const shared=trainingSessionsForDash.find(session=>session.teamId===item.teamId&&session.notes?.includes("[FTB_PROGRAM_TEAMS]")&&session.status!=="cancelled"&&format(new Date(session.scheduledAt??""),"yyyy-MM-dd|HH:mm")===item.originalDate+"|"+item.originalStartTime);if(!shared)continue;const key=shared.id+"";if(programKeys.has(key)){items.splice(i,1);continue;}programKeys.add(key);item.trainingSession=shared;item.trainingStatus="prepared";item.title="Allenamento congiunto · "+(shared.teamName??item.teamName);}
     // Keep the saved session on its calendar occurrence so its actions remain available.
     const sessionsBySlot = new Map<string, DashboardTrainingSession | null>();
     for (const session of trainingSessionsForDash) {
@@ -1352,6 +1386,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
       const originalDate = format(sessionDate, "yyyy-MM-dd");
       const originalStartTime = format(sessionDate, "HH:mm");
       const duplicateKey = `${session.teamId}|${originalDate}|${originalStartTime}`;
+      if (overrideByOccurrence.get(duplicateKey)?.status === "cancelled") return;
       if (linkedSessionIds.has(session.id) || generatedTrainingKeys.has(duplicateKey)) return;
       const team = teamById.get(Number(session.teamId));
       items.push({
@@ -1379,6 +1414,8 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
       const targetTeam = dashboardTeams.find((team) => Number(team.id) === targetTeamId);
       if (!targetTeam) return;
       const sourceTeam = dashboardTeams.find((team) => Number(team.id) === Number(override.teamId));
+      const targetOverride = overrideByOccurrence.get(`${targetTeamId}|${override.targetDate}|${override.targetStartTime}`);
+      if (targetOverride?.status === "cancelled") return;
       const targetAt = combineLocalDateAndTime(new Date(`${override.targetDate}T00:00:00`), override.targetStartTime);
       if (targetAt < monthStart || targetAt > monthEnd) return;
       const key = `training-joined-target-${override.id}`;
@@ -3514,7 +3551,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
 
               {selectedCalendarItem.kind === "training" && (
                 <>
-                  {canEditDashboardCalendar && nr !== "secretary" && selectedCalendarItem.teamId && selectedCalendarItem.originalDate && (
+                  {canEditTrainingCalendar && selectedCalendarItem.trainingStatus !== "cancelled" && selectedCalendarItem.teamId && selectedCalendarItem.originalDate && (
                     <div className="rounded-xl border p-3">
                       <p className="mb-3 text-sm font-semibold">Modifica allenamento</p>
                       <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -3724,7 +3761,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                     onClick={() => setLocation(`/training?sessionId=${selectedCalendarItem.trainingSession!.id}`)}>
                     Ospiti in prova
                   </Button>}
-                  {canPrepareFromDashboardCalendar && (
+                  {canPrepareFromDashboardCalendar && selectedCalendarItem.trainingStatus !== "cancelled" && (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <Button
                         type="button"
@@ -3769,7 +3806,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                   </Button>
                 </div>
               )}
-              {selectedCalendarItem.kind === "training" && !canPrepareFromDashboardCalendar && !canEditDashboardCalendar && (
+              {selectedCalendarItem.kind === "training" && !canPrepareFromDashboardCalendar && !canEditTrainingCalendar && (
                 <div className="rounded-xl border bg-muted/30 p-3 text-sm text-muted-foreground">
                   Evento visualizzato dal cruscotto. Le azioni tecniche sono disponibili solo allo staff tecnico.
                 </div>

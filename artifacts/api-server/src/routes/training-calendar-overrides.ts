@@ -16,7 +16,7 @@ import { normalizeSessionRole, resolveAllowedClubSections } from "../lib/club-sc
 const router: IRouter = Router();
 
 const MANAGE_ROLES = ["admin", "presidente", "director", "technical_director"];
-const VIEW_ROLES = [...MANAGE_ROLES, "secretary", "coach", "fitness_coach", "athletic_director"];
+const VIEW_ROLES = [...MANAGE_ROLES, "secretary", "sporting_director", "coach", "fitness_coach", "athletic_director"];
 const SESSION_NOTE_MARKER = "[FTB_TRAINING_CALENDAR]";
 
 async function ensureTrainingCalendarOverridesTable() {
@@ -69,8 +69,8 @@ function normalizeTime(value: unknown): string | null {
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
-function localIso(date: string, time: string) {
-  return new Date(`${date}T${time}:00`);
+function romeCalendarTime(date: string, time: string) {
+  return sql`((${date}::date + ${time}::time) AT TIME ZONE 'Europe/Rome')`;
 }
 
 function appendCalendarNote(existing: string | null | undefined, message: string): string {
@@ -98,8 +98,7 @@ async function syncPreparedSession(params: {
   location?: string | null;
   notes?: string | null;
 }) {
-  const start = localIso(params.originalDate, params.originalStartTime);
-  const end = new Date(start.getTime() + 60 * 60 * 1000);
+  const start = romeCalendarTime(params.originalDate, params.originalStartTime);
   const sessions = await db
     .select()
     .from(trainingSessionsTable)
@@ -107,8 +106,8 @@ async function syncPreparedSession(params: {
       and(
         eq(trainingSessionsTable.clubId, params.clubId),
         eq(trainingSessionsTable.teamId, params.teamId),
-        gte(trainingSessionsTable.scheduledAt, start),
-        lte(trainingSessionsTable.scheduledAt, end),
+        eq(trainingSessionsTable.sessionKind, "regular"),
+        sql`date_trunc('minute', ${trainingSessionsTable.scheduledAt}) = ${start}`,
       ),
     );
   if (sessions.length === 0) return;
@@ -119,7 +118,7 @@ async function syncPreparedSession(params: {
       await db
         .update(trainingSessionsTable)
         .set({
-          scheduledAt: localIso(params.newDate, params.newStartTime),
+          scheduledAt: romeCalendarTime(params.newDate, params.newStartTime),
           location: params.location ?? session.location,
           notes: appendCalendarNote(
             session.notes,
@@ -157,7 +156,7 @@ async function syncPreparedSession(params: {
 router.get("/training-calendar-overrides", requireAuth, async (req, res): Promise<void> => {
   await ensureTrainingCalendarOverridesTable();
   const role = normalizeSessionRole(req.session.role);
-  if (!VIEW_ROLES.includes(role) && !(req.query.calendarTeamId !== undefined && role === "sporting_director")) {
+  if (!VIEW_ROLES.includes(role)) {
     res.status(403).json({ error: "Non autorizzato" });
     return;
   }
