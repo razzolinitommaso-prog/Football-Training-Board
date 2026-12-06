@@ -1,0 +1,201 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { db, playerPaymentsTable, playersTable, warehouseItemsTable } from "@workspace/db";
+import { trainingLocalDate } from "@workspace/api-zod";
+import { normalizeSessionRole, resolveAllowedClubSections } from "../lib/club-scope";
+import { requireAuth } from "../lib/auth";
+import { syncPaymentKitRow } from "../lib/payment-kit";
+import { advanceKitRequestInTransaction, ensureWarehouseKitSchema, KitRequestError, lockKitPlayer, requestKitRowInTransaction } from "../lib/warehouse-kit";
+import { ensurePaymentKitSchema } from "./secretary";
+
+const router: IRouter = Router();
+const staffReaders = ["admin", "presidente", "director", "secretary", "sporting_director", "warehouse_keeper"];
+const readyRoles = ["secretary", "warehouse_keeper"];
+const catalog = warehouseItemsTable;
+const fields = { id:catalog.id, name:catalog.name, code:catalog.code, size:catalog.size, price:catalog.price };
+const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
+const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString().slice(0, 10) === value;
+const catalogScope = (clubId: number) => and(eq(catalog.clubId, clubId), eq(catalog.section, "apparel"),
+  eq(catalog.isActive, 1), sql`${catalog.itemType} NOT IN ('annual_fee','registration_fee','insurance_fee','shuttle_fee')`,
+  sql`${catalog.price} > 0`);
+let storage: Promise<unknown> | undefined;
+function ensureStorage() {
+  return storage ??= db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(73319843)`);
+    await tx.execute(sql`
+      CREATE TABLE IF NOT EXISTS family_kit_orders (
+        id serial PRIMARY KEY,
+        club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+        player_id integer NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        request_key text NOT NULL,
+        item_id integer NOT NULL,
+        item_name text NOT NULL, item_code text NOT NULL, size text,
+        quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 100),
+        original_cents integer NOT NULL CHECK(original_cents > 0),
+        proposed_cents integer CHECK(proposed_cents > 0),
+        due_date date,
+        state text NOT NULL DEFAULT 'processing' CHECK(state IN ('processing','requote','accepted')),
+        payment_id integer UNIQUE REFERENCES player_payments(id) DEFERRABLE INITIALLY DEFERRED,
+        ready_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE(club_id, player_id, request_key)
+      )`);
+  }).catch(error => { storage = undefined; throw error; });
+}
+
+type Order = {
+  id: number; player_id: number; item_id: number; item_name: string; item_code: string;
+  size: string | null; quantity: number; original_cents: number; proposed_cents: number | null;
+  due_date: string | null; ready_at: Date | null; state: "processing" | "requote" | "accepted"; payment_id: number | null;
+};
+function childId(req: Request) {
+  return normalizeSessionRole(req.session.role) === "parent" ? Number(req.session.parentPlayerId) : 0;
+}
+async function staffScope(req: Request) {
+  const sections = await resolveAllowedClubSections(req, undefined);
+  return sections ? sections.length ? sql`p.club_section IN (${sql.join(sections.map(section => sql`${section}`), sql`,`)})` : sql`false` : sql`true`;
+}
+function sendError(res: Response, error: unknown) {
+  if (!(error instanceof KitRequestError)) throw error;
+  res.status(error.status).json({ error: error.message });
+}
+
+router.get("/parent/kit-catalog", requireAuth, async (req, res) => {
+  if (!req.session.clubId || !validId(childId(req))) { res.sendStatus(403); return; }
+  const items = await db.select(fields).from(catalog).where(catalogScope(req.session.clubId)).orderBy(asc(catalog.name), asc(catalog.size));
+  res.json(items.map(({ price, ...item }) => ({ ...item, unitCents: Math.round(Number(price) * 100) })));
+});
+
+router.get(["/parent/kit-orders", "/family-kit-orders"], requireAuth, async (req, res) => {
+  const clubId = req.session.clubId;
+  const parent = req.path.startsWith("/parent/");
+  const playerId = childId(req);
+  const role = normalizeSessionRole(req.session.role);
+  if (!clubId || (parent ? !validId(playerId) : !staffReaders.includes(role))) { res.sendStatus(403); return; }
+  await Promise.all([ensureStorage(), ensureWarehouseKitSchema()]);
+  const scope = parent ? sql`p.id=${playerId}` : await staffScope(req);
+  const result = await db.execute(sql`
+    SELECT o.id, o.item_name AS name, o.size, o.quantity,
+      o.original_cents AS "originalCents", o.proposed_cents AS "proposedCents", o.due_date::text AS "dueDate",
+      concat(p.last_name,' ',p.first_name) AS player,
+      CASE WHEN o.state='accepted' AND coalesce(lines.delivered,0)=o.quantity THEN 'delivered'
+        WHEN o.ready_at IS NOT NULL AND coalesce(lines.covered,0)=o.quantity THEN 'ready'
+        ELSE o.state END AS state,
+      (o.state='accepted' AND coalesce(lines.covered,0)=o.quantity AND coalesce(lines.delivered,0)<o.quantity) AS "canPrepare",
+      coalesce(lines.pending,0)>0 AS "canOrder", coalesce(lines.ordered,0)>0 AS "canReceive",
+      o.created_at AS "createdAt"
+    FROM family_kit_orders o JOIN players p ON p.id=o.player_id AND p.club_id=o.club_id
+    LEFT JOIN LATERAL (
+      SELECT sum(quantity) FILTER (WHERE status='delivered') AS delivered,
+        sum(quantity) FILTER (WHERE status IN ('reserved','arrived','delivered')) AS covered,
+        sum(quantity) FILTER (WHERE status='pending') AS pending, sum(quantity) FILTER (WHERE status='ordered') AS ordered
+      FROM warehouse_kit_requests WHERE club_id=o.club_id AND player_id=o.player_id
+        AND row_key=concat('payment:',o.payment_id) AND archived_at IS NULL
+    ) lines ON true
+    WHERE o.club_id=${clubId} AND ${scope}
+    ORDER BY o.id DESC
+  `);
+  res.json(result.rows);
+});
+
+router.post("/parent/kit-orders", requireAuth, async (req, res) => {
+  const clubId = req.session.clubId;
+  const playerId = childId(req);
+  const { itemId, unitCents, quantity, requestKey } = req.body ?? {};
+  if (!clubId || !validId(playerId)) { res.sendStatus(403); return; }
+  if (!validId(itemId) || !validId(unitCents) || !validId(quantity) || quantity > 100 ||
+    typeof requestKey !== "string" || !/^[0-9a-f-]{36}$/i.test(requestKey)) { res.sendStatus(400); return; }
+  const [player] = await db.select({ id:playersTable.id }).from(playersTable).where(and(eq(playersTable.id, playerId),eq(playersTable.clubId, clubId)));
+  if (!player) { res.sendStatus(403); return; }
+  await ensureStorage();
+  const prior = await db.execute<{id:number}>(sql`SELECT id FROM family_kit_orders
+    WHERE club_id=${clubId} AND player_id=${playerId} AND request_key=${requestKey}`);
+  if (prior.rows[0]) { res.json(prior.rows[0]); return; }
+  const [item] = await db.select(fields).from(catalog).where(and(catalogScope(clubId),eq(catalog.id,itemId)));
+  if (!item || Math.round(Number(item.price)*100) !== unitCents || unitCents * quantity > 2147483647) {
+    res.status(409).json({ error:"Il prezzo o la disponibilità a catalogo sono cambiati. Aggiorna il listino." }); return;
+  }
+  const saved = await db.execute<{id:number}>(sql`
+    INSERT INTO family_kit_orders(club_id,player_id,request_key,item_id,item_name,item_code,size,quantity,original_cents)
+    VALUES (${clubId},${playerId},${requestKey},${item.id},${item.name},${item.code},${item.size},${quantity},${unitCents * quantity})
+    ON CONFLICT(club_id,player_id,request_key) DO UPDATE SET request_key=excluded.request_key
+    RETURNING id`);
+  res.status(201).json(saved.rows[0]);
+});
+
+router.patch(["/parent/kit-orders/:id", "/family-kit-orders/:id"], requireAuth, async (req, res) => {
+  const clubId = req.session.clubId;
+  const role = normalizeSessionRole(req.session.role);
+  const parent = req.path.startsWith("/parent/");
+  const id = Number(req.params.id);
+  const { action, amountCents, dueDate } = req.body ?? {};
+  const warehouseAction = ["ready", "deliver", "ordered", "arrived"].includes(action);
+  if (!clubId || (parent ? !validId(childId(req)) || action !== "confirm" : warehouseAction ? !readyRoles.includes(role) : role !== "secretary" || action !== "review")) {
+    res.sendStatus(403); return;
+  }
+  if (!validId(id) || (!warehouseAction && (!validId(amountCents) || amountCents > 100000000)) ||
+      (action === "review" && dueDate !== null && (typeof dueDate !== "string" || !validDate(dueDate) || dueDate < trainingLocalDate()))) {
+    res.status(400).json({ error:"Controlla importo e scadenza." }); return;
+  }
+  await Promise.all([ensureStorage(),ensureWarehouseKitSchema(),ensurePaymentKitSchema()]);
+  const scope = parent ? sql`p.id=${childId(req)}` : await staffScope(req);
+  try {
+    const result = await db.transaction(async tx => {
+      const { rows:[order] } = await tx.execute<Order>(sql`SELECT o.id, o.player_id, o.item_id, o.item_name, o.item_code, o.size, o.quantity,
+        o.original_cents, o.proposed_cents, o.due_date::text AS due_date, o.ready_at, o.state, o.payment_id
+        FROM family_kit_orders o JOIN players p ON p.id=o.player_id AND p.club_id=o.club_id
+        WHERE o.id=${id} AND o.club_id=${clubId} AND ${scope} FOR UPDATE OF o`);
+      if (!order) throw new KitRequestError(404,"Ordine non trovato.");
+      if (warehouseAction) {
+        if (order.state !== "accepted") throw new KitRequestError(409,"L’ordine deve essere accettato dalla Segreteria.");
+        await lockKitPlayer(tx,clubId,order.player_id);
+        if (action === "ordered" || action === "arrived") {
+          const previous = action === "ordered" ? "pending" : "ordered";
+          const { rows: lines } = await tx.execute<{id:number}>(sql`SELECT id FROM warehouse_kit_requests
+            WHERE club_id=${clubId} AND player_id=${order.player_id} AND row_key=${"payment:" + order.payment_id}
+              AND archived_at IS NULL AND status=${previous}`);
+          for (const line of lines) await advanceKitRequestInTransaction(tx,clubId,line.id,action,[order.player_id]);
+          return { state:"accepted" };
+        }
+        const { rows:[stock] } = await tx.execute<{ quantity:number }>(sql`SELECT coalesce(sum(quantity),0)::integer AS quantity FROM warehouse_kit_requests
+          WHERE club_id=${clubId} AND player_id=${order.player_id} AND row_key=${"payment:" + order.payment_id}
+          AND status IN ('reserved','arrived','delivered') AND archived_at IS NULL`);
+        if (order.state !== "accepted" || stock.quantity !== order.quantity) throw new KitRequestError(409,"L’articolo non è ancora interamente disponibile.");
+        if (action === "deliver") {
+          if (!order.ready_at) throw new KitRequestError(409,"Segna prima l’ordine come pronto per il ritiro.");
+          const { rows: lines } = await tx.execute<{id:number}>(sql`SELECT id FROM warehouse_kit_requests
+            WHERE club_id=${clubId} AND player_id=${order.player_id} AND row_key=${"payment:" + order.payment_id}
+              AND archived_at IS NULL AND status IN ('reserved','arrived')`);
+          for (const line of lines) await advanceKitRequestInTransaction(tx,clubId,line.id,"delivered",[order.player_id]);
+          return { state:"delivered" };
+        }
+        await tx.execute(sql`UPDATE family_kit_orders SET ready_at=now() WHERE id=${id}`);
+        return { state:"ready" };
+      }
+      if (order.state === "accepted") return { state:"accepted" };
+      if (parent && (order.state !== "requote" || order.proposed_cents !== amountCents || order.due_date !== dueDate)) {
+        throw new KitRequestError(409,"La proposta è cambiata. Ricarica l’ordine.");
+      }
+      if (!parent && amountCents !== order.original_cents) {
+        await tx.execute(sql`UPDATE family_kit_orders SET state='requote', proposed_cents=${amountCents}, due_date=${dueDate} WHERE id=${id}`);
+        return { state:"requote" };
+      }
+      const deadline = parent ? order.due_date : dueDate;
+      if (deadline && deadline < trainingLocalDate()) throw new KitRequestError(409,"La scadenza indicata è trascorsa. Contatta la Segreteria.");
+      await lockKitPlayer(tx,clubId,order.player_id);
+      const [payment] = await tx.insert(playerPaymentsTable).values({
+        clubId, playerId:order.player_id, amount:amountCents/100, paymentType:"kit_article", status:"pending",
+        dueDate:deadline, availabilityBlocking:0,
+        description:["Kit",order.item_name,order.size,deadline ? null : "Pagamento alla consegna"].filter(Boolean).join(" · "),
+      }).returning();
+      const { row } = await syncPaymentKitRow(tx,clubId,payment,{id:order.item_id,name:order.item_name,code:order.item_code,size:order.size},{quantity:order.quantity});
+      await requestKitRowInTransaction(tx,clubId,order.player_id,row.key,[order.item_id],order.quantity);
+      await tx.execute(sql`UPDATE family_kit_orders SET state='accepted', proposed_cents=${amountCents},due_date=${deadline},payment_id=${payment.id} WHERE id=${id}`);
+      return { state:"accepted" };
+    });
+    res.json(result);
+  } catch (error) { sendError(res,error); }
+});
+
+export default router;

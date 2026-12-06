@@ -51,6 +51,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--player-event-requests")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as eventRequests} from '../../artifacts/api-server/src/routes/player-event-requests';");
     }
+    if (process.argv.includes("--family-actions")) {
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as familyKitOrders} from '../../artifacts/api-server/src/routes/family-kit-orders';export {default as calendarEvents} from '../../artifacts/api-server/src/routes/calendar-extra-events';");
+    }
     const bundle = path.join(dir, "bundle.cjs");
     if(process.argv.includes("--school-lnd"))fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {championshipRecentResults} from '../../artifacts/football-training-board/src/lib/championship-recent-results';");
     if (process.argv.includes("--member-services")) {
@@ -212,6 +215,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (routes.secretary) app.use("/api", routes.secretary);
     app.use("/api",routes.accountProfile);
     if (routes.eventRequests) app.use("/api", routes.eventRequests);
+    if (routes.familyKitOrders) app.use("/api", routes.familyKitOrders, routes.calendarEvents);
     if (routes.trainingClosure) app.use("/api", routes.trainingClosure);
     if (routes.fitness) app.use("/api", routes.fitness);
     if (routes.memberServices) app.use("/api", routes.memberServices);
@@ -228,6 +232,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
 
+    if (process.argv.includes("--family-actions")) {
+      await require("./test-family-actions.cjs")({ pg, base, call });
+      return;
+    }
     if (process.argv.includes("--player-event-requests")) {
       await require("./test-player-event-requests.cjs")({ pg, base, call });
       return;

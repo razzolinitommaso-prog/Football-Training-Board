@@ -1,6 +1,7 @@
+import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { FITNESS_RESULTS_ROLES } from "@workspace/api-zod";
 import { AttendanceRegister } from "@/components/training/AttendanceRegister";
-import { Redirect, Switch, Route, useLocation } from "wouter";
+import { Link, Redirect, Switch, Route, useLocation } from "wouter";
 import TeamManagerArea from "@/pages/team-manager";
 import NotFound from "@/pages/not-found";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -88,7 +89,7 @@ function DashboardRedirect() {
 function ProtectedAppRoutes() {
   const {role,isLoading}=useAuth();
   const [location]=useLocation();
-  if(["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other","collaborator"].includes(role??"")&&location!=="/profilo") return <AppLayout><div className="p-6 space-y-3"><h1 className="text-2xl font-semibold">Area incarico societario</h1><p>Il tuo incarico è registrato nella società. Per lavorare in altre aree esci ed effettua un nuovo accesso con un profilo abilitato.</p></div></AppLayout>;
+  if(["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other","collaborator"].includes(role??"")&&location!=="/profilo"&&!(role==="warehouse_keeper"&&location==="/magazzino-ordini")) return <AppLayout><div className="p-6 space-y-3"><h1 className="text-2xl font-semibold">Area incarico societario</h1>{role === "warehouse_keeper" && <Link className="text-sm font-medium text-primary underline" href="/magazzino-ordini">Apri ordini Kit dalle famiglie</Link>}<p>Il tuo incarico è registrato nella società. Per lavorare in altre aree esci ed effettua un nuovo accesso con un profilo abilitato.</p></div></AppLayout>;
   if (!isLoading && role === "team_manager" && !["/profilo","/dirigenti","/dirigenti/calendario","/dirigenti/convocazioni","/dirigenti/squadra","/dirigenti/presenze"].includes(location)) return <Redirect to="/dirigenti" />;
   return (
     <AppLayout>
@@ -195,6 +196,9 @@ function ProtectedAppRoutes() {
         </Route>
         <Route path="/secretary/fee-list">
           <ProtectedRoute allowedRoles={feeListRoles}><FeeListPage /></ProtectedRoute>
+        </Route>
+        <Route path="/magazzino-ordini">
+          <ProtectedRoute allowedRoles={["warehouse_keeper"]}><div className="mx-auto max-w-3xl space-y-4"><h1 className="text-2xl font-bold">Magazzino</h1><FamilyKitOrders view="warehouse" /></div></ProtectedRoute>
         </Route>
         <Route path="/secretary/warehouse">
           <ProtectedRoute allowedRoles={["admin", "presidente", "secretary", "sporting_director"]}><WarehousePage /></ProtectedRoute>

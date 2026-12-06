@@ -3,6 +3,8 @@ import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { ParentTournamentCard, parentTournamentDays, type ParentTournament } from "@/components/parent-tournament-card";
 import {ScrollableSelect} from "@/components/ui/scrollable-select";
 import {MatchRotationComparison} from "@/components/calendar/MatchRotationComparison";
+import { useSearch } from "wouter";
+import { FamilyEventReplyForm } from "@/components/calendar/FamilyEventReplyForm";
 import { useEffect, useState } from "react";
 import type { ParentActivity, ParentTrainingActivity } from "@workspace/api-zod";
 import { CheckCircle2, Lock, MapPin, Shirt, Trophy, XCircle } from "lucide-react";
@@ -402,8 +404,20 @@ export default function ParentAttendance() {
   const [appointmentsError, setAppointmentsError] = useState(false);
   const [matchFilter, setMatchFilter] = useState("all");
   const [loading, setLoading] = useState(true);
-  const [selectedDateKey, setSelectedDateKey] = useState(dateKey(new Date()));
-  const [visibleMonth, setVisibleMonth] = useState(startOfMonth(new Date()));
+  const search = useSearch();
+  const link = new URLSearchParams(search);
+  const targetDate = link.get("date") ?? "";
+  const requestedMatch = Number(link.get("match"));
+  const initialDay = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) && Number.isFinite(Date.parse(targetDate))
+    ? new Date(targetDate + "T12:00:00") : new Date();
+  const [selectedDateKey, setSelectedDateKey] = useState(() => dateKey(initialDay));
+  const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(initialDay));
+  useEffect(() => {
+    const target = new URLSearchParams(search).get("date");
+    if (!target || !/^\d{4}-\d{2}-\d{2}$/.test(target) || !Number.isFinite(Date.parse(target))) return;
+    setSelectedDateKey(target);
+    setVisibleMonth(startOfMonth(new Date(target + "T12:00:00")));
+  }, [search]);
   const trainingByDay = training.reduce<Record<string, any[]>>((acc, session) => {
     const key = dateKey(session.scheduledAt);
     if (!key) return acc;
@@ -413,6 +427,12 @@ export default function ParentAttendance() {
   }, {});
   const selectedTraining = trainingByDay[selectedDateKey] ?? [];
   const selectedAppointments = appointments.filter(event => appointmentOccursOn(event, new Date(selectedDateKey + "T12:00:00")));
+  useEffect(() => {
+    if (loading) return;
+    const eventId = Number(new URLSearchParams(search).get("event"));
+    const id = eventId > 0 && selectedAppointments.some(event => event.id === eventId) ? `evento-${eventId}` : requestedMatch > 0 ? "minutaggio" : null;
+    if (id) document.getElementById(id)?.scrollIntoView?.({ block:"start" });
+  }, [loading, search, requestedMatch, appointments, selectedDateKey]);
   const selectedHistory = history.filter(item => dateKey(item.scheduledAt) === selectedDateKey);
   const isPastDay = selectedDateKey < dateKey(new Date());
   const matchesByDay = matches.reduce<Record<string, any[]>>((acc, match) => {
@@ -478,7 +498,7 @@ export default function ParentAttendance() {
 
   const [rotationMatchId,setRotationMatchId]=useState("");
   if (loading) return <div className="flex h-64 items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" /></div>;
-  const rotationMatch=activity?.matches.find(match=>String(match.id)===rotationMatchId)??activity?.matches[0];
+  const rotationMatch=activity?.matches.find(match=>String(match.id)===(rotationMatchId || String(requestedMatch)))??activity?.matches[0];
   const recordedMatches = activity?.matches.filter(match => match.minutes !== null) ?? [];
 
   return (
@@ -510,11 +530,12 @@ export default function ParentAttendance() {
           <p className="text-xs text-muted-foreground">Sono mostrati calendario generale e partite della squadra.</p>
         </div>
         {appointmentsError && <p role="status" className="text-sm text-muted-foreground">Appuntamenti societari non disponibili.</p>}
-        {selectedAppointments.map(event => <article key={event.id} className="space-y-1 rounded-2xl border border-sky-200 bg-card p-4 text-sm">
+        {selectedAppointments.map(event => <article key={event.id} id={`evento-${event.id}`} className="scroll-mt-24 space-y-1 rounded-2xl border border-sky-200 bg-card p-4 text-sm">
           <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Appuntamento · {[event.startTime, event.endTime].filter(Boolean).join("–")}</p>
           <h3 className="break-words font-semibold">{event.title}</h3>
           {event.locationName && <p className="break-words text-muted-foreground">{event.locationName}</p>}
           {event.notes && <p className="whitespace-pre-line break-words text-muted-foreground">{event.notes}</p>}
+          <FamilyEventReplyForm event={event} onReply={familyReply => setAppointments(current => current.map(item => item.id === event.id ? { ...item, familyReply } : item))} />
         </article>)}
         {selectedHistory.map(item => <div key={item.id} className="rounded-2xl border bg-card p-4 text-sm space-y-2">
           <p className="font-semibold">Allenamento · {item.teamName}</p>
@@ -550,7 +571,7 @@ export default function ParentAttendance() {
         {!tournamentsLoading&&!tournamentsError&&!selectedTournaments.length&&<p className="text-sm text-muted-foreground">Nessun torneo futuro o nella data selezionata.</p>}
       </section>
 
-      <details id="minutaggio" className="rounded-2xl border bg-card">
+      <details key={requestedMatch} id="minutaggio" open={requestedMatch > 0 ? true : undefined} className="scroll-mt-24 rounded-2xl border bg-card">
         <DisclosureSummary className="p-4 font-semibold">Dettaglio partite</DisclosureSummary>
         <div className="space-y-4 border-t p-4">
           <div className="space-y-3">

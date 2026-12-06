@@ -235,7 +235,7 @@ router.delete("/registrations/:id", requireAuth, async (req, res): Promise<void>
 });
 
 let paymentKitSchema: Promise<unknown> | undefined;
-function ensurePaymentKitSchema() {
+export function ensurePaymentKitSchema() {
   paymentKitSchema ??= db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(73319822)`);
     await tx.execute(sql`

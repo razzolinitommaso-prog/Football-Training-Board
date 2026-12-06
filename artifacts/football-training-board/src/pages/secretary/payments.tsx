@@ -1,3 +1,4 @@
+import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { compareTeamCategories } from "@workspace/api-zod";
 import { warehouseExpenseData,type WarehouseFinance } from "@/lib/warehouse-analysis";
 import { WarehouseAnalytics } from "@/components/warehouse-analytics";
@@ -318,6 +319,7 @@ export default function PaymentsPage() {
       )}
     </div>
 
+    <FamilyKitOrders view="secretary" />
     <div className="flex flex-wrap gap-2">
       <Button type="button" aria-pressed={view === "players"} variant={view === "players" ? "default" : "outline"} onClick={() => { setFocusPlayerSearch(false); setView("players"); }}>Incassi giocatori</Button>
       <Button type="button" aria-pressed={view === "ledger"} variant={view === "ledger" ? "default" : "outline"} onClick={() => setView("ledger")}>Registro e grafici</Button>

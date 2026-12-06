@@ -1,0 +1,120 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ScrollableSelect } from "@/components/ui/scrollable-select";
+import { useAuth } from "@/hooks/use-auth";
+import { euroCents, euroToCents, familyApi, shortDay } from "@/lib/family-actions";
+
+type Item = { id:number; name:string; size:string | null; unitCents:number };
+type Order = {
+  id:number; name:string; size:string | null; player:string; quantity:number; originalCents:number; proposedCents:number | null;
+  dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered"; canPrepare:boolean; canOrder:boolean; canReceive:boolean;
+};
+const labels = {
+  processing:"In lavorazione", requote:"Nuovo prezzo da confermare", accepted:"Ordine accettato", ready:"Pronto per il ritiro", delivered:"Consegnato",
+};
+
+function StaffReview({ order, disabled, save }: {
+  order:Order; disabled:boolean; save:(amountCents:number,dueDate:string | null) => void;
+}) {
+  const [amount,setAmount] = useState(((order.proposedCents ?? order.originalCents) / 100).toFixed(2));
+  const [mode,setMode] = useState(order.dueDate ? "date" : "delivery");
+  const [dueDate,setDueDate] = useState(order.dueDate ?? "");
+  return <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+    event.preventDefault();
+    save(euroToCents(amount), mode === "date" ? dueDate : null);
+  }}>
+    <label className="min-w-0 space-y-1 text-xs"><span>Totale (€)</span><Input required min="0.01" step="0.01" type="number" value={amount} onChange={event => setAmount(event.target.value)} /></label>
+    <label className="min-w-0 space-y-1 text-xs"><span>Scadenza pagamento</span>
+      <ScrollableSelect value={mode} onValueChange={setMode}><option value="delivery">Alla consegna</option><option value="date">Data precisa</option></ScrollableSelect>
+    </label>
+    {mode === "date" && <label className="min-w-0 space-y-1 text-xs"><span>Data di scadenza</span><Input required type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>}
+    <Button size="sm" disabled={disabled}>{euroToCents(amount) === order.originalCents ? "Accetta ordine" : "Invia nuovo prezzo"}</Button>
+  </form>;
+}
+
+export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "warehouse" }) {
+  const { club, user, role } = useAuth();
+  const client = useQueryClient();
+  const family = view === "parent";
+  const canReview = view === "secretary" && role === "secretary";
+  const canPrepare = view === "warehouse" && (role === "secretary" || role === "warehouse_keeper");
+  const limit = view === "secretary" && !canReview;
+  const path = family ? "/parent/kit-orders" : "/family-kit-orders";
+  const scope = [path, club?.id, user?.id, role];
+  const orders = useQuery({ queryKey:scope, queryFn:() => familyApi<Order[]>(path), enabled:!limit, refetchInterval:30_000 });
+  const catalog = useQuery({ queryKey:["family-kit-catalog",club?.id,user?.id], queryFn:() => familyApi<Item[]>("/parent/kit-catalog"), enabled:family });
+  const [itemId,setItemId] = useState("");
+  const [quantity,setQuantity] = useState(1);
+  const [requestKey,setRequestKey] = useState("");
+  const [success,setSuccess] = useState("");
+  const selected = catalog.data?.find(item => String(item.id) === itemId);
+  const mutation = useMutation({
+    mutationFn:({ id, data }: { id?:number; data:object }) => familyApi(id ? `${path}/${id}` : path, id ? "PATCH" : "POST", data),
+    onMutate:() => setSuccess(""),
+    onSuccess:async (_result, variables) => {
+      if (!variables.id) { setRequestKey(""); setItemId(""); setQuantity(1); }
+      setSuccess(variables.id ? "Ordine aggiornato." : "Ordine inviato. È in lavorazione.");
+      await Promise.all([
+        client.invalidateQueries({ queryKey:scope }),
+        client.invalidateQueries({ queryKey:["/api/player-payments"] }),
+        client.invalidateQueries({ queryKey:["/api/warehouse-items"] }),
+        client.invalidateQueries({ queryKey:["/api/warehouse-kit-requests"] }),
+      ]);
+    },
+  });
+  const changeDraft = () => { setRequestKey(""); setSuccess(""); };
+  if (limit) return null;
+  return <section className="space-y-4 rounded-2xl border bg-card p-4">
+    <h2 className="font-semibold">{family ? "Ordina un capo" : "Ordini Kit dalle famiglie"}</h2>
+    {family && <form className="space-y-3" onSubmit={event => {
+      event.preventDefault();
+      if (!selected || mutation.isPending) return;
+      const key = requestKey || crypto.randomUUID();
+      setRequestKey(key);
+      mutation.mutate({ data:{ itemId:selected.id, unitCents:selected.unitCents, quantity, requestKey:key } });
+    }}>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem]">
+        <label className="min-w-0 space-y-1 text-sm"><span>Capo e taglia</span>
+          <ScrollableSelect className="w-full" disabled={mutation.isPending} value={itemId} onValueChange={value => { setItemId(value); changeDraft(); }}>
+            <option value="">Scegli un articolo</option>
+            {catalog.data?.map(item => <option key={item.id} value={item.id}>{item.name}{item.size && ` · ${item.size}`} · {euroCents(item.unitCents)}</option>)}
+          </ScrollableSelect>
+        </label>
+        <label className="space-y-1 text-sm"><span>Quantità</span><Input type="number" min={1} max={100} step={1} required value={quantity} disabled={mutation.isPending} onChange={event => { setQuantity(Number(event.target.value)); changeDraft(); }} /></label>
+      </div>
+      {selected && <p className="text-sm">{euroCents(selected.unitCents)} per capo · <strong>{euroCents(selected.unitCents * quantity)} totale</strong></p>}
+      <Button disabled={!selected || !Number.isInteger(quantity) || quantity < 1 || quantity > 100 || mutation.isPending}>Invia ordine</Button>
+      {catalog.isError && <p role="alert" className="text-sm text-destructive">Listino Kit non disponibile.</p>}
+      {catalog.data?.length === 0 && <p className="text-sm text-muted-foreground">Nessun capo con prezzo disponibile nel listino.</p>}
+    </form>}
+    {success && <p role="status" className="text-sm text-primary">{success}</p>}
+    {(orders.error || mutation.error) && <p role="alert" className="text-sm text-destructive">{(mutation.error ?? orders.error)?.message}</p>}
+    {orders.data?.length === 0 && <p className="text-sm text-muted-foreground">Nessun ordine registrato.</p>}
+    {!!orders.data?.length && <ul className="divide-y border-t">
+      {orders.data.map(order => <li key={order.id} className="space-y-2 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 break-words">
+            <p className="font-medium">{order.name}{order.size && ` · ${order.size}`} · {order.quantity} pz</p>
+            <p className="text-xs text-muted-foreground">{order.player}</p>
+          </div>
+          <Badge variant="outline">{labels[order.state]}</Badge>
+        </div>
+        <p className="text-sm">{order.state === "requote" ? <>Prezzo ordinato {euroCents(order.originalCents)} · Nuovo totale <strong>{euroCents(order.proposedCents!)}</strong></> : euroCents(order.proposedCents ?? order.originalCents)}</p>
+        {order.state !== "processing" && <p className="text-xs text-muted-foreground">{order.dueDate ? `Pagamento entro il ${shortDay(order.dueDate)}` : "Pagamento alla consegna"}</p>}
+        {family && order.state === "requote" && <Button size="sm" disabled={mutation.isPending}
+          onClick={() => mutation.mutate({id:order.id,data:{action:"confirm",amountCents:order.proposedCents,dueDate:order.dueDate}})}>Conferma nuovo totale</Button>}
+        {canReview && (order.state === "processing" || order.state === "requote") && <StaffReview key={`${order.state}-${order.proposedCents}-${order.dueDate}`} order={order} disabled={mutation.isPending}
+          save={(amountCents,dueDate) => mutation.mutate({id:order.id,data:{action:"review",amountCents,dueDate}})} />}
+        {canPrepare && order.canOrder && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"ordered"}})}>Segna ordinato al fornitore</Button>}
+        {canPrepare && order.canReceive && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"arrived"}})}>Registra arrivo</Button>}
+        {canPrepare && order.canPrepare && <Button size="sm" disabled={mutation.isPending}
+          onClick={() => mutation.mutate({id:order.id,data:{action:order.state === "ready" ? "deliver" : "ready"}})}>
+          {order.state === "ready" ? "Segna come consegnato" : "Pronto per il ritiro"}
+        </Button>}
+      </li>)}
+    </ul>}
+  </section>;
+}

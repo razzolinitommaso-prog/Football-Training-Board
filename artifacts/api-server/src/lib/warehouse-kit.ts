@@ -151,8 +151,13 @@ export async function listKitRequests(clubId: number, playerId?: number, scopedP
 
 export async function requestKitRow(clubId: number, playerId: number, rowKey: string, expectedIds: unknown, expectedQuantity: unknown) {
   await ensureWarehouseKitSchema();
-  await db.transaction(async (tx) => {
+  await db.transaction(async tx => {
     await lockKitPlayer(tx, clubId, playerId);
+    await requestKitRowInTransaction(tx, clubId, playerId, rowKey, expectedIds, expectedQuantity);
+  });
+}
+
+export async function requestKitRowInTransaction(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], clubId: number, playerId: number, rowKey: string, expectedIds: unknown, expectedQuantity: unknown) {
     const assignment = await tx.execute<{ trainingKit: string }>(sql`
       SELECT training_kit AS "trainingKit" FROM equipment_assignments
       WHERE club_id = ${clubId} AND player_id = ${playerId} ORDER BY id LIMIT 1
@@ -202,7 +207,6 @@ export async function requestKitRow(clubId: number, playerId: number, rowKey: st
         `);
       }
     }
-  });
 }
 
 const fromStatus: Record<string, string[]> = {
@@ -212,7 +216,11 @@ const fromStatus: Record<string, string[]> = {
 export async function advanceKitRequest(clubId: number, id: number, next: string, scopedPlayerIds?: number[] | null) {
   await ensureWarehouseKitSchema();
   if (!Object.hasOwn(fromStatus, next)) throw new KitRequestError(400, "Stato richiesta non valido");
-  await db.transaction(async (tx) => {
+  await db.transaction(tx => advanceKitRequestInTransaction(tx, clubId, id, next, scopedPlayerIds));
+}
+
+export async function advanceKitRequestInTransaction(tx: Tx, clubId: number, id: number, next: string, scopedPlayerIds?: number[] | null) {
+    if (!Object.hasOwn(fromStatus, next)) throw new KitRequestError(400, "Stato richiesta non valido");
     const { rows: [owner] } = await tx.execute<{ player_id: number }>(sql`
       SELECT player_id FROM warehouse_kit_requests WHERE club_id = ${clubId} AND id = ${id}
     `);
@@ -240,7 +248,6 @@ export async function advanceKitRequest(clubId: number, id: number, next: string
     } else {
       await tx.execute(sql`UPDATE warehouse_kit_requests SET status = ${next} WHERE club_id = ${clubId} AND id = ${id}`);
     }
-  });
 }
 
 export async function parentKitRows(clubId: number, playerId: number, raw: unknown) {

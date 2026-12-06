@@ -5,6 +5,8 @@ import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck } from "lucide-react";
+import { parentEventLink } from "@/lib/family-actions";
+import { trainingLocalDate } from "@workspace/api-zod";
 import { withApi } from "@/lib/api-base";
 
 async function apiFetch(path: string) {
@@ -82,6 +84,7 @@ export default function ParentDashboard() {
     : "";
   const upcomingTraining = training.filter(t => !["cancelled", "relocated"].includes(t.status) && new Date(t.scheduledAt) >= now).slice(0, 1)[0];
   const upcomingMatch = matches.filter(m => new Date(m.date) >= now).slice(0, 1)[0];
+  const pendingEventReplies = extraEvents.filter(event => event.familyReplyDeadline && event.familyReplyDeadline >= trainingLocalDate() && !event.familyReply).length;
   const upcomingExtraEvent = extraEvents
     .map((event) => ({ ...event, at: new Date(`${event.dateFrom}T${event.startTime || "00:00"}:00`) }))
     .filter((event) => event.at >= now)
@@ -125,27 +128,29 @@ export default function ParentDashboard() {
           iconColor="text-amber-700 dark:text-amber-400" />
       </nav>
 
-      {unreadNotifications.length > 0 && (
+      {(unreadNotifications.length > 0 || pendingEventReplies > 0) && (
         <Link href="/parent/notifications" className="block">
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 hover:border-amber-400 transition-all cursor-pointer">
             <div className="flex items-center gap-2 mb-1">
               <Bell className="w-4 h-4 text-amber-500" />
-              <span className="text-sm font-semibold">Nuove convocazioni/comunicazioni</span>
+              <span className="text-sm font-semibold">Notifiche e promemoria</span>
             </div>
-            <p className="text-xs text-muted-foreground">
+            {pendingEventReplies > 0 && <p className="text-xs text-muted-foreground">{pendingEventReplies} adesioni da indicare</p>}
+            {unreadNotifications.length > 0 && <p className="text-xs text-muted-foreground">
               Hai {unreadNotifications.length} notifica{unreadNotifications.length === 1 ? "" : "he"} non letta{unreadNotifications.length === 1 ? "" : "e"}.
-            </p>
+            </p>}
           </div>
         </Link>
       )}
 
       {upcomingTraining && <DashboardNextEvent kind="training" title={upcomingTraining.title} team={upcomingTraining.teamName}
-        date={upcomingTraining.scheduledAt} href="/parent/attendance" />}
+        date={upcomingTraining.scheduledAt} href={`/parent/attendance?date=${trainingLocalDate(new Date(upcomingTraining.scheduledAt))}`} />}
       {upcomingMatch && <DashboardNextEvent kind="match" title={`vs ${upcomingMatch.opponent}`} team={upcomingMatch.teamName}
-        date={upcomingMatch.date} />}
+        date={upcomingMatch.date} href={`/parent/attendance?date=${trainingLocalDate(new Date(upcomingMatch.date))}&match=${upcomingMatch.id}#minutaggio`} />}
 
       {upcomingExtraEvent && (
         <div className="bg-card border rounded-xl p-4">
+          <Link href={parentEventLink(upcomingExtraEvent)} className="block rounded-lg focus-visible:ring-2 focus-visible:ring-primary">
           <div className="flex items-center gap-2 mb-3">
             <CalendarDays className="w-4 h-4 text-sky-500" />
             <span className="font-semibold text-sm">Evento calendario</span>
@@ -156,6 +161,7 @@ export default function ParentDashboard() {
             {upcomingExtraEvent.at.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
           </p>
           {upcomingExtraEvent.notes && <p className="text-sm text-muted-foreground mt-2">{upcomingExtraEvent.notes}</p>}
+          </Link>
           {upcomingExtraEvent.attachmentData && (
             <ExportFileLink
               href={upcomingExtraEvent.attachmentData}

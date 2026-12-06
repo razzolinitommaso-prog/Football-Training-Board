@@ -1,3 +1,4 @@
+import { ensureFamilyEventStorage, eventPartyKeys } from "../lib/family-event-storage";
 import { ensureParentTournamentAvailability, tournamentMatchScope } from "../lib/parent-tournament-availability";
 import { motorTestHistory } from "../lib/motor-test-storage";
 import { supplementalTrainingTeam } from "../lib/training-roster-policy";
@@ -836,12 +837,11 @@ router.get("/parent/matches", requireParentSession, async (req, res): Promise<vo
   res.json(enriched);
 });
 
-router.get("/parent/calendar-extra-events", requireParentSession, async (req, res): Promise<void> => {
-  const clubId = req.session.clubId!;
-  const parentPlayerId = getParentPlayerId(req);
+async function familyCalendarEvents(clubId: number, parentPlayerId: number | null, eventId?: number) {
+  await ensureFamilyEventStorage();
   const [player] = parentPlayerId ? await db.select({ teamId: playersTable.teamId, section: playersTable.clubSection })
     .from(playersTable).where(and(eq(playersTable.clubId, clubId), eq(playersTable.id, parentPlayerId))).limit(1) : [];
-  if (parentPlayerId && !player) { res.json([]); return; }
+  if (parentPlayerId && !player) return [];
 
   const event = calendarExtraEventsTable;
   const rows = await db
@@ -850,17 +850,50 @@ router.get("/parent/calendar-extra-events", requireParentSession, async (req, re
     .where(and(
       eq(event.clubId, clubId),
       ne(event.targetAudience, "staff"),
+      eventId === undefined ? undefined : eq(event.id, eventId),
       or(eq(event.targetAudience, "all"), eq(event.targetAudience, "parents"), eq(event.notifyParents, 1)),
     ))
     .orderBy(asc(event.dateFrom));
 
-  res.json(rows.filter(item => {
+  return rows.filter(item => {
     if (item.clubWide) return true;
     if (item.playerIds?.length) return parentPlayerId != null && item.playerIds.map(Number).includes(parentPlayerId);
     if (item.teamIds?.length) return player?.teamId != null && item.teamIds.map(Number).includes(player.teamId);
     if (item.memberIds?.length || item.targetAudience === "teams") return false;
     return item.targetMode === "all" && item.section === player?.section;
-  }));
+  });
+}
+
+router.get("/parent/calendar-extra-events", requireParentSession, async (req, res): Promise<void> => {
+  const clubId = req.session.clubId!;
+  const playerId = getParentPlayerId(req);
+  const events = await familyCalendarEvents(clubId, playerId);
+  const replies = playerId ? sqlRows<{ eventId: number; attending: boolean; counts: Record<string, number> }>(await db.execute(sql`
+    SELECT event_id AS "eventId", attending, counts FROM calendar_event_family_replies WHERE club_id=${clubId} AND player_id=${playerId}
+  `)) : [];
+  const byEvent = new Map(replies.map(reply => [reply.eventId, reply]));
+  res.json(events.map(event => ({ ...event, familyReply: byEvent.get(event.id) ?? null })));
+});
+
+router.put("/parent/calendar-extra-events/:id/reply", requireParentSession, async (req, res): Promise<void> => {
+  const clubId = req.session.clubId!;
+  const playerId = getParentPlayerId(req);
+  const id = Number(req.params.id);
+  const { attending, counts: raw } = req.body ?? {};
+  if (!playerId) { res.sendStatus(403); return; }
+  if (!Number.isSafeInteger(id) || id < 1 || typeof attending !== "boolean") { res.sendStatus(400); return; }
+  const [event] = await familyCalendarEvents(clubId, playerId, id);
+  if (!event) { res.sendStatus(404); return; }
+  if (!event.familyReplyDeadline || trainingLocalDate() > event.familyReplyDeadline) { res.status(409).json({ error: "Adesioni chiuse per questo evento." }); return; }
+  const counts: Record<string, number> = !attending ? {} : event.category !== "cena" ? { athlete: 1 } : Object.fromEntries(eventPartyKeys.map(key => [key, raw?.[key] ?? 0]));
+  const values = Object.values(counts);
+  if (!values.every(value => Number.isSafeInteger(value) && value >= 0 && value <= 100) || (attending && !values.some(value => value > 0))) {
+    res.status(400).json({ error: "Indica il numero dei partecipanti." }); return;
+  }
+  await db.execute(sql`INSERT INTO calendar_event_family_replies(club_id,event_id,player_id,attending,counts)
+    VALUES (${clubId},${id},${playerId},${attending},${JSON.stringify(counts)}::jsonb)
+    ON CONFLICT(event_id,player_id) DO UPDATE SET attending=excluded.attending, counts=excluded.counts, updated_at=now()`);
+  res.json({ eventId:id, attending, counts });
 });
 
 router.get("/parent/callups", requireParentSession, async (req, res): Promise<void> => {

@@ -1,3 +1,5 @@
+import { DisclosureSummary } from "@/components/ui/disclosure-summary";
+import { EventFamilyFields, OrganizerEventAdhesions, emptyEventFamilyDraft, serializeEventFamilyDraft, type OrganizerEvent } from "@/components/calendar/EventFamilyManagement";
 import { trainingSlotOnDate } from "@workspace/api-zod";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -247,6 +249,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
   const [extraLocationName, setExtraLocationName] = useState("");
   const [extraLocationUrl, setExtraLocationUrl] = useState("");
   const [extraNotes, setExtraNotes] = useState("");
+  const [familyDraft, setFamilyDraft] = useState(emptyEventFamilyDraft);
   const [extraAttachment, setExtraAttachment] = useState<ExtraAttachment | null>(null);
   const [extraDateFrom, setExtraDateFrom] = useState("");
   const [extraDateTo, setExtraDateTo] = useState("");
@@ -517,6 +520,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
         locationName: extraLocationName.trim(),
         locationUrl: extraLocationUrl.trim(),
         notes: extraNotes.trim(),
+        ...(extraTargetAudience !== "staff" ? serializeEventFamilyDraft(familyDraft) : {}),
         dateFrom: extraDateFrom,
         dateTo: extraDateTo,
         startTime: extraStartTime,
@@ -551,6 +555,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
       setExtraLocationName("");
       setExtraLocationUrl("");
       setExtraNotes("");
+      setFamilyDraft(emptyEventFamilyDraft);
       setExtraAttachment(null);
       setExtraDateFrom("");
       setExtraDateTo("");
@@ -898,6 +903,12 @@ export default function SectionCalendar({ section }: { section: Section }) {
         </span>
       </div>
 
+      {extraEvents.some(event => Array.isArray((event as OrganizerEvent).familyReplies)) && <details className="rounded-xl border bg-card">
+        <DisclosureSummary className="p-4 font-semibold">Adesioni agli eventi</DisclosureSummary>
+        <div className="space-y-2 border-t p-3">{(extraEvents as OrganizerEvent[])
+          .filter(event => event.targetAudience !== "staff" && Array.isArray(event.familyReplies))
+          .map(event => <OrganizerEventAdhesions key={event.id} event={event} onSaved={() => void qc.invalidateQueries({ queryKey: ["/api/calendar-extra-events"] })} />)}</div>
+      </details>}
       <Dialog open={extraDialogOpen} onOpenChange={setExtraDialogOpen}>
         <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col overflow-hidden p-0">
           <DialogHeader className="shrink-0 border-b px-6 py-4">
@@ -1005,6 +1016,8 @@ export default function SectionCalendar({ section }: { section: Section }) {
               <span>Notifica app genitori</span>
             </label>
           </div>
+
+          {extraTargetAudience !== "staff" && <EventFamilyFields value={familyDraft} onChange={setFamilyDraft} dinner={extraCategory === "cena"} latest={extraDateFrom} />}
 
           <div className="space-y-1">
             <Label>Spazio note</Label>

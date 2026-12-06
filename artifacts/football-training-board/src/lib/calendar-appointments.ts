@@ -1,8 +1,15 @@
 import { format } from "date-fns";
+import type { EventPartyCounts } from "@/lib/family-actions";
+
+export type FamilyEventReply = { eventId:number; attending:boolean; counts:EventPartyCounts };
 
 export type CalendarAppointment = {
   id: number;
   title: string;
+  category?: string;
+  familyPrices?: EventPartyCounts | null;
+  familyReplyDeadline?: string | null;
+  familyReply?: FamilyEventReply | null;
   dateFrom: string;
   dateTo: string;
   startTime?: string | null;

@@ -1,3 +1,7 @@
+import { Link } from "wouter";
+import { trainingLocalDate } from "@workspace/api-zod";
+import { familyApi, parentEventLink, shortDay } from "@/lib/family-actions";
+import type { CalendarAppointment } from "@/lib/calendar-appointments";
 import { useState, useEffect } from "react";
 import { Bell, FileText, Trophy, Banknote, MessageSquare, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,10 +23,13 @@ const typeConfig: Record<string, { icon: any; color: string; bg: string }> = {
 
 export default function ParentNotifications() {
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [events,setEvents] = useState<CalendarAppointment[]>([]);
+  const [eventsError,setEventsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
 
   useEffect(() => {
+    familyApi<CalendarAppointment[]>("/parent/calendar-extra-events").then(setEvents).catch(() => setEventsError(true));
     apiFetch("/parent/notifications").then(setNotifications).catch((error) => {
       if (import.meta.env.DEV) console.error(error);
     }).finally(() => setLoading(false));
@@ -43,6 +50,7 @@ export default function ParentNotifications() {
     } catch { /* silent */ }
   }
 
+  const pending = events.filter(event => event.familyReplyDeadline && event.familyReplyDeadline >= trainingLocalDate() && !event.familyReply);
   const unread = notifications.filter(n => !n.isRead);
 
   if (loading) return (
@@ -57,7 +65,7 @@ export default function ParentNotifications() {
         <div>
           <h1 className="text-2xl font-bold">Notifiche</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            {unread.length > 0 ? `${unread.length} non lett${unread.length === 1 ? "a" : "e"}` : "Tutte lette"}
+            {pending.length > 0 ? `${pending.length} adesioni da indicare` : unread.length > 0 ? `${unread.length} non lett${unread.length === 1 ? "a" : "e"}` : "Tutte lette"}
           </p>
         </div>
         {unread.length > 0 && (
@@ -68,7 +76,15 @@ export default function ParentNotifications() {
         )}
       </div>
 
-      {notifications.length === 0 && (
+      {eventsError && <p role="status" className="text-sm text-muted-foreground">Promemoria eventi non disponibili.</p>}
+      {!!pending.length && <section className="space-y-2" aria-label="Adesioni da indicare">
+        <h2 className="font-semibold">Adesioni da indicare</h2>
+        {pending.map(event => <Link key={event.id} href={parentEventLink(event)} className="block rounded-2xl border bg-card p-4 hover:border-primary">
+          <strong>{event.title}</strong>
+          <p className="text-sm text-muted-foreground">Indica se partecipi entro il {shortDay(event.familyReplyDeadline!)}</p>
+        </Link>)}
+      </section>}
+      {notifications.length === 0 && pending.length === 0 && (
         <div className="text-center py-20 text-muted-foreground">
           <Bell className="w-14 h-14 mx-auto mb-4 opacity-25" />
           <p className="font-semibold">Nessuna notifica</p>

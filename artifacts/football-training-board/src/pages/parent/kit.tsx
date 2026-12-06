@@ -1,3 +1,4 @@
+import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Package, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -40,9 +41,10 @@ export default function ParentKit() {
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Kit</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Materiale assegnato o in preparazione. I prezzi restano riservati alla societa.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Ordini e materiale assegnato.</p>
       </div>
 
+      <FamilyKitOrders view="parent" />
       {rows.length === 0 ? (
         <div className="py-20 text-center text-muted-foreground">
           <Package className="mx-auto mb-4 h-14 w-14 opacity-25" />

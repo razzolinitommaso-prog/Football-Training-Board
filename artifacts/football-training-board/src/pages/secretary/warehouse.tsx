@@ -1,3 +1,4 @@
+import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { WarehouseAnalytics } from "@/components/warehouse-analytics";
 import { Link } from "wouter";
 import { MemberKitRequests } from "@/components/members/member-kit";
@@ -602,6 +603,7 @@ export default function WarehousePage() {
         </div>
       </div>
 
+      <FamilyKitOrders view="warehouse" />
       <div role="group" aria-label="Sezione magazzino" className="flex flex-wrap gap-2">
         <Button type="button" variant={section === "apparel" ? "default" : "outline"} aria-pressed={section === "apparel"} onClick={() => setSection("apparel")}><Shirt className="h-4 w-4" />Abbigliamento</Button>
         <Button type="button" variant={section === "field" ? "default" : "outline"} aria-pressed={section === "field"} onClick={() => setSection("field")}><Goal className="h-4 w-4" />Materiale da campo</Button>
