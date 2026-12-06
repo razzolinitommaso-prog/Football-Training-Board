@@ -291,12 +291,32 @@ export function AttendanceRegister({
     ])];
   }
 
+  function contributions(row: typeof rows[number], key: "present" | "absent" | "called" | "planned" | "actual") {
+    const extras = row.extra.filter(item => item[key] != null && item[key] !== 0);
+    if (!extras.length) return [];
+    return [{ ...row.own, name: row.player.team }, ...extras].filter(item => item[key] != null && item[key] !== 0);
+  }
+
   function breakdown(row: typeof rows[number], key: "present" | "absent" | "called" | "planned" | "actual", label?: string) {
     const display = (value: number | null) => key === "planned" || key === "actual" ? minuteLabel(value) : String(value ?? 0);
-    const extras = row.extra.filter(item => item[key] !== null && (key === "planned" || key === "actual" || item[key] !== 0));
-    if (!extras.length) return null;
-    const detail = `${display(row.own[key])} ${row.player.team}${extras.map(item => ` + ${display(item[key])} ${item.name}`).join("")}`;
+    const items = contributions(row, key);
+    if (!items.length) return null;
+    const detail = items.map(item => `${display(item[key])} ${item.name}`).join(" + ");
     return label ? <dd className="text-xs text-muted-foreground">{label} · {detail}</dd> : <span className="block text-xs text-muted-foreground">{detail}</span>;
+  }
+
+  function teamStat(row: typeof rows[number], key: "called" | "planned" | "actual", fallback: ReactNode) {
+    const items = contributions(row, key);
+    if (!items.length || items.length === 1 && row[key] !== items[0][key]) return fallback;
+    return <span className="flex flex-wrap items-start gap-x-2 gap-y-1">
+      {items.map((item, index) => <span key={item.name} className="flex min-w-0 items-start gap-2">
+        {index > 0 && <span className="text-muted-foreground">+</span>}
+        <span className="min-w-0">
+          <span className="block font-medium">{key === "called" ? item[key] : minuteLabel(item[key])}</span>
+          <span className="block break-words text-xs text-muted-foreground">{item.name}</span>
+        </span>
+      </span>)}
+    </span>;
   }
 
   function exportReport(){exportCsv(csvTitle,reportRows());}
@@ -436,10 +456,10 @@ export function AttendanceRegister({
                     row.missing > 0 && row.missing + " non reg."].filter(Boolean).join(" · ")}
                 </span>}
               </StatCell>
-              <StatCell label="Convocazioni">{row.called}{breakdown(row,"called")}</StatCell>
-              <StatCell label="Min. previsti">{minuteLabel(row.planned)}{breakdown(row,"planned")}</StatCell>
+              <StatCell label="Convocazioni">{teamStat(row, "called", row.called)}</StatCell>
+              <StatCell label="Min. previsti">{teamStat(row, "planned", minuteLabel(row.planned))}</StatCell>
               <StatCell label="Min. effettivi">
-                <strong>{minuteLabel(row.actual)}</strong>{breakdown(row,"actual")}
+                {teamStat(row, "actual", <strong>{minuteLabel(row.actual)}</strong>)}
                 {compactOverview && row.called > row.reportedCallups &&
                   <span className="block text-[10px] text-muted-foreground">{row.reportedCallups}/{row.called} gare</span>}
               </StatCell>
