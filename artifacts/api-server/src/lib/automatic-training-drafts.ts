@@ -34,6 +34,10 @@ export async function syncTrainingDrafts(tx:Tx,team:Team,userId:number) {
     if(change.status==='note'&&source&&change.location)source.location=change.location;
     if(["moved","joined"].includes(change.status)&&change.at){const at=new Date(change.at).toISOString();const localDate=new Date(change.at).toLocaleDateString('sv-SE',{timeZone:'Europe/Rome'});if(localDate>=start&&localDate<=end)desired.set(at,{at,duration:90,location:change.location??source?.location??null});}
   }
+  // A closure at the effective slot also takes precedence over incoming moves or joins.
+  for (const change of changes) {
+    if (change.own && change.status === "cancelled") desired.delete(new Date(change.originalAt).toISOString());
+  }
   const existing=resultRows<{id:number;at:Date|string;title:string;notes:string|null;status:string;untouched:boolean;protected:boolean;duration:number|null;teamId:number}>(await tx.execute(sql`SELECT s.id,s.team_id AS "teamId",s.duration_minutes AS duration,s.scheduled_at AS at,s.title,s.notes,s.status,(s.updated_at=s.created_at AND s.objectives IS NULL AND s.description IS NULL) AS untouched,
     (EXISTS(SELECT 1 FROM training_session_exercises e WHERE e.training_session_id=s.id) OR EXISTS(SELECT 1 FROM training_attendances a WHERE a.training_session_id=s.id)) AS protected
     FROM training_sessions s WHERE s.club_id=${team.clubId} AND (s.team_id=${team.id} OR ${String(team.id)}=ANY(string_to_array(split_part(split_part(coalesce(s.notes,''),'[FTB_SESSION_TEAMS]',2),E'\\n',1),','))) AND s.session_kind='regular' AND s.notes IS DISTINCT FROM '[FTB_AUTO_TRAINING] GROUPED' AND s.scheduled_at>=NOW()`));

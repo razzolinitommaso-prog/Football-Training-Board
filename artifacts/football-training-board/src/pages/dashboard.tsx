@@ -1,3 +1,4 @@
+import { TrainingClosureDialog } from "@/components/calendar/TrainingClosureDialog";
 import {ExportFileLink} from "@/components/export-file-link";
 import {downloadExport} from "@/lib/export-download";
 import { AvailabilityCard } from "@/components/dashboard/AvailabilityCard";
@@ -516,6 +517,7 @@ export default function Dashboard({ sectionOverride }: DashboardProps = {}) {
   const dashboardMembersAreClubWide = dashboardIsClubWide;
   const canPrepareFromDashboardCalendar = nr === "coach" || nr === "fitness_coach" || nr === "athletic_director" || nr === "technical_director";
   const canEditTrainingCalendar = ["admin", "presidente", "director", "technical_director"].includes(nr);
+  const canSuspendTraining = canEditTrainingCalendar || nr === "secretary" || nr === "sporting_director";
   const canEditDashboardCalendar = nr === "secretary" || nr === "sporting_director" || nr === "admin" || nr === "director" || nr === "presidente";
 
   const { data: stats, isLoading } = useGetDashboardStats({
@@ -833,6 +835,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
   const [selectedCalendarItem, setSelectedCalendarItem] = useState<DashboardCalendarItem | null>(null);
   const [dashboardCalendarMonth, setDashboardCalendarMonth] = useState(() => startOfMonth(new Date()));
   const [dashboardCalendarCollapsed, setDashboardCalendarCollapsed] = useState(false);
+  const [trainingClosureOpen, setTrainingClosureOpen] = useState(false);
   const [dashboardSelectedDayKey, setDashboardSelectedDayKey] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [matchCalendarsCollapsed, setMatchCalendarsCollapsed] = useState(true);
   const [dashboardSelectedTeamIds, setDashboardSelectedTeamIds] = useState<Set<number>>(new Set());
@@ -2882,6 +2885,16 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                   <Link href={`/${dashboardSection.replace(/_/g, "-")}/calendar`}>Gestisci eventi</Link>
                 </Button>
               )}
+              {canSuspendTraining && dashboardTeams.length > 0 && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setTrainingClosureOpen(true)}>
+                  Sospendi allenamenti
+                </Button>
+              )}
+              {trainingClosureOpen && <TrainingClosureDialog
+                day={dashboardSelectedDayKey}
+                teams={dashboardTeams}
+                onClose={() => setTrainingClosureOpen(false)}
+              />}
               {nr!=="secretary"&&<Button asChild variant="outline" size="sm"><Link href="/attendance">Presenze</Link></Button>}
               <Button type="button" variant="outline" size="icon" aria-label="Mese precedente" className="h-8 w-8" onClick={() => setDashboardCalendarMonth((m) => subMonths(m, 1))}>
                 <ChevronLeft className="w-4 h-4" />

@@ -45,6 +45,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--payment-desk")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {quoteBalancePayments} from '../../artifacts/football-training-board/src/lib/payment-summary';");
     }
+    if (process.argv.includes("--training-closure")) {
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as trainingClosure} from '../../artifacts/api-server/src/routes/training-calendar-overrides';");
+    }
     const bundle = path.join(dir, "bundle.cjs");
     if(process.argv.includes("--school-lnd"))fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {championshipRecentResults} from '../../artifacts/football-training-board/src/lib/championship-recent-results';");
     if (process.argv.includes("--member-services")) {
@@ -205,6 +208,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
     app.use("/api",routes.accountProfile);
+    if (routes.trainingClosure) app.use("/api", routes.trainingClosure);
     if (routes.fitness) app.use("/api", routes.fitness);
     if (routes.memberServices) app.use("/api", routes.memberServices);
     if (routes.seasons) app.use("/api", routes.seasons, routes.seasonStatus);
@@ -220,6 +224,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
 
+    if(process.argv.includes("--training-closure")){await require("./test-training-closure.cjs")({pg,base,call});return;}
     if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call});return;}
     if(process.argv.includes("--mobile-downloads")){await require("./test-mobile-downloads.cjs")({base,call});return;}
     if(process.argv.includes("--late-availability")){await require("./test-parent-late-availability.cjs")({pg,base,call});return;}

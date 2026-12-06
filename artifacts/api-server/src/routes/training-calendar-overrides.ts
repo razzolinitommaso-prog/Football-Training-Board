@@ -1,7 +1,8 @@
-import { trainingProgramLeader } from "@workspace/api-zod";
-import { programParticipants } from "../lib/joint-training-program";
+import { createHash } from "node:crypto";
+import { sessionTeamIds, trainingLocalDate, trainingProgramLeader, trainingSlotOnDate } from "@workspace/api-zod";
+import { lockTrainingPrograms, programParticipants } from "../lib/joint-training-program";
 import { Router, type IRouter } from "express";
-import { and, eq, gte, lte, sql, or } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql, or } from "drizzle-orm";
 import {
   clubNotificationsTable,
   db,
@@ -374,6 +375,151 @@ router.post("/training-calendar-overrides", requireAuth, async (req, res): Promi
   await notifyClub(clubId, title, message);
 
   res.status(201).json(row);
+});
+
+const CLOSURE_ROLES = [...MANAGE_ROLES, "secretary", "sporting_director"];
+const weekdays = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
+
+function calendarDay(value: unknown) {
+  const day = normalizeDate(value);
+  if (!day) return null;
+  const date = new Date(day + "T12:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? date : null;
+}
+
+router.post("/training-calendar-overrides/closure", requireAuth, async (req, res): Promise<void> => {
+  if (!CLOSURE_ROLES.includes(normalizeSessionRole(req.session.role))) {
+    res.status(403).json({ error: "Non autorizzato" });
+    return;
+  }
+  const from = calendarDay(req.body?.from), to = calendarDay(req.body?.to);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  const teamIds: unknown[] = Array.isArray(req.body?.teamIds) ? req.body.teamIds : [];
+  if (!from || !to || to < from || to.getTime() - from.getTime() > 92 * 86400000 ||
+      !reason || reason.length > 240 || !teamIds.length ||
+      teamIds.some(id => !Number.isSafeInteger(id) || Number(id) <= 0)) {
+    res.status(400).json({ error: "Indica un periodo fino a 93 giorni, le annate e un motivo." });
+    return;
+  }
+
+  await ensureTrainingCalendarOverridesTable();
+  const clubId = req.session.clubId!;
+  const fromDay = from.toISOString().slice(0, 10), toDay = to.toISOString().slice(0, 10);
+  const inPeriod = (day: string | null) => !!day && day >= fromDay && day <= toDay;
+  const result = await db.transaction(async tx => {
+    const teams = await lockTrainingPrograms(tx, clubId);
+    const names = new Map(teams.map(team => [team.id, team.name]));
+    const selected = new Set(teamIds as number[]);
+    if ([...selected].some(id => !names.has(id))) return { forbidden: true } as const;
+
+    const changes = await tx.select().from(trainingCalendarOverridesTable).where(and(
+      eq(trainingCalendarOverridesTable.clubId, clubId),
+      or(
+        and(gte(trainingCalendarOverridesTable.originalDate, fromDay), lte(trainingCalendarOverridesTable.originalDate, toDay)),
+        and(gte(trainingCalendarOverridesTable.newDate, fromDay), lte(trainingCalendarOverridesTable.newDate, toDay)),
+        and(gte(trainingCalendarOverridesTable.targetDate, fromDay), lte(trainingCalendarOverridesTable.targetDate, toDay)),
+      ),
+    ));
+    const slotKey = (teamId: number, date: string, start: string) => [teamId, date, start].join("|");
+    const overrides = new Map(changes.map(row => [slotKey(row.teamId, row.originalDate, row.originalStartTime), row]));
+    type Occurrence = { teamId: number; date: string; start: string; end: string; participants: number[] };
+    const plan = new Map<string, Occurrence>();
+    const joinedSlots = new Map<string, number>();
+    const savedIds = new Map<string, number[]>();
+    function add(teamId: number, date: string, start: string, end: string, participants: number[]) {
+      const key = slotKey(teamId, date, start);
+      if (overrides.get(key)?.status === "cancelled") return;
+      const previous = plan.get(key);
+      plan.set(key, { teamId, date, start, end, participants: [...new Set([...(previous?.participants ?? []), ...participants])] });
+    }
+
+    for (let day = new Date(from); day <= to; day.setUTCDate(day.getUTCDate() + 1)) {
+      const date = day.toISOString().slice(0, 10);
+      for (const team of teams) {
+        if (team.seasonTrainingStartDate && team.seasonTrainingStartDate > date) continue;
+        if (team.officialTrainingEndDate && team.officialTrainingEndDate < date) continue;
+        for (const slot of team.trainingSchedule ?? []) {
+          const start = normalizeTime(slot.startTime), end = normalizeTime(slot.endTime);
+          const weekday = slot.day.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+          if (!start || !end || weekday !== weekdays[day.getUTCDay()] || slot.jointTeamId || !trainingSlotOnDate(slot, date)) continue;
+          if (["moved", "joined"].includes(overrides.get(slotKey(team.id, date, start))?.status ?? "")) continue;
+          add(team.id, date, start, end, programParticipants(teams, team.id, date, start));
+        }
+      }
+    }
+
+    for (const change of changes) {
+      if (change.status === "moved" && change.newDate && inPeriod(change.newDate) && change.newStartTime && change.newEndTime) {
+        add(change.teamId, change.newDate, change.newStartTime, change.newEndTime,
+          programParticipants(teams, change.teamId, change.newDate, change.newStartTime));
+      }
+      if (change.status === "joined" && change.targetTeamId && change.targetDate && inPeriod(change.targetDate) && change.targetStartTime && change.targetEndTime) {
+        joinedSlots.set(slotKey(change.teamId, change.targetDate, change.targetStartTime), change.targetTeamId);
+        add(change.targetTeamId, change.targetDate, change.targetStartTime, change.targetEndTime,
+          [...programParticipants(teams, change.targetTeamId, change.targetDate, change.targetStartTime), change.teamId]);
+      }
+    }
+
+    const sessions = await tx.select().from(trainingSessionsTable).where(and(
+      eq(trainingSessionsTable.clubId, clubId),
+      eq(trainingSessionsTable.sessionKind, "regular"),
+      sql`${trainingSessionsTable.scheduledAt} >= ${romeCalendarTime(fromDay, "00:00")}`,
+      sql`${trainingSessionsTable.scheduledAt} < (${toDay}::date + 1)::timestamp AT TIME ZONE 'Europe/Rome'`,
+    ));
+    const clock = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" });
+    for (const session of sessions) {
+      if (!session.teamId || ["cancelled", "canceled"].includes(session.status)) continue;
+      const date = trainingLocalDate(session.scheduledAt), start = clock.format(session.scheduledAt);
+      const end = clock.format(new Date(session.scheduledAt.getTime() + (session.durationMinutes ?? 90) * 60000));
+      const teamId = joinedSlots.get(slotKey(session.teamId, date, start)) ?? session.teamId;
+      const key = slotKey(teamId, date, start);
+      add(teamId, date, start, plan.get(key)?.end ?? end, sessionTeamIds(session.teamId, session.notes));
+      savedIds.set(key, [...(savedIds.get(key) ?? []), session.id]);
+    }
+
+    const affected = [...plan.values()].filter(item => item.participants.some(id => selected.has(id)))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.teamId - b.teamId);
+    const preview = affected.map(item => ({
+      ...item, participants: [...item.participants].sort((a, b) => a - b),
+      teams: item.participants.map(id => names.get(id)).filter(Boolean).sort(),
+    }));
+    const snapshot = affected.map(item => (savedIds.get(slotKey(item.teamId, item.date, item.start)) ?? []).sort((a, b) => a - b));
+    const signature = createHash("sha256").update(JSON.stringify([clubId, fromDay, toDay, reason, preview, snapshot])).digest("hex");
+    if (typeof req.body?.confirmation !== "string") return { preview, signature } as const;
+    if (req.body.confirmation !== signature) return { changed: true } as const;
+    if (!affected.length) return { count: 0 } as const;
+
+    // Avoid overwriting a different event moved out of the same original slot.
+    if (affected.some(item => ["moved", "joined"].includes(overrides.get(slotKey(item.teamId, item.date, item.start))?.status ?? ""))) {
+      return { changed: true } as const;
+    }
+
+    for (const item of affected) {
+      const existing = overrides.get(slotKey(item.teamId, item.date, item.start));
+      const values = {
+        clubId, teamId: item.teamId, createdByUserId: req.session.userId ?? null,
+        originalDate: item.date, originalStartTime: item.start, originalEndTime: item.end,
+        status: "cancelled", notes: reason,
+      };
+      if (existing) {
+        await tx.update(trainingCalendarOverridesTable).set(values).where(eq(trainingCalendarOverridesTable.id, existing.id));
+      } else {
+        await tx.insert(trainingCalendarOverridesTable).values(values);
+      }
+      const ids = savedIds.get(slotKey(item.teamId, item.date, item.start)) ?? [];
+      if (ids.length) {
+        await tx.update(trainingSessionsTable).set({ status: "cancelled" })
+          .where(and(eq(trainingSessionsTable.clubId, clubId), inArray(trainingSessionsTable.id, ids)));
+      }
+    }
+    await tx.insert(clubNotificationsTable).values({
+      clubId, title: "Allenamenti sospesi", message: `${fromDay} – ${toDay}: ${reason}`, type: "calendar",
+    });
+    return { count: affected.length } as const;
+  });
+  if ("forbidden" in result) { res.status(403).json({ error: "Una o più annate non appartengono alla società." }); return; }
+  if ("changed" in result) { res.status(409).json({ error: "Il calendario è cambiato o contiene uno spostamento in conflitto. Rivedi l’anteprima." }); return; }
+  res.json(result);
 });
 
 export default router;
