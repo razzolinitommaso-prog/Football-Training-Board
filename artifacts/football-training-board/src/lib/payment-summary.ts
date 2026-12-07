@@ -70,6 +70,12 @@ export function paymentStatus(payment: PaymentEntry, today: string): PaymentStat
   return "pending";
 }
 
+export function parentPaymentStatus(payment: Pick<PaymentEntry, "status" | "dueDate">, today: string): PaymentStatus | "upcoming" {
+  if (payment.status === "paid") return "paid";
+  if (payment.dueDate) return payment.dueDate.slice(0, 10) < today ? "overdue" : "upcoming";
+  return payment.status === "overdue" ? "overdue" : "pending";
+}
+
 export function quoteBalancePayments<T extends PaymentEntry & { amount: number }>(payments: T[]): T[] {
   return payments.filter(payment => payment.status !== "paid" && payment.amount > 0 &&
     (payment.paymentType === "player_total_installment" ||

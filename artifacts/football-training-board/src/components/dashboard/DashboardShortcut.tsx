@@ -12,7 +12,7 @@ export function DashboardShortcut({ href, icon: Icon, title, summary, iconColor 
   pulse?: boolean;
 }) {
   return (
-    <Link href={href} data-attention={pulse ? "danger" : undefined} className={cn(
+    <Link href={href} data-attention={pulse ? tone : undefined} className={cn(
       "flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-4",
       tone === "danger" && "border-red-500/30 bg-red-500/5",
 

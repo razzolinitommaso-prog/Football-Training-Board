@@ -6,7 +6,8 @@ import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck } from "lucide-react";
-import { parentEventLink } from "@/lib/family-actions";
+import { parentPaymentStatus } from "@/lib/payment-summary";
+import { parentEventLink, shortDay } from "@/lib/family-actions";
 import { trainingLocalDate } from "@workspace/api-zod";
 import { withApi } from "@/lib/api-base";
 
@@ -56,7 +57,17 @@ export default function ParentDashboard() {
   }, []);
 
   const totalPlayers = teams.reduce((sum, t) => sum + (t.players?.length ?? 0), 0);
-  const pendingPayments = payments.filter(p => p.status === "pending");
+  const today = trainingLocalDate();
+  const paymentStates = payments.map(payment => parentPaymentStatus(payment, today));
+  const overduePayments = paymentStates.filter(state => state === "overdue").length;
+  const upcomingPayments = paymentStates.filter(state => state === "upcoming").length;
+  const pendingPayments = paymentStates.filter(state => state === "pending").length;
+  const paymentTone = overduePayments ? "danger" : upcomingPayments || pendingPayments ? "warning" : undefined;
+  const paymentSummary = [
+    overduePayments ? `${overduePayments} scadut${overduePayments === 1 ? "o" : "i"}` : "",
+    upcomingPayments ? `${upcomingPayments} in scadenza` : "",
+    pendingPayments ? `${pendingPayments} in sospeso` : "",
+  ].filter(Boolean).join(" · ") || "Nessun pagamento da fare";
   const linkedPlayers = teams.flatMap((team) => team.players ?? []);
   const ownPlayers = linkedPlayers.filter((player) => player.isOwnChild);
   const primaryChild = ownPlayers[0] ?? linkedPlayers[0];
@@ -85,6 +96,15 @@ export default function ParentDashboard() {
   const childName = primaryChild
     ? `${primaryChild.firstName ?? ""} ${primaryChild.lastName ?? ""}`.trim()
     : "";
+  const certificateExpiry = String(ownPlayers[0]?.medicalCertificateExpiry ?? "").slice(0, 10);
+  const daysUntilExpiry = /^\d{4}-\d{2}-\d{2}$/.test(certificateExpiry)
+    ? (Date.parse(certificateExpiry) - Date.parse(today)) / 86400000 : Infinity;
+  const certificateNotice = daysUntilExpiry < 0 ? "Certificato scaduto"
+    : daysUntilExpiry <= 30 ? `Certificato in scadenza il ${shortDay(certificateExpiry)}` : "";
+  const renewalReminder = ownPlayers.length > 0 && ["04", "05", "06"].includes(today.slice(5, 7))
+    ? "Periodo riconferme e firme cartellini" : "";
+  const childTone = childStatus.tone === "danger" || daysUntilExpiry < 0 ? "danger"
+    : certificateNotice || renewalReminder ? "warning" : undefined;
   const upcomingTraining = training.filter(t => !["cancelled", "relocated"].includes(t.status) && new Date(t.scheduledAt) >= now).slice(0, 1)[0];
   const upcomingMatch = matches.filter(m => new Date(m.date) >= now).slice(0, 1)[0];
   const pendingEventReplies = extraEvents.filter(event => event.familyReplyDeadline && event.familyReplyDeadline >= trainingLocalDate() && !event.familyReply).length;
@@ -110,9 +130,9 @@ export default function ParentDashboard() {
         <DashboardShortcut href="/parent/children" icon={Users} title={teams.length === 1 ? "Squadra" : "Squadre"}
           summary={`${teams.length} · ${totalPlayers} atleti`} />
         <DashboardShortcut href="/parent/player-card" icon={User} title="Stato figlio"
-          summary={[childStatus.label, childName].filter(Boolean).join(" · ")}
-          tone={childStatus.tone === "danger" ? "danger" : undefined}
-          iconColor={childStatus.tone === "danger" ? "text-red-600 dark:text-red-400" : undefined} />
+          summary={[childStatus.label, childName, certificateNotice, renewalReminder].filter(Boolean).join(" · ")}
+          tone={childTone} pulse={Boolean(childTone)}
+          iconColor={childTone === "danger" ? "text-red-600 dark:text-red-400" : childTone === "warning" ? "text-amber-700 dark:text-amber-400" : undefined} />
         <DashboardShortcut href="/parent/callups" icon={UserCheck} title="Convocazioni"
           summary={`${callups.length} totali`}
           tone={pendingCallups.length ? "warning" : undefined} />
@@ -120,9 +140,9 @@ export default function ParentDashboard() {
         <DashboardShortcut href="/parent/attendance" icon={CalendarDays} title="Calendario generale" summary="Allenamenti, partite e presenze" />
         <DashboardShortcut href="/parent/communications" icon={MessageSquare} title="Comunicazioni" summary="Messaggi della società"
           iconColor="text-blue-600 dark:text-blue-400" />
-        <DashboardShortcut href="/parent/payments" icon={Banknote} title="Pagamenti" summary={`${pendingPayments.length} in sospeso`}
-          tone={pendingPayments.length ? "danger" : undefined} pulse={pendingPayments.length > 0}
-          iconColor={pendingPayments.length ? "text-red-600 dark:text-red-400" : undefined} />
+        <DashboardShortcut href="/parent/payments" icon={Banknote} title="Pagamenti" summary={paymentSummary}
+          tone={paymentTone} pulse={Boolean(paymentTone)}
+          iconColor={paymentTone === "danger" ? "text-red-600 dark:text-red-400" : paymentTone === "warning" ? "text-amber-700 dark:text-amber-400" : undefined} />
         <DashboardShortcut href="/parent/documents" icon={FileText} title="Documenti" summary={`${documents.length} disponibili`}
           iconColor="text-blue-600 dark:text-blue-400" />
         <DashboardShortcut href="/parent/kit" icon={Package} title="Kit" summary={readyKitOrders ? (readyKitOrders === 1 ? "1 ordine pronto per il ritiro" : `${readyKitOrders} ordini pronti per il ritiro`) : `${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}

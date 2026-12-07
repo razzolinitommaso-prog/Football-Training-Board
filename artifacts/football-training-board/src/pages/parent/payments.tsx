@@ -1,3 +1,5 @@
+import { trainingLocalDate } from "@workspace/api-zod";
+import { parentPaymentStatus } from "@/lib/payment-summary";
 import { useState, useEffect } from "react";
 import { Banknote, CheckCircle, Clock, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +14,7 @@ async function apiFetch(path: string) {
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { label: string; icon: any; color: string }> = {
     paid: { label: "Pagata", icon: CheckCircle, color: "text-emerald-700 dark:text-emerald-400" },
+    upcoming: { label: "In scadenza", icon: Clock, color: "text-amber-800 dark:text-amber-400" },
     pending: { label: "In sospeso", icon: Clock, color: "text-amber-800 dark:text-amber-400" },
     overdue: { label: "Scaduta", icon: AlertTriangle, color: "text-red-700 dark:text-red-400" },
   };
@@ -58,7 +61,11 @@ export default function ParentPayments() {
 
   function toggle(id: number) { setExpanded(prev => ({ ...prev, [id]: !prev[id] })); }
 
-  const totalPending = payments.filter(p => p.status === "pending" || p.status === "overdue").length;
+  const today = trainingLocalDate();
+  const paymentStates = payments.map(payment => parentPaymentStatus(payment, today));
+  const totalOverdue = paymentStates.filter(state => state === "overdue").length;
+  const totalUpcoming = paymentStates.filter(state => state === "upcoming").length;
+  const totalPending = paymentStates.filter(state => state === "pending").length;
   const totalPaid = payments.filter(p => p.status === "paid").length;
 
   if (payments.length === 0) return (
@@ -84,11 +91,21 @@ export default function ParentPayments() {
           <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">{totalPaid}</div>
           <div className="text-xs text-muted-foreground">Pagati</div>
         </div>
-        <div className={`border rounded-xl p-4 ${totalPending > 0 ? "bg-red-500/10 border-red-500/20" : "bg-card"}`}>
-          <AlertTriangle className={`w-5 h-5 mb-1 ${totalPending > 0 ? "text-red-400" : "text-muted-foreground"}`} />
-          <div className={`text-2xl font-bold ${totalPending > 0 ? "text-red-400" : ""}`}>{totalPending}</div>
-          <div className="text-xs text-muted-foreground">In sospeso</div>
+        <div data-attention={totalUpcoming ? "warning" : undefined} className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4">
+          <Clock className="mb-1 h-5 w-5 text-amber-700 dark:text-amber-400" />
+          <div className="text-2xl font-bold text-amber-800 dark:text-amber-400">{totalUpcoming}</div>
+          <div className="text-xs text-muted-foreground">In scadenza</div>
         </div>
+        {totalOverdue > 0 && <div data-attention="danger" className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
+          <AlertTriangle className="mb-1 h-5 w-5 text-red-700 dark:text-red-400" />
+          <div className="text-2xl font-bold text-red-700 dark:text-red-400">{totalOverdue}</div>
+          <div className="text-xs text-muted-foreground">Scaduti</div>
+        </div>}
+        {totalPending > 0 && <div className="rounded-xl border bg-card p-4">
+          <Clock className="mb-1 h-5 w-5 text-muted-foreground" />
+          <div className="text-2xl font-bold">{totalPending}</div>
+          <div className="text-xs text-muted-foreground">In sospeso</div>
+        </div>}
       </div>
 
       <div className="space-y-4">
@@ -126,7 +143,7 @@ export default function ParentPayments() {
                     </div>
                     <div className="text-right shrink-0">
                       {pmt.amount != null && <p className="font-semibold text-sm">Euro {Number(pmt.amount).toFixed(2)}</p>}
-                      <StatusBadge status={pmt.status} />
+                      <StatusBadge status={parentPaymentStatus(pmt, today)} />
                     </div>
                   </div>
                 ))}
