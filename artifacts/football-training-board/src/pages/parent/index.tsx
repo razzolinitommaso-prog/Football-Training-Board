@@ -134,7 +134,7 @@ export default function ParentDashboard() {
 
       {(unreadNotifications.length > 0 || pendingEventReplies > 0) && (
         <Link href="/parent/notifications" className="block">
-          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 hover:border-amber-400 transition-all cursor-pointer">
+          <div data-attention="warning" className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 hover:border-amber-400 transition-all cursor-pointer">
             <div className="flex items-center gap-2 mb-1">
               <Bell className="w-4 h-4 text-amber-500" />
               <span className="text-sm font-semibold">Notifiche e promemoria</span>

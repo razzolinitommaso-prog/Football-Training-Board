@@ -397,3 +397,27 @@ details[open] > summary > [data-disclosure-indicator] { transform: rotate(180deg
     --border: 214 25% 80%;
   }
 }
+
+/* Keep the message steady and animate only the alert outline. */
+:where([role="alert"], [data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
+  --attention-color: #dc2626;
+  outline: 2px solid var(--attention-color);
+  outline-offset: -2px;
+}
+
+:where([data-attention="warning"]):not(:focus-visible) {
+  --attention-color: #b45309;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where([role="alert"], [data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
+    animation-name: attention-outline;
+    animation-duration: 2s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: 3;
+  }
+}
+
+@keyframes attention-outline {
+  50% { outline-color: transparent; }
+}

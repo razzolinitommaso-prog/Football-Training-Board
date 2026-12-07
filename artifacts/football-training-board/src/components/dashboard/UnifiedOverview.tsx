@@ -85,6 +85,7 @@ function Panel({
   href,
   link,
   action,
+  attention,
   children,
 }: {
   title: string;
@@ -92,10 +93,11 @@ function Panel({
   href?: string;
   link?: string;
   action?: ReactNode;
+  attention?: "warning" | "danger";
   children: ReactNode;
 }) {
   return (
-    <Card className="shadow-none">
+    <Card className="shadow-none" data-attention={attention}>
       <CardContent className="p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
@@ -533,6 +535,7 @@ export function UnifiedOverview({
           <>
           <Panel
             title="Situazione amministrativa"
+            attention={dataState.players === "ready" && alerts.length ? "warning" : undefined}
             icon={FileText}
             action={<Button type="button" variant="ghost" size="sm" className="h-auto shrink-0 px-1 py-1 text-xs text-muted-foreground"
               disabled={dataState.players !== "ready"} onClick={() => setAlertFilter("all")}>
@@ -568,7 +571,7 @@ export function UnifiedOverview({
               </>
             )}
           </Panel>
-          {role === "secretary" && <Panel title="Ordini Kit dalle famiglie" icon={Package}
+          {role === "secretary" && <Panel title="Ordini Kit dalle famiglie" icon={Package} attention={newKitOrders.length ? "warning" : undefined}
             href="/secretary/payments?kitOrders=1" link="Gestisci ordini">
             {kitOrders.isError ? <p role="status" className="text-sm text-muted-foreground">Richieste non disponibili.</p>
               : kitOrders.isPending ? <p role="status" className="text-sm text-muted-foreground">Caricamento ordini…</p>

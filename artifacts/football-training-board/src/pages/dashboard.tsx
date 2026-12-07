@@ -4180,7 +4180,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
 
       {/* Draft Exercises Banner — coach/fitness_coach/athletic_director */}
       {isTrainingStaff && draftExercises.length > 0 && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 dark:bg-amber-950/30 dark:border-amber-700 animate-in fade-in slide-in-from-top-2 duration-300">
+        <div data-attention="warning" className="bg-amber-50 border border-amber-300 rounded-xl p-4 dark:bg-amber-950/30 dark:border-amber-700 animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center flex-shrink-0">
               <span className="text-base">✏️</span>

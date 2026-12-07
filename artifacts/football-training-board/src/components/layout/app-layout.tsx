@@ -340,6 +340,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   <Button
                     size="icon"
                     variant="ghost"
+                    data-attention={unreadNotificationCount > 0 ? "warning" : undefined}
                     className={cn(
                       "relative shrink-0",
                       unreadNotificationCount > 0 ? "text-amber-600 hover:text-amber-700" : "text-muted-foreground hover:text-foreground",

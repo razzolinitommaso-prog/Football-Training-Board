@@ -87,7 +87,7 @@ export function PlayerEventRequests({ kind, eventId, teamId, candidates = [] }: 
   const pending = rows.filter(row => row.state === "pending").length;
 
   return (
-    <details className="rounded-xl border bg-card">
+    <details data-attention={pending ? "warning" : undefined} className="rounded-xl border bg-card">
       <DisclosureSummary className="px-3 py-2 text-sm font-medium">
         Richieste giocatori{pending ? ` · ${pending} in attesa` : ""}
       </DisclosureSummary>

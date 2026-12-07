@@ -12,10 +12,10 @@ export function DashboardShortcut({ href, icon: Icon, title, summary, iconColor 
   pulse?: boolean;
 }) {
   return (
-    <Link href={href} className={cn(
+    <Link href={href} data-attention={pulse ? "danger" : undefined} className={cn(
       "flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-4",
       tone === "danger" && "border-red-500/30 bg-red-500/5",
-      pulse && "relative after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-2 after:ring-inset after:ring-red-600/70 motion-safe:after:animate-[pulse_2s_ease-in-out_3]",
+
       tone === "warning" && "border-amber-500/30 bg-amber-500/5",
     )}>
       <div className="flex items-center justify-between gap-2">
