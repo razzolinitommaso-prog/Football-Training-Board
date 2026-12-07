@@ -622,7 +622,7 @@ export function MemberExpensesPanel({
   const total = dues.reduce((n, d) => n + d.amountCents, 0),
     paid = dues.reduce((n, d) => n + d.paidCents, 0);
   return (
-    <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">>
+    <div className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">
           {financeScope.startsWith("players:")?"Compensi e rimborsi giocatori Prima Squadra · uscite":"Compensi e rimborsi membri · uscite"}
