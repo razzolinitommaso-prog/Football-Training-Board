@@ -12,7 +12,7 @@ import {
 } from "@workspace/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { resolveChampionshipMatch, matchReportSchema } from "@workspace/api-zod";
+import { resolveChampionshipMatch, matchReportSchema, trainingLocalDate, championshipClubNameKeys, championshipNameKey } from "@workspace/api-zod";
 import { splitPublicNotesAndPlan } from "../lib/match-plan-notes";
 
 const router: IRouter = Router();
@@ -46,6 +46,7 @@ type StandingRow = {
 
 type LndFixtureRow = {
   externalKey: string;
+  explicitTime: boolean;
   round: number | null;
   leg: "andata" | "ritorno" | null;
   homeTeam: string;
@@ -279,6 +280,11 @@ function readNumber(row: Record<string, unknown>, key: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function explicitLndTime(value: unknown) {
+  const time = cleanText(value);
+  return /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time) && !/^0?0:00(?::00)?$/.test(time);
+}
+
 function parseLndDateTime(dateValue: unknown, timeValue: unknown): string | null {
   const dateText = cleanText(dateValue);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null;
@@ -287,7 +293,11 @@ function parseLndDateTime(dateValue: unknown, timeValue: unknown): string | null
   const hour = time ? Number(time[1]) : 15;
   const minute = time ? Number(time[2]) : 0;
   const second = time?.[3] ? Number(time[3]) : 0;
-  const date = new Date(`${dateText}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}+01:00`);
+  const localDay = new Date(dateText + "T12:00:00Z");
+  if (!Number.isFinite(localDay.getTime())) return null;
+  const offset = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", timeZoneName: "longOffset" })
+    .formatToParts(localDay).find(part => part.type === "timeZoneName")?.value.slice(3);
+  const date = new Date(`${dateText}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}${offset}`);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
@@ -373,6 +383,7 @@ function parseLndInertiaPayload(html: string, url: URL, params: Record<string, s
       outcome,
     });
     return {
+      explicitTime: explicitLndTime(match.time),
       externalKey: externalId ? `lnd|match|${externalId}` : fixtureSourceKey({ sourceParams, round, leg, homeTeam, awayTeam, date }),
       round: Number.isInteger(round) ? round : null,
       leg,
@@ -483,6 +494,7 @@ function parseFixtureFromCells(cells: string[], params: Record<string, string>):
   const round = params.giornata ? Number(params.giornata) : null;
   const leg = normalizeLegFromSource(params.leg);
   return {
+    explicitTime: false,
     externalKey: fixtureSourceKey({ sourceParams: params, round, leg, homeTeam, awayTeam, date }),
     round: Number.isInteger(round) ? round : null,
     leg,
@@ -514,6 +526,7 @@ function parseFixtureFromLine(line: string, params: Record<string, string>): Lnd
   const round = params.giornata ? Number(params.giornata) : null;
   const leg = normalizeLegFromSource(params.leg);
   return {
+    explicitTime: false,
     externalKey: fixtureSourceKey({ sourceParams: params, round, leg, homeTeam, awayTeam, date }),
     round: Number.isInteger(round) ? round : null,
     leg,
@@ -851,7 +864,7 @@ async function enrichedChampionships(params: { clubId: number; section?: string 
               const report = matchReportSchema.safeParse((plan as {postMatchReport?:unknown} | null)?.postMatchReport);
               if (report.success) for (const goal of report.data.goals) scorerGoals.set(goal.playerId,(scorerGoals.get(goal.playerId)??0)+1);
             }
-            return { ...fixture, linkedResult: linkedResult ?? null };
+            return { ...fixture, linkedMatchId: linked?.id ?? null, linkedResult: linkedResult ?? null };
           });
         return {
           ...group,
@@ -1001,6 +1014,7 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
       .where(and(eq(championshipFixturesTable.clubId, clubId), eq(championshipFixturesTable.championshipId, championship.id), eq(championshipFixturesTable.groupId, group.id)));
     let created = 0;
     let updated = 0;
+    const syncedTimes = new Map<number, LndFixtureRow>();
     for (const fixture of parsed.fixtures) {
       const current = existingFixtures.find((item) =>
         normalizeName(item.homeTeam) === normalizeName(fixture.homeTeam) &&
@@ -1031,6 +1045,7 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
           .set(values)
           .where(and(eq(championshipFixturesTable.id, current.id), eq(championshipFixturesTable.clubId, clubId)));
         await db.execute(sql`UPDATE championship_fixtures SET external_source_key = ${fixture.externalKey} WHERE id = ${current.id} AND club_id = ${clubId}`);
+        syncedTimes.set(current.id, fixture);
         updated++;
       } else {
         const [createdFixture] = await db.insert(championshipFixturesTable).values({
@@ -1040,14 +1055,55 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
           ...values,
         }).returning({ id: championshipFixturesTable.id });
         await db.execute(sql`UPDATE championship_fixtures SET external_source_key = ${fixture.externalKey} WHERE id = ${createdFixture.id} AND club_id = ${clubId}`);
+        syncedTimes.set(createdFixture.id, fixture);
         created++;
       }
     }
 
     const [fresh] = await enrichedChampionships({ clubId, section, teamId }).then((rows) => rows.filter((item) => item.id === championship.id));
+    const [club] = await db.select({name:clubsTable.name,legalName:clubsTable.legalName}).from(clubsTable).where(eq(clubsTable.id, clubId));
+    const ownNames = championshipClubNameKeys([club?.name ?? "", club?.legalName ?? ""]);
+    const updates = new Map<number, Date[]>();
+    let kickoffReview = 0;
+    for (const fixture of fresh?.groups.flatMap(item => item.fixtures) ?? []) {
+      const source = syncedTimes.get(fixture.id);
+      if (!source || ownNames.has(championshipNameKey(fixture.homeTeam)) === ownNames.has(championshipNameKey(fixture.awayTeam))) continue;
+      if (!source.date || !source.explicitTime || !fixture.linkedMatchId) {
+        if (!source.date || new Date(source.date) >= new Date()) kickoffReview++;
+        continue;
+      }
+      const date = new Date(source.date);
+      if (date <= new Date()) continue;
+      const dates = updates.get(fixture.linkedMatchId) ?? [];
+      dates.push(date);
+      updates.set(fixture.linkedMatchId, dates);
+    }
+    let kickoffsUpdated = 0;
+    for (const [id, dates] of updates) {
+      const [date] = dates;
+      if (dates.length !== 1) { kickoffReview++; continue; }
+      const [match] = await db.select().from(matchesTable).where(and(eq(matchesTable.id,id),eq(matchesTable.clubId,clubId)));
+      if (!match || match.date.getTime() === date.getTime()) continue;
+      const plan = match.matchPlan ?? splitPublicNotesAndPlan(match.notes).plan;
+      if (match.date <= new Date() || trainingLocalDate(match.date) !== trainingLocalDate(date) || match.isPostponed || match.rescheduleDate ||
+        match.result || matchReportSchema.safeParse((plan as {postMatchReport?:unknown} | null)?.postMatchReport).success) {
+        kickoffReview++;
+        continue;
+      }
+      const changed = await db.update(matchesTable).set({date}).where(and(
+        eq(matchesTable.clubId,clubId),eq(matchesTable.id,id),eq(matchesTable.date,match.date),
+        sql`${matchesTable.isPostponed} IS NOT TRUE AND ${matchesTable.rescheduleDate} IS NULL
+          AND coalesce(${matchesTable.result}, '') = '' AND ${matchesTable.matchPlan}->>'postMatchReport' IS NULL
+          AND ${matchesTable.notes} IS NOT DISTINCT FROM ${match.notes}`,
+      )).returning({id:matchesTable.id});
+      if (changed.length) kickoffsUpdated++;
+      else kickoffReview++;
+    }
     res.json({
       championship: fresh ?? championship,
       preview: parsed,
+      kickoffsUpdated,
+      kickoffReview,
       created,
       updated,
     });

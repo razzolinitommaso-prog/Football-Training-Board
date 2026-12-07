@@ -34,6 +34,8 @@ module.exports = async ({ pg, base, call, recent }) => {
   const fetchOriginal = global.fetch;
   let goal = 2,
     empty = false,
+    fixtureDay = "2026-11-21",
+    kickoff = "15:00",
     calls = 0;
   const payload = () => ({
     component: "QuadroGare",
@@ -48,8 +50,8 @@ module.exports = async ({ pg, base, call, recent }) => {
               id: "school-lnd-fixture",
               home: "Club test",
               away: "Ospiti Test",
-              date: "2026-11-21",
-              time: "15:00",
+              date: fixtureDay,
+              time: kickoff,
               homeGoals: goal,
               awayGoals: 1,
               outcome: "Disputata",
@@ -126,6 +128,21 @@ module.exports = async ({ pg, base, call, recent }) => {
     const youth=await sync({...body,section:'settore_giovanile',teamId:12});
     assert.equal(youth.status,200,JSON.stringify(youth));
     assert.equal(youth.data.championship.groups[0].standings.length,2,'existing youth standings calculation remains available');
+    fixtureDay = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10);
+    const plan = { periods:[{ key:"t1", minutes:12 }] };
+    await pg.query(
+      "INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,match_plan,notes) VALUES(801,1,11,'Ospiti Test',($1::date + time '15:00') AT TIME ZONE 'Europe/Rome','home','Campionato',$2::jsonb,'1ª giornata andata')",
+      [fixtureDay, JSON.stringify(plan)],
+    );
+    kickoff = "11:30";
+    const updatedTime = await sync();
+    assert.equal(updatedTime.status, 200, JSON.stringify(updatedTime));
+    assert.equal(updatedTime.data.kickoffsUpdated, 1);
+    const readKickoff = () => pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time, match_plan FROM matches WHERE id=801");
+    assert.deepEqual((await readKickoff()).rows, [{ time:"11:30", match_plan:plan }]);
+    kickoff = "";
+    assert.equal((await sync()).data.kickoffsUpdated, 0);
+    assert.equal((await readKickoff()).rows[0].time, "11:30");
     empty = true;
     assert.equal(
       (await sync({ ...body, title: "Vuoto di collaudo" })).status,

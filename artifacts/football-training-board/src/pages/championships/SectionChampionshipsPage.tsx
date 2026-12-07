@@ -637,17 +637,18 @@ export function LndSyncDialog({
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => apiFetch<{ created: number; updated: number }>("/api/championships/lnd/sync", {
+    mutationFn: () => apiFetch<{ created: number; updated: number; kickoffsUpdated?: number; kickoffReview?: number }>("/api/championships/lnd/sync", {
       method: "POST",
       body: JSON.stringify({ section, url, ...(section==="scuola_calcio"?{teamId}: {}) }),
     }),
     onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: ["/api/matches"] });
       qc.invalidateQueries({ queryKey: ["/api/championships", section, "page"] });
       setPreview(null);
       onOpenChange(false);
       toast({
         title: "Sync LND completata",
-        description: `${data.created} partite create, ${data.updated} aggiornate.`,
+        description: `${data.created} gare LND create, ${data.updated} aggiornate. Orari aggiornati in Partite: ${data.kickoffsUpdated ?? 0}.${data.kickoffReview ? ` Da verificare: ${data.kickoffReview}.` : ""}`,
       });
     },
     onError: (e: Error) => toast({ title: e.message || "Errore sync LND", variant: "destructive" }),
