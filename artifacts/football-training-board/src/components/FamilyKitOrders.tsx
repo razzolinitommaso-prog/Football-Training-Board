@@ -7,11 +7,14 @@ import { ScrollableSelect } from "@/components/ui/scrollable-select";
 import { useAuth } from "@/hooks/use-auth";
 import { euroCents, euroToCents, familyApi, shortDay } from "@/lib/family-actions";
 
-type Item = { id:number; name:string; size:string | null; unitCents:number };
+type Item = { id:number; name:string; code:string; size:string | null; unitCents:number };
 type Order = {
   id:number; name:string; size:string | null; player:string; quantity:number; originalCents:number; proposedCents:number | null;
   dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered"; canPrepare:boolean; canOrder:boolean; canReceive:boolean;
 };
+const searchKey = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLocaleLowerCase("it").trim().replace(/\s+/g, " ");
+
 const labels = {
   processing:"In lavorazione", requote:"Nuovo prezzo da confermare", accepted:"Ordine accettato", ready:"Pronto per il ritiro", delivered:"Consegnato",
 };
@@ -46,16 +49,28 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
   const scope = [path, club?.id, user?.id, role];
   const orders = useQuery({ queryKey:scope, queryFn:() => familyApi<Order[]>(path), enabled:!limit, refetchInterval:30_000 });
   const catalog = useQuery({ queryKey:["family-kit-catalog",club?.id,user?.id], queryFn:() => familyApi<Item[]>("/parent/kit-catalog"), enabled:family });
+  const [search,setSearch] = useState("");
+  const [articleKey,setArticleKey] = useState("");
   const [itemId,setItemId] = useState("");
   const [quantity,setQuantity] = useState(1);
   const [requestKey,setRequestKey] = useState("");
   const [success,setSuccess] = useState("");
-  const selected = catalog.data?.find(item => String(item.id) === itemId);
+  const articles = new Map<string, Item[]>();
+  for (const item of catalog.data ?? []) {
+    const key = searchKey(item.name);
+    const variants = articles.get(key);
+    if (variants) variants.push(item);
+    else articles.set(key, [item]);
+  }
+  const matches = (key: string, value: string) => searchKey(value).split(" ").every(word => key.includes(word));
+  const filteredArticles = [...articles].filter(([key]) => matches(key, search));
+  const variants = articles.get(articleKey) ?? [];
+  const selected = variants.find(item => String(item.id) === itemId);
   const mutation = useMutation({
     mutationFn:({ id, data }: { id?:number; data:object }) => familyApi(id ? `${path}/${id}` : path, id ? "PATCH" : "POST", data),
     onMutate:() => setSuccess(""),
     onSuccess:async (_result, variables) => {
-      if (!variables.id) { setRequestKey(""); setItemId(""); setQuantity(1); }
+      if (!variables.id) { setRequestKey(""); setSearch(""); setArticleKey(""); setItemId(""); setQuantity(1); }
       setSuccess(variables.id ? "Ordine aggiornato." : "Ordine inviato. È in lavorazione.");
       await Promise.all([
         client.invalidateQueries({ queryKey:scope }),
@@ -76,11 +91,35 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
       setRequestKey(key);
       mutation.mutate({ data:{ itemId:selected.id, unitCents:selected.unitCents, quantity, requestKey:key } });
     }}>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem]">
-        <label className="min-w-0 space-y-1 text-sm"><span>Capo e taglia</span>
-          <ScrollableSelect className="w-full" disabled={mutation.isPending} value={itemId} onValueChange={value => { setItemId(value); changeDraft(); }}>
-            <option value="">Scegli un articolo</option>
-            {catalog.data?.map(item => <option key={item.id} value={item.id}>{item.name}{item.size && ` · ${item.size}`} · {euroCents(item.unitCents)}</option>)}
+      <label className="block space-y-1 text-sm">
+        <span>Cerca articolo</span>
+        <Input type="search" placeholder="Scrivi il nome del capo" disabled={mutation.isPending}
+          value={search} onChange={event => {
+            const value = event.target.value;
+            setSearch(value);
+            if (articleKey && !matches(articleKey, value)) { setArticleKey(""); setItemId(""); changeDraft(); }
+          }} />
+      </label>
+      <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_6rem]">
+        <label className="min-w-0 space-y-1 text-sm"><span>Articolo</span>
+          <ScrollableSelect className="w-full" disabled={mutation.isPending || !filteredArticles.length} value={articleKey}
+            onValueChange={value => {
+              const items = articles.get(value);
+              setArticleKey(value);
+              setItemId(items?.length === 1 ? String(items[0].id) : "");
+              changeDraft();
+            }}>
+            <option value="">Scegli articolo</option>
+            {filteredArticles.map(([key, items]) => <option key={key} value={key}>{items[0].name}</option>)}
+          </ScrollableSelect>
+        </label>
+        <label className="min-w-0 space-y-1 text-sm"><span>Taglia</span>
+          <ScrollableSelect className="w-full" disabled={mutation.isPending || !variants.length} value={itemId}
+            onValueChange={value => { setItemId(value); changeDraft(); }}>
+            <option value="">Scegli taglia</option>
+            {variants.map(item => <option key={item.id} value={item.id}>
+              {item.size || "Taglia unica"}{variants.some(other => other.id !== item.id && other.size === item.size) ? ` · ${item.code} · ${euroCents(item.unitCents)}` : ""}
+            </option>)}
           </ScrollableSelect>
         </label>
         <label className="space-y-1 text-sm"><span>Quantità</span><Input type="number" min={1} max={100} step={1} required value={quantity} disabled={mutation.isPending} onChange={event => { setQuantity(Number(event.target.value)); changeDraft(); }} /></label>
@@ -88,6 +127,7 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
       {selected && <p className="text-sm">{euroCents(selected.unitCents)} per capo · <strong>{euroCents(selected.unitCents * quantity)} totale</strong></p>}
       <Button disabled={!selected || !Number.isInteger(quantity) || quantity < 1 || quantity > 100 || mutation.isPending}>Invia ordine</Button>
       {catalog.isError && <p role="alert" className="text-sm text-destructive">Listino Kit non disponibile.</p>}
+      {!!catalog.data?.length && !filteredArticles.length && <p role="status" className="text-sm text-muted-foreground">Nessun articolo corrisponde alla ricerca.</p>}
       {catalog.data?.length === 0 && <p className="text-sm text-muted-foreground">Nessun capo con prezzo disponibile nel listino.</p>}
     </form>}
     {success && <p role="status" className="text-sm text-primary">{success}</p>}
