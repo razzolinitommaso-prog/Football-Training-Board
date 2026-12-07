@@ -121,12 +121,12 @@ export default function ParentDashboard() {
         <DashboardShortcut href="/parent/communications" icon={MessageSquare} title="Comunicazioni" summary="Messaggi della società"
           iconColor="text-blue-600 dark:text-blue-400" />
         <DashboardShortcut href="/parent/payments" icon={Banknote} title="Pagamenti" summary={`${pendingPayments.length} in sospeso`}
-          tone={pendingPayments.length ? "danger" : undefined}
+          tone={pendingPayments.length ? "danger" : undefined} pulse={pendingPayments.length > 0}
           iconColor={pendingPayments.length ? "text-red-600 dark:text-red-400" : undefined} />
         <DashboardShortcut href="/parent/documents" icon={FileText} title="Documenti" summary={`${documents.length} disponibili`}
           iconColor="text-blue-600 dark:text-blue-400" />
         <DashboardShortcut href="/parent/kit" icon={Package} title="Kit" summary={readyKitOrders ? (readyKitOrders === 1 ? "1 ordine pronto per il ritiro" : `${readyKitOrders} ordini pronti per il ritiro`) : `${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
-          tone={readyKitOrders ? "danger" : undefined}
+          tone={readyKitOrders ? "danger" : undefined} pulse={readyKitOrders > 0}
           iconColor={readyKitOrders ? "text-red-600 dark:text-red-400" : "text-purple-600 dark:text-purple-400"} />
         <DashboardShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
           iconColor="text-amber-700 dark:text-amber-400" />
