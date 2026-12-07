@@ -84,14 +84,15 @@ router.get(["/parent/kit-orders", "/family-kit-orders"], requireAuth, async (req
         ELSE o.state END AS state,
       (o.state='accepted' AND coalesce(lines.covered,0)=o.quantity AND coalesce(lines.delivered,0)<o.quantity) AS "canPrepare",
       coalesce(lines.pending,0)>0 AS "canOrder", coalesce(lines.ordered,0)>0 AS "canReceive",
+      (o.state='accepted' AND o.payment_id IS NOT NULL AND lines.total=0) AS "canRestore",
       o.created_at AS "createdAt"
     FROM family_kit_orders o JOIN players p ON p.id=o.player_id AND p.club_id=o.club_id
     LEFT JOIN LATERAL (
-      SELECT sum(quantity) FILTER (WHERE status='delivered') AS delivered,
-        sum(quantity) FILTER (WHERE status IN ('reserved','arrived','delivered')) AS covered,
-        sum(quantity) FILTER (WHERE status='pending') AS pending, sum(quantity) FILTER (WHERE status='ordered') AS ordered
+      SELECT count(*) AS total, sum(quantity) FILTER (WHERE status='delivered') AS delivered,
+        sum(quantity) FILTER (WHERE (archived_at IS NULL AND status IN ('reserved','arrived')) OR status='delivered') AS covered,
+        sum(quantity) FILTER (WHERE status='pending' AND archived_at IS NULL) AS pending, sum(quantity) FILTER (WHERE status='ordered' AND archived_at IS NULL) AS ordered
       FROM warehouse_kit_requests WHERE club_id=o.club_id AND player_id=o.player_id
-        AND row_key=concat('payment:',o.payment_id) AND archived_at IS NULL
+        AND row_key=concat('payment:',o.payment_id)
     ) lines ON true
     WHERE o.club_id=${clubId} AND ${scope}
     ORDER BY o.id DESC
@@ -130,7 +131,7 @@ router.patch(["/parent/kit-orders/:id", "/family-kit-orders/:id"], requireAuth, 
   const parent = req.path.startsWith("/parent/");
   const id = Number(req.params.id);
   const { action, amountCents, dueDate } = req.body ?? {};
-  const warehouseAction = ["ready", "deliver", "ordered", "arrived"].includes(action);
+  const warehouseAction = ["ready", "deliver", "ordered", "arrived", "restore"].includes(action);
   if (!clubId || (parent ? !validId(childId(req)) || action !== "confirm" : warehouseAction ? !readyRoles.includes(role) : role !== "secretary" || action !== "review")) {
     res.sendStatus(403); return;
   }
@@ -150,6 +151,15 @@ router.patch(["/parent/kit-orders/:id", "/family-kit-orders/:id"], requireAuth, 
       if (warehouseAction) {
         if (order.state !== "accepted") throw new KitRequestError(409,"L’ordine deve essere accettato dalla Segreteria.");
         await lockKitPlayer(tx,clubId,order.player_id);
+        if (action === "restore") {
+          if (!order.payment_id) throw new KitRequestError(409, "Il pagamento collegato non è disponibile.");
+          const rowKey = "payment:" + order.payment_id;
+          const existing = await tx.execute(sql`SELECT id FROM warehouse_kit_requests
+            WHERE club_id=${clubId} AND player_id=${order.player_id} AND row_key=${rowKey} LIMIT 1`);
+          if (existing.rows.length) throw new KitRequestError(409, "La richiesta di magazzino esiste già.");
+          await requestKitRowInTransaction(tx, clubId, order.player_id, rowKey, [order.item_id], order.quantity);
+          return { state: "accepted" };
+        }
         if (action === "ordered" || action === "arrived") {
           const previous = action === "ordered" ? "pending" : "ordered";
           const { rows: lines } = await tx.execute<{id:number}>(sql`SELECT id FROM warehouse_kit_requests

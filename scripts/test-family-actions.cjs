@@ -56,6 +56,10 @@ module.exports = async ({pg,base,call}) => {
   const accepted = await send(family,"PATCH",parent,{action:"confirm",amountCents:4700,dueDate:null});
   assert.equal(accepted.status,200,JSON.stringify(accepted.data));
   assert.equal((await pg.query("SELECT amount,due_date FROM player_payments WHERE player_id=101")).rows[0].amount,47);
+  await pg.exec("DELETE FROM warehouse_kit_requests WHERE player_id=101 AND status='reserved'");
+  assert.equal((await call("/family-kit-orders",warehouse)).data[0].canRestore,true);
+  assert.equal((await send(desk,"PATCH",warehouse,{action:"restore"})).status,200);
+  assert.equal((await send(desk,"PATCH",warehouse,{action:"restore"})).status,409);
   assert.equal((await send(desk,"PATCH",warehouse,{action:"ready"})).status,200);
   assert.equal((await call("/parent/kit-orders",parent)).data[0].state,"ready");
   assert.equal((await send(desk,"PATCH",warehouse,{action:"deliver"})).status,200);

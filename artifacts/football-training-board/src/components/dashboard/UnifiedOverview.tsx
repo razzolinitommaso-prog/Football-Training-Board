@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   ArrowUpRight,
   Search,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useFamilyKitOrders } from "@/components/FamilyKitOrders";
 import { supervisionState } from "@/components/training/TrainingSupervision";
 
 export type OverviewSession = {
@@ -191,6 +193,9 @@ export function UnifiedOverview({
   playersPath: string;
   children?: ReactNode;
 }) {
+  const kitOrders = useFamilyKitOrders(false, role === "secretary");
+  const newKitOrders = kitOrders.data?.filter(order => order.state === "processing") ?? [];
+  const waitingKitOrders = kitOrders.data?.filter(order => order.state === "requote").length ?? 0;
   const [restoredAlerts] = useState<AlertListState | undefined>(() => window.history.state?.playerAlerts);
   const [alertFilter, setAlertFilter] = useState<AlertFilter | null>(restoredAlerts?.filter ?? null);
   const [alertSearch, setAlertSearch] = useState(restoredAlerts?.search ?? "");
@@ -563,6 +568,18 @@ export function UnifiedOverview({
               </>
             )}
           </Panel>
+          {role === "secretary" && <Panel title="Ordini Kit dalle famiglie" icon={Package}
+            href="/secretary/payments?kitOrders=1" link="Gestisci ordini">
+            {kitOrders.isError ? <p role="status" className="text-sm text-muted-foreground">Richieste non disponibili.</p>
+              : kitOrders.isPending ? <p role="status" className="text-sm text-muted-foreground">Caricamento ordini…</p>
+              : <div className="space-y-2 text-sm">
+                  <p><strong className="tabular-nums">{newKitOrders.length}</strong> {newKitOrders.length === 1 ? "nuova richiesta da lavorare" : "nuove richieste da lavorare"}</p>
+                  {!!newKitOrders.length && <ul className="space-y-1 text-xs text-muted-foreground">
+                    {newKitOrders.slice(0, 3).map(order => <li key={order.id} className="break-words">{order.player} · {order.name}{order.size && ` · ${order.size}`}</li>)}
+                  </ul>}
+                  {waitingKitOrders > 0 && <p className="text-muted-foreground">{waitingKitOrders} in attesa di conferma della famiglia</p>}
+                </div>}
+          </Panel>}
           <Dialog open={alertFilter !== null} onOpenChange={open => {
             if (!open) {
               setAlertFilter(null);

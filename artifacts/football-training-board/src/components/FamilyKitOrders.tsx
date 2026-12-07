@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { euroCents, euroToCents, familyApi, shortDay } from "@/lib/family-action
 type Item = { id:number; name:string; code:string; size:string | null; unitCents:number };
 type Order = {
   id:number; name:string; size:string | null; player:string; quantity:number; originalCents:number; proposedCents:number | null;
-  dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered"; canPrepare:boolean; canOrder:boolean; canReceive:boolean;
+  dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered"; canPrepare:boolean; canOrder:boolean; canReceive:boolean; canRestore:boolean;
 };
 const searchKey = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLocaleLowerCase("it").trim().replace(/\s+/g, " ");
@@ -38,6 +39,17 @@ function StaffReview({ order, disabled, save }: {
   </form>;
 }
 
+export function useFamilyKitOrders(family: boolean, enabled: boolean) {
+  const { club, user, role } = useAuth();
+  const path = family ? "/parent/kit-orders" : "/family-kit-orders";
+  return useQuery({
+    queryKey: [path, club?.id, user?.id, role],
+    queryFn: () => familyApi<Order[]>(path),
+    enabled,
+    refetchInterval: 30_000,
+  });
+}
+
 export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "warehouse" }) {
   const { club, user, role } = useAuth();
   const client = useQueryClient();
@@ -47,7 +59,12 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
   const limit = view === "secretary" && !canReview;
   const path = family ? "/parent/kit-orders" : "/family-kit-orders";
   const scope = [path, club?.id, user?.id, role];
-  const orders = useQuery({ queryKey:scope, queryFn:() => familyApi<Order[]>(path), enabled:!limit, refetchInterval:30_000 });
+  const orders = useFamilyKitOrders(family, !limit);
+  const searchParams = useSearch();
+  useEffect(() => {
+    if (!canReview || new URLSearchParams(searchParams).get("kitOrders") !== "1") return;
+    document.getElementById("ordini-kit-famiglie")?.scrollIntoView?.({ block: "start" });
+  }, [canReview, searchParams]);
   const catalog = useQuery({ queryKey:["family-kit-catalog",club?.id,user?.id], queryFn:() => familyApi<Item[]>("/parent/kit-catalog"), enabled:family });
   const [search,setSearch] = useState("");
   const [articleKey,setArticleKey] = useState("");
@@ -82,7 +99,7 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
   });
   const changeDraft = () => { setRequestKey(""); setSuccess(""); };
   if (limit) return null;
-  return <section className="space-y-4 rounded-2xl border bg-card p-4">
+  return <section id={canReview ? "ordini-kit-famiglie" : undefined} className="scroll-mt-24 space-y-4 rounded-2xl border bg-card p-4">
     <h2 className="font-semibold">{family ? "Ordina un capo" : "Ordini Kit dalle famiglie"}</h2>
     {family && <form className="space-y-3" onSubmit={event => {
       event.preventDefault();
@@ -148,7 +165,12 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
           onClick={() => mutation.mutate({id:order.id,data:{action:"confirm",amountCents:order.proposedCents,dueDate:order.dueDate}})}>Conferma nuovo totale</Button>}
         {canReview && (order.state === "processing" || order.state === "requote") && <StaffReview key={`${order.state}-${order.proposedCents}-${order.dueDate}`} order={order} disabled={mutation.isPending}
           save={(amountCents,dueDate) => mutation.mutate({id:order.id,data:{action:"review",amountCents,dueDate}})} />}
-        {canPrepare && order.canOrder && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"ordered"}})}>Segna ordinato al fornitore</Button>}
+        {view === "warehouse" && (order.state === "accepted" || order.state === "ready") && <p className="text-sm text-muted-foreground">
+          {order.canRestore ? "Richiesta di magazzino da collegare." : order.canOrder ? "Ci sono pezzi da riordinare." : order.canReceive ? "In attesa di arrivo dal fornitore." : order.state === "ready" ? "Da consegnare al ritiro." : order.canPrepare ? "Articolo disponibile, da preparare per il ritiro." : "Verifica le righe della richiesta di magazzino."}
+          {!canPrepare && " La Segreteria o il Magazziniere possono aggiornare lo stato."}
+        </p>}
+        {canPrepare && order.canRestore && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"restore"}})}>Collega al magazzino</Button>}
+        {canPrepare && order.canOrder && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"ordered"}})}>Registra riordino al fornitore</Button>}
         {canPrepare && order.canReceive && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"arrived"}})}>Registra arrivo</Button>}
         {canPrepare && order.canPrepare && <Button size="sm" disabled={mutation.isPending}
           onClick={() => mutation.mutate({id:order.id,data:{action:order.state === "ready" ? "deliver" : "ready"}})}>
