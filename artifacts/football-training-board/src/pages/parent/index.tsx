@@ -1,3 +1,4 @@
+import { useFamilyKitOrders } from "@/components/FamilyKitOrders";
 import { DashboardNextEvent } from "@/components/dashboard/DashboardNextEvent";
 import { DashboardShortcut } from "@/components/dashboard/DashboardShortcut";
 import {ExportFileLink} from "@/components/export-file-link";
@@ -61,6 +62,8 @@ export default function ParentDashboard() {
   const primaryChild = ownPlayers[0] ?? linkedPlayers[0];
   const unavailablePlayers = ownPlayers.filter((player) => player.available === false);
   const pendingCallups = callups.filter((item) => item.status === "pending");
+  const kitOrders = useFamilyKitOrders(true, Boolean(club?.id));
+  const readyKitOrders = kitOrders.data?.filter(order => order.state === "ready").length ?? 0;
   const kitRows = kit.flatMap((item) => {
     try {
       const parsed = JSON.parse(item.trainingKit || "[]");
@@ -122,8 +125,9 @@ export default function ParentDashboard() {
           iconColor={pendingPayments.length ? "text-red-600 dark:text-red-400" : undefined} />
         <DashboardShortcut href="/parent/documents" icon={FileText} title="Documenti" summary={`${documents.length} disponibili`}
           iconColor="text-blue-600 dark:text-blue-400" />
-        <DashboardShortcut href="/parent/kit" icon={Package} title="Kit" summary={`${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
-          iconColor="text-purple-600 dark:text-purple-400" />
+        <DashboardShortcut href="/parent/kit" icon={Package} title="Kit" summary={readyKitOrders ? (readyKitOrders === 1 ? "1 ordine pronto per il ritiro" : `${readyKitOrders} ordini pronti per il ritiro`) : `${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
+          tone={readyKitOrders ? "danger" : undefined}
+          iconColor={readyKitOrders ? "text-red-600 dark:text-red-400" : "text-purple-600 dark:text-purple-400"} />
         <DashboardShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
           iconColor="text-amber-700 dark:text-amber-400" />
       </nav>
