@@ -63,7 +63,10 @@ for (const item of auditCases)
       .getByRole("button", { name: "Analizza accessibilità", exact: true })
       .click();
     const result = page.getByTestId("a11y-result");
-    await expect(result).toBeVisible();
+    // The audit waits for finite animations, including the six-second attention cue.
+    await expect(result, `WCAG scan did not finish for ${item.name}`).toBeVisible({
+      timeout: 20_000,
+    });
     const report = JSON.parse(await result.innerText());
     expect(report.error).toBeUndefined();
     expect(
