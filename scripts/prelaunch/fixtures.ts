@@ -197,6 +197,8 @@ export async function mockResponse(
   }
   if(scenario === "tournament-role-layout" && p === "/api/shared-tournaments") return Response.json([{
     id:700, revision:1, name:"Torneo collaudo", location:"Campo", startDate:"2026-12-19", endDate:"2026-12-20",
+    information:{address:"Via del Campo 12",rules:"Tre tempi da 12 minuti.",notes:"Ritrovo 30 minuti prima della gara.",
+      changingRooms:{directions:"Entrare dal cancello nord."},restaurant:{address:"Via Roma 21",directions:"Ingresso laterale."}},
     seasonId:70, section:"scuola_calcio", phases:[], teams:[{id:11,name:team.name}],
   }]);
   if (scenario === "tournament-role-layout" && p === "/api/shared-tournaments/700/program") {

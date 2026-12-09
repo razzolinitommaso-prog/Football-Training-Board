@@ -1,6 +1,8 @@
 import {ExportFileLink} from "@/components/export-file-link";
 import { SharedTournamentDeleteDialog, type TournamentDeleteTarget } from "./SharedTournamentDeleteDialog";
-import type { SharedTournamentPhase } from "@workspace/api-zod";
+import type { SharedTournamentPhase, TournamentInformation } from "@workspace/api-zod";
+import TournamentInformationFields, { tournamentInformationSections } from "./TournamentInformationFields";
+import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import TournamentPhasesFields, {
   newTournamentPhase,
   phaseDateBounds,
@@ -25,6 +27,7 @@ type Tournament = {
   phases?: SharedTournamentPhase[];
   name: string;
   location: string;
+  information?: TournamentInformation;
   startDate: string;
   endDate: string | null;
   teams: { id: number; name: string }[];
@@ -57,6 +60,7 @@ export default function SharedTournamentCommon({
     [open, setOpen] = useState(false),
     [name, setName] = useState(t.name),
     [location, setLocation] = useState(t.location);
+  const [information, setInformation] = useState<TournamentInformation>(t.information ?? {});
   const [deleteTarget, setDeleteTarget] = useState<TournamentDeleteTarget | null>(null);
   const [phases, setPhases] = useState<SharedTournamentPhase[]>(() =>
     t.phases?.length
@@ -79,6 +83,7 @@ export default function SharedTournamentCommon({
         expectedRevision: editRevision,
         name,
         location,
+        information,
         ...phaseDateBounds(phases),
         phases,
         teamIds: t.teams.map((team) => team.id),
@@ -124,10 +129,10 @@ export default function SharedTournamentCommon({
       qc.invalidateQueries({ queryKey: ["shared-tournament-documents", t.id] }),
   });
   return (
-    <div className="space-y-3 rounded-lg border bg-background p-3">
+    <section id={`tournament-information-${t.id}`} className="scroll-mt-24 space-y-3 rounded-lg border bg-background p-3" aria-label="Informazioni del torneo">
       <div className="flex flex-wrap gap-2">
         <span className="mr-auto text-sm font-medium">
-          Dati e allegati comuni a tutte le annate
+          Informazioni e allegati comuni a tutte le annate
         </span>
         {canManage && (
           <>
@@ -149,6 +154,7 @@ export default function SharedTournamentCommon({
                 setEditRevision(t.revision);
                 setName(t.name);
                 setLocation(t.location);
+                setInformation(t.information ?? {});
                 edit.reset();
                 setOpen(true);
               }}
@@ -166,6 +172,13 @@ export default function SharedTournamentCommon({
           </>
         )}
       </div>
+      {t.information?.address && <p className="break-words text-sm">Indirizzo dell’impianto · {t.information.address}</p>}
+      {tournamentInformationSections(t.information).map(section => (
+        <details key={section.heading} className="rounded-lg border p-3 text-sm">
+          <DisclosureSummary className="font-medium">{section.heading}</DisclosureSummary>
+          <div className="mt-2 space-y-1 break-words">{section.lines.map((line, index) => <p key={index}>{line}</p>)}</div>
+        </details>
+      ))}
       <SharedTournamentDeleteDialog target={deleteTarget} pending={remove.isPending} error={remove.isError ? remove.error.message : undefined}
         onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) remove.mutate(deleteTarget); }} />
       {remove.isError && (
@@ -275,6 +288,7 @@ export default function SharedTournamentCommon({
               />
             </div>
             <TournamentPhasesFields value={phases} onChange={setPhases} />
+            <TournamentInformationFields value={information} onChange={setInformation} />
             <p className="text-xs text-muted-foreground">
               Annate: {t.teams.map((team) => team.name).join(", ")}
             </p>
@@ -289,6 +303,6 @@ export default function SharedTournamentCommon({
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </section>
   );
 }

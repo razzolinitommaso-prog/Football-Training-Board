@@ -179,14 +179,66 @@ export function buildCallupPdfBlob(input: {
 }
 
 type PdfPitchMap = { width: number; height: number; pitches: readonly { x: number; y: number; width: number; height: number; name: string; rotated: boolean }[] };
+type PdfTextSection = { heading: string; lines: string[] };
+type PdfTournamentContent = {
+  schedule: { date: string; time: string; field: string; home: string; away: string; stage?: string }[];
+  roster: PdfTextSection[];
+  information: PdfTextSection[];
+};
 
-export function buildTextPdfBlob(sections: { heading: string; lines: string[] }[], pitchMap?: PdfPitchMap): Blob {
+function wrapTournamentText(text: string, limit: number) {
+  const words = text.trim().split(/\s+/).flatMap(word => word.match(new RegExp(`.{1,${limit}}`, "gu")) ?? []);
+  const lines: string[] = [];
+  for (const word of words) {
+    const last = lines.at(-1);
+    if (last && last.length + 1 + word.length <= limit) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitchMap, tournament?: PdfTournamentContent): Blob {
   const state = { pages: [] as PdfPage[], page: [] as PdfPage, y: 790 };
-  for (const section of sections) {
-    for (const text of wrapText(section.heading, 70)) addFlowLine(state, { text, size: 13, bold: true, gap: 22 });
-    for (const line of section.lines) {
-      for (const text of wrapText(line.replaceAll("€", "EUR"), 86)) addFlowLine(state, { text, size: 10, gap: 14 });
+  function appendSections(items: PdfTextSection[]) {
+    const wrap = tournament ? wrapTournamentText : wrapText;
+    for (const section of items) {
+      for (const text of wrap(section.heading, 70)) addFlowLine(state, { text, size: 13, bold: true, gap: 22 });
+      for (const line of section.lines) {
+        for (const text of wrap(line.replaceAll("€", "EUR"), 86)) addFlowLine(state, { text, size: 10, gap: 14 });
+      }
     }
+  }
+  appendSections(sections);
+  if (tournament) {
+    const columns = [50, 105, 220, 383];
+    const columnLimits = [6, 12, 17, 18];
+    const tableHeader = () => {
+      addFlowLine(state, { text: "Ora", x: columns[0], size: 10, bold: true, gap: 18 });
+      ["Campo", "Squadra 1", "Squadra 2"].forEach((text, index) => state.page.push({ text, x: columns[index + 1], y: state.y, size: 10, bold: true }));
+    };
+    let activeDate = "";
+    appendSections([{ heading: "Programma gare", lines: tournament.schedule.length ? [] : ["Gare da programmare"] }]);
+    for (const row of tournament.schedule) {
+      const cells = [row.time, row.field, row.home, row.away].map((cell, index) => wrapTournamentText(cell, columnLimits[index]));
+      const stage = row.stage ? wrapTournamentText(row.stage, 53) : [];
+      const cellHeight = Math.max(...cells.map(cell => cell.length)) * 11;
+      const height = cellHeight + stage.length * 11 + 6;
+      if (state.y - height - (row.date !== activeDate ? 38 : 0) < 58) {
+        state.pages.push(state.page);
+        state.page = [];
+        state.y = 790;
+        activeDate = "";
+      }
+      if (row.date !== activeDate) {
+        activeDate = row.date;
+        addFlowLine(state, { text: row.date, size: 11, bold: true, gap: 20 });
+        tableHeader();
+      }
+      cells.forEach((cell, index) => cell.forEach((text, line) => state.page.push({ text, x: columns[index], y: state.y - 15 - line * 11, size: 9 })));
+      stage.forEach((text, line) => state.page.push({ text, x: columns[1], y: state.y - cellHeight - 15 - line * 11, size: 8 }));
+      state.y -= height;
+    }
+    appendSections(tournament.roster);
   }
   if (state.page.length) state.pages.push(state.page);
   if (!state.pages.length) state.pages.push([]);
@@ -206,6 +258,12 @@ export function buildTextPdfBlob(sections: { heading: string; lines: string[] }[
     }
     graphics.set(state.pages.length, `${commands.join("\n")}\nQ`);
     state.pages.push(mapPage);
+  }
+  if (tournament?.information.length) {
+    state.page = [];
+    state.y = 790;
+    appendSections([{ heading: "Regolamento e informazioni pratiche", lines: [] }, ...tournament.information]);
+    if (state.page.length) state.pages.push(state.page);
   }
   state.pages.forEach((page, index) => page.push({ text: "Pagina " + (index + 1) + " / " + state.pages.length, size: 9, x: 50, y: 30 }));
   return buildPdfPagesBlob(state.pages, graphics);

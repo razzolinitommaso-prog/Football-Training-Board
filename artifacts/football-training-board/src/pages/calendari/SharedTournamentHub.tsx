@@ -1,4 +1,5 @@
-import type { SharedTournamentPhase } from "@workspace/api-zod";
+import type { SharedTournamentPhase, TournamentInformation } from "@workspace/api-zod";
+import TournamentInformationFields from "./TournamentInformationFields";
 import TournamentPhasesFields, {
   newTournamentPhase,
   phaseDateBounds,
@@ -34,6 +35,7 @@ type Tournament = {
   phases?: SharedTournamentPhase[];
   name: string;
   location: string;
+  information?: TournamentInformation;
   startDate: string;
   endDate: string | null;
   teams: { id: number; name: string }[];
@@ -90,6 +92,7 @@ export default function SharedTournamentHub({
   const selected = query.data?.find((t) => t.id === (inlineNavigation?localTournament:selectedId));
   const [name, setName] = useState(""),
     [location, setLocation] = useState("");
+  const [information, setInformation] = useState<TournamentInformation>({});
   const [phases, setPhases] = useState<SharedTournamentPhase[]>(() => [
     newTournamentPhase(1),
   ]);
@@ -102,6 +105,7 @@ export default function SharedTournamentHub({
       api<Tournament>("/api/shared-tournaments", {
         name,
         location,
+        information,
         ...phaseDateBounds(phases),
         phases,
         teamIds,
@@ -111,6 +115,7 @@ export default function SharedTournamentHub({
       onOpenChange(false);
       setName("");
       setLocation("");
+      setInformation({});
       setPhases([newTournamentPhase(1)]);
       setTeamIds([teamId]);
       if (inlineNavigation) setLocalTournament(created.id);
@@ -194,14 +199,7 @@ export default function SharedTournamentHub({
         </article>
       ))}
       {selected && (
-        <SharedTournamentCommon
-          key={selected.id}
-          tournament={selected}
-          canManage={canManage}
-        />
-      )}
-      {selected && (
-        <section className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
+        <section id={`tournament-programme-${selected.id}`} className="scroll-mt-24 space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
           <div className="flex flex-wrap justify-between gap-3">
             <div>
               <h3 className="font-semibold">
@@ -220,6 +218,7 @@ export default function SharedTournamentHub({
             teamName={current?.name ?? ""}
             tournamentName={selected.name}
             location={selected.location}
+            information={selected.information}
             phases={selected.phases ?? []}
             startDate={selected.startDate}
             endDate={selected.endDate}
@@ -228,6 +227,7 @@ export default function SharedTournamentHub({
           />
         </section>
       )}
+      {selected && <SharedTournamentCommon key={selected.id} tournament={selected} canManage={canManage} />}
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
@@ -264,6 +264,7 @@ export default function SharedTournamentHub({
               />
             </div>
             <TournamentPhasesFields value={phases} onChange={setPhases} />
+            <TournamentInformationFields value={information} onChange={setInformation} />
             <fieldset className="space-y-2">
               <legend className="font-medium">Annate partecipanti</legend>
               <p className="text-xs text-muted-foreground">

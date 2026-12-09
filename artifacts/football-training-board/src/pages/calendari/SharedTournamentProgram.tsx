@@ -2,7 +2,8 @@ import { useGetMyClub } from "@workspace/api-client-react";
 import { parseMatchCalendarPdfFile, parseMatchCalendarPdfFileClone, parseTournamentImageFile, parseTournamentImageFileClone, buildPdfImportSearchTerms } from "@/lib/match-calendar-pdf";
 import { mergeSharedTournamentImport } from "@/lib/shared-tournament-import";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
-import { misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentPlanning } from "@workspace/api-zod";
+import { misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentInformation, type TournamentPlanning } from "@workspace/api-zod";
+import { tournamentInformationSections } from "./TournamentInformationFields";
 import TournamentFieldBoard, { TournamentFieldMap } from "./TournamentFieldBoard";
 import { buildTextPdfBlob } from "@/lib/callup-pdf";
 import { downloadExport } from "@/lib/export-download";
@@ -61,7 +62,8 @@ const localInput = (date: string) => {
 };
 const emptyPlanning: TournamentPlanning = { invitedTeams: [], namedFields: [], layout: null };
 const cleanNames = (names: string[]) => [...new Set(names.map(name => name.trim()).filter(Boolean))];
-const programmeDate = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" });
+const programmeDate = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", dateStyle: "full" });
+const programmeTime = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" });
 
 function TournamentTeamSelect({ id, label, value, options, onChange }: {
   id: string; label: string; value: string; options: string[]; onChange: (value: string) => void;
@@ -90,6 +92,7 @@ export default function SharedTournamentProgram({
   teamName,
   tournamentName,
   location,
+  information,
   startDate,
   endDate,
   phases,
@@ -101,6 +104,7 @@ export default function SharedTournamentProgram({
   teamName: string;
   tournamentName: string;
   location?: string;
+  information?: TournamentInformation;
   startDate: string;
   endDate?: string | null;
   phases: SharedTournamentPhase[];
@@ -138,12 +142,22 @@ export default function SharedTournamentProgram({
     const pitches = layout ? tournamentPitchGrid(layout).pitches : [];
     const teams = cleanNames([...savedPlanning.invitedTeams, ...entries.flatMap(entry => [entry.homeTeam, entry.awayTeam])]);
     const fields = cleanNames([...savedPlanning.namedFields, ...pitches.map(pitch => pitch.name), ...entries.map(entry => entry.field ?? "")]);
+    const dateRange = (first: string, last?: string | null) => last && last !== first ? `${first} - ${last}` : first;
+    const dates = phases.length ? phases.map(phase => `${phase.name}: ${dateRange(phase.startDate, phase.endDate)}`) : [dateRange(startDate, endDate)];
     const blob = buildTextPdfBlob([
-      { heading: tournamentName, lines: [teamName, location ?? "", ...phases.map(phase => `${phase.name} · ${phase.startDate} – ${phase.endDate}`)].filter(Boolean) },
-      { heading: "Squadre", lines: teams.length ? teams : ["Squadre da definire"] },
-      { heading: "Campi", lines: fields.length ? fields : ["Campi da definire"] },
-      { heading: "Programma gare", lines: entries.length ? entries.map(entry => `${programmeDate.format(new Date(entry.date))} · ${entry.field || "Campo da assegnare"} · ${entry.homeTeam} – ${entry.awayTeam}${entry.group ? ` · ${entry.group}` : ""}`) : ["Gare da programmare"] },
-    ], layout ? { width: layout.length, height: layout.width, pitches } : undefined);
+      { heading: tournamentName, lines: [teamName, ...dates, location, information?.address].filter((line): line is string => !!line) },
+    ], layout ? { width: layout.length, height: layout.width, pitches } : undefined, {
+      schedule: entries.map(entry => ({
+        date: programmeDate.format(new Date(entry.date)), time: programmeTime.format(new Date(entry.date)),
+        field: entry.field || "Da assegnare", home: entry.homeTeam, away: entry.awayTeam,
+        stage: [entry.phase, entry.group].filter(Boolean).join(" / "),
+      })),
+      roster: [
+        { heading: "Squadre", lines: teams.length ? teams : ["Squadre da definire"] },
+        { heading: "Campi", lines: fields.length ? fields : ["Campi da definire"] },
+      ],
+      information: tournamentInformationSections(information),
+    });
     void downloadExport(blob, `programma-torneo-${id}-${teamId}.pdf`);
   }
   const save = useMutation({
@@ -207,6 +221,14 @@ export default function SharedTournamentProgram({
   return (
     <div className="space-y-3">
       {tournamentSocietyChoice.dialog}
+      <nav className="flex flex-wrap gap-2" aria-label="Sezioni del torneo">
+        <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(`tournament-programme-${id}`)?.scrollIntoView()}>Programma</Button>
+        {savedPlanning.layout && <Button type="button" size="sm" variant="outline" onClick={() => {
+          const map = document.getElementById(`tournament-map-${id}`) as HTMLDetailsElement | null;
+          if (map) { map.open = true; map.scrollIntoView(); }
+        }}>Lavagna campi</Button>}
+        <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(`tournament-information-${id}`)?.scrollIntoView()}>Informazioni</Button>
+      </nav>
       <input ref={fileInput} type="file" disabled={!canManage || importProgram.isPending || save.isPending} className="hidden" accept=".pdf,image/png,image/jpeg,image/webp" aria-label={"Carica programma di " + teamName}
         onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) importProgram.mutate(file); }} />
       {importProgram.isError && <p role="alert" className="text-sm text-destructive">{importProgram.error.message}</p>}
@@ -235,7 +257,7 @@ export default function SharedTournamentProgram({
         </div>
       </div>
       {savedPlanning.invitedTeams.length > 0 && <p className="text-sm"><strong>Squadre invitate</strong> · {savedPlanning.invitedTeams.join(", ")}</p>}
-      {savedPlanning.layout && <details className="space-y-3"><summary className="cursor-pointer text-sm font-medium">Lavagna campi</summary><TournamentFieldMap layout={savedPlanning.layout} /></details>}
+      {savedPlanning.layout && <details id={`tournament-map-${id}`} className="scroll-mt-24 space-y-3"><summary className="cursor-pointer text-sm font-medium">Lavagna campi</summary><TournamentFieldMap layout={savedPlanning.layout} /></details>}
       {query.isLoading && <p>Caricamento programma…</p>}
       {query.isError && (
         <p role="alert">

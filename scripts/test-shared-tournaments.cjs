@@ -149,6 +149,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     const body = {
       name: "Primavera",
       location: "Campo centrale",
+      information: { address: "Via del Campo 12", rules: "Tre tempi", changingRooms: { directions: "Ingresso nord" } },
       startDate: "2027-05-15",
       endDate: "2027-05-16",
       teamIds: [11, 12],
@@ -202,6 +203,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     assert.equal(created.status, 201);
     const id = created.data.id;
     assert.equal(created.data.teams.length, 2);
+    assert.deepEqual(created.data.information, body.information);
     assert.equal((await call("/shared-tournaments", "POST", body)).status, 409);
     const coachHeaders = { "x-role": "coach", "x-user": "2" };
     const visible = await call(
@@ -383,10 +385,13 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
           ...body,
           name: "Primavera aggiornata",
           location: "Campo nuovo",
+          information: { ...body.information, restaurant: { address: "Via Roma 21" } },
         })
       ).status,
       200,
     );
+    const updatedInformation = (await call("/shared-tournaments?teamId=12")).data.find(tournament => tournament.id === id).information;
+    assert.equal(updatedInformation.restaurant.address, "Via Roma 21");
     const fixtures = (
       await pg.query(
         "SELECT * FROM matches WHERE id IN(SELECT match_id FROM shared_tournament_matches)",

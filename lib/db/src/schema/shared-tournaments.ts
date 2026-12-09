@@ -26,6 +26,7 @@ export const sharedTournamentsTable = pgTable("shared_tournaments", {
   name: text("name").notNull(),
   revision: integer("revision").notNull().default(0),
   fieldPlanning: jsonb("field_planning"),
+  information: jsonb("information").notNull().default({}),
   location: text("location"),
   startDate: date("start_date").notNull(),
   endDate: date("end_date"),

@@ -97,6 +97,7 @@ const serialize = (
   phases: row.phases ?? [],
   name: row.name,
   location: row.location ?? "",
+  information: row.information ?? {},
   startDate: row.start_date,
   endDate: row.end_date,
   seasonId: row.season_id,
@@ -210,8 +211,8 @@ router.post(
       const {
         rows: [row],
       } = await client.query(
-        `INSERT INTO shared_tournaments(club_id,season_id,club_section,name,location,start_date,end_date,phases)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING *,start_date::text,end_date::text`,
+        `INSERT INTO shared_tournaments(club_id,season_id,club_section,name,location,start_date,end_date,phases,information)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb) RETURNING *,start_date::text,end_date::text`,
         [
           req.session.clubId,
           selected[0].seasonId,
@@ -221,6 +222,7 @@ router.post(
           body.startDate,
           body.endDate,
           JSON.stringify(body.phases ?? []),
+          JSON.stringify(body.information ?? {}),
         ],
       );
       for (const id of ids)
@@ -411,7 +413,7 @@ router.patch(
       const {
         rows: [row],
       } = await client.query(
-        `UPDATE shared_tournaments SET name=$1,location=$2,start_date=$3,end_date=$4,phases=$6::jsonb,updated_at=now(),revision=revision+1 WHERE id=$5 RETURNING *,start_date::text,end_date::text`,
+        `UPDATE shared_tournaments SET name=$1,location=$2,start_date=$3,end_date=$4,phases=$6::jsonb,information=COALESCE($7::jsonb,information),updated_at=now(),revision=revision+1 WHERE id=$5 RETURNING *,start_date::text,end_date::text`,
         [
           b.name,
           b.location,
@@ -419,6 +421,7 @@ router.patch(
           b.endDate,
           id,
           JSON.stringify(phases),
+          b.information === undefined ? null : JSON.stringify(b.information),
         ],
       );
       await client.query(

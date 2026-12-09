@@ -20,6 +20,26 @@ export const SharedTournamentPhaseSchema = z
     "La fine della fase precede l’inizio",
   );
 export type SharedTournamentPhase = z.infer<typeof SharedTournamentPhaseSchema>;
+export const tournamentAccessLabels = {
+  changingRooms: "Accesso spogliatoi",
+  stands: "Accesso tribune",
+  restaurant: "Accesso ristorante",
+  bar: "Accesso bar",
+} as const;
+const tournamentAccess = z.object({
+  directions: z.string().trim().max(2000).optional(),
+  address: z.string().trim().max(500).optional(),
+}).strict();
+export const TournamentInformationSchema = z.object({
+  address: z.string().trim().max(500).optional(),
+  rules: z.string().trim().max(10000).optional(),
+  notes: z.string().trim().max(5000).optional(),
+  changingRooms: tournamentAccess.optional(),
+  stands: tournamentAccess.optional(),
+  restaurant: tournamentAccess.optional(),
+  bar: tournamentAccess.optional(),
+}).strict();
+export type TournamentInformation = z.infer<typeof TournamentInformationSchema>;
 export const TournamentFieldLayoutSchema = z.object({
   length: z.number().min(1).max(300),
   width: z.number().min(1).max(300),
@@ -49,6 +69,7 @@ export const SharedTournamentBody = z
     expectedRevision: z.number().int().nonnegative().optional(),
     name: z.string().trim().min(1).max(180),
     location: z.string().trim().max(500).default(""),
+    information: TournamentInformationSchema.optional(),
     startDate: date,
     endDate: date.nullable().default(null),
     phases: z.array(SharedTournamentPhaseSchema).min(1).max(20).optional(),
