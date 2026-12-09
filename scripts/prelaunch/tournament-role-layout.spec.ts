@@ -57,7 +57,7 @@ for (const role of ["secretary", "technical_director"]) {
         expect(pdf).not.toContain("Accesso bar");
         expect(pdf.indexOf("Programma gare")).toBeLessThan(pdf.indexOf("Lavagna campi"));
         expect(pdf.indexOf("Lavagna campi")).toBeLessThan(pdf.indexOf("Regolamento e informazioni pratiche"));
-        expect(pdf.match(/ re B/g)).toHaveLength(1);
+        expect(pdf.match(/ re B/g)).toHaveLength(3); // Perimeter and two goals.
         await page.getByRole("button", { name: "Lavagna campi", exact: true }).click();
         await page.getByRole("button", { name: "Modifica lavagna e numero campi" }).click();
         await expect(editor.getByLabel("Campi da usare", { exact: false })).toBeFocused();

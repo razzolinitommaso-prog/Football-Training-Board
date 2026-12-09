@@ -282,9 +282,28 @@ export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitch
   if (state.page.length) state.pages.push(state.page);
   if (!state.pages.length) state.pages.push([]);
   if (pitchMap?.pitches.length) {
-    const scale = Math.min(495 / pitchMap.width, 640 / pitchMap.height);
-    const rect = (x: number, y: number, w: number, h: number) => [50 + x * scale, 730 - (y + h) * scale, w * scale, h * scale].map(n => n.toFixed(2)).join(" ");
-    const commands = [`q 0.06 0.28 0.19 rg ${rect(0, 0, pitchMap.width, pitchMap.height)} re f`, "0.19 0.54 0.36 rg 1 1 1 RG 0.8 w"];
+    const scale = Math.min(479 / pitchMap.width, 620 / pitchMap.height);
+    const { width, height } = pitchMap;
+    const rect = (x: number, y: number, w: number, h: number) => [58 + x * scale, 726 - (y + h) * scale, w * scale, h * scale].map(n => n.toFixed(2)).join(" ");
+    const circle = (x: number, y: number, radius: number) => {
+      const c = radius * 0.5522848;
+      return `${x + radius} ${y} m ${x + radius} ${y + c} ${x + c} ${y + radius} ${x} ${y + radius} c ${x - c} ${y + radius} ${x - radius} ${y + c} ${x - radius} ${y} c ${x - radius} ${y - c} ${x - c} ${y - radius} ${x} ${y - radius} c ${x + c} ${y - radius} ${x + radius} ${y - c} ${x + radius} ${y} c S`;
+    };
+    const gutter = 8 / scale;
+    const commands = [
+      `q 0.11 0.17 0.19 rg ${rect(-gutter, -gutter, width + gutter * 2, height + gutter * 2)} re f`,
+      `0.19 0.43 0.30 rg ${rect(0, 0, width, height)} re f`,
+      "0.23 0.50 0.35 rg",
+    ];
+    for (let stripe = 0; stripe < 12; stripe += 2) commands.push(`${rect(width * stripe / 12, 0, width / 12, height)} re f`);
+    const middle = 58 + width / 2 * scale;
+    commands.push("0.60 0.76 0.65 RG 0.65 w",
+      `${rect(width * 0.03, height * 0.03, width * 0.94, height * 0.94)} re S`,
+      `${middle} ${726 - height * .03 * scale} m ${middle} ${726 - height * .97 * scale} l S`,
+      circle(middle, 726 - height / 2 * scale, Math.min(width, height) * 0.1 * scale),
+      `${rect(width * 0.03, height * 0.24, width * 0.14, height * 0.52)} re S`,
+      `${rect(width * 0.83, height * 0.24, width * 0.14, height * 0.52)} re S`,
+      "0.08 0.52 0.31 rg 1 1 1 RG 0.8 w");
     const mapPage: PdfPage = [{ text: "Lavagna campi", bold: true, size: 14, x: 50, y: 780 }, { text: `${pitchMap.width} x ${pitchMap.height} m  |  ${pitchMap.pitches.length} ${pitchMap.pitches.length === 1 ? "campo" : "campi"}`, x: 50, y: 754 }];
     for (const pitch of pitchMap.pitches) {
       commands.push(`${rect(pitch.x, pitch.y, pitch.width, pitch.height)} re B`);
@@ -293,16 +312,18 @@ export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitch
         ? `${rect(pitch.x, pitch.y + pitch.height * stripe / 8, pitch.width, pitch.height / 8)} re f`
         : `${rect(pitch.x + pitch.width * stripe / 8, pitch.y, pitch.width / 8, pitch.height)} re f`);
       commands.push("Q", `${rect(pitch.x, pitch.y, pitch.width, pitch.height)} re S`);
-      const x = 50 + (pitch.x + pitch.width / 2) * scale;
-      const y = 730 - (pitch.y + pitch.height / 2) * scale;
+      const x = 58 + (pitch.x + pitch.width / 2) * scale;
+      const y = 726 - (pitch.y + pitch.height / 2) * scale;
       const half = scale * (pitch.rotated ? pitch.width : pitch.height) / 2;
       commands.push(pitch.rotated ? `${x - half} ${y} m ${x + half} ${y} l S` : `${x} ${y - half} m ${x} ${y + half} l S`);
       const radius = Math.min(pitch.width, pitch.height) * scale * 0.14;
-      const c = radius * 0.5522848;
-      commands.push(`${x + radius} ${y} m ${x + radius} ${y + c} ${x + c} ${y + radius} ${x} ${y + radius} c ${x - c} ${y + radius} ${x - radius} ${y + c} ${x - radius} ${y} c ${x - radius} ${y - c} ${x - c} ${y - radius} ${x} ${y - radius} c ${x + c} ${y - radius} ${x + radius} ${y - c} ${x + radius} ${y} c S`);
+      commands.push(circle(x, y, radius));
       for (const far of [false, true]) commands.push(pitch.rotated
         ? `${rect(pitch.x + pitch.width / 4, pitch.y + (far ? pitch.height * 0.84 : 0), pitch.width / 2, pitch.height * 0.16)} re S`
         : `${rect(pitch.x + (far ? pitch.width * 0.84 : 0), pitch.y + pitch.height / 4, pitch.width * 0.16, pitch.height / 2)} re S`);
+      for (const far of [false, true]) commands.push(pitch.rotated
+        ? `q 0.05 0.30 0.20 rg ${rect(pitch.x + pitch.width * 0.4, pitch.y + (far ? pitch.height * 0.95 : 0), pitch.width * 0.2, pitch.height * 0.05)} re B Q`
+        : `q 0.05 0.30 0.20 rg ${rect(pitch.x + (far ? pitch.width * 0.95 : 0), pitch.y + pitch.height * 0.4, pitch.width * 0.05, pitch.height * 0.2)} re B Q`);
       const number = pdfEscape(pitch.name.replace("Campo ", ""));
       const badgeWidth = Math.min(20, pitch.width * scale * 0.8);
       const badgeHeight = Math.min(14, pitch.height * scale * 0.8);
