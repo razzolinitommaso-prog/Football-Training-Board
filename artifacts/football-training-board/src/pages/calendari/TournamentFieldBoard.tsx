@@ -18,7 +18,7 @@ export function TournamentFieldMap({ layout, editor }: { layout: TournamentField
   if (!pitches.length) return null;
   return (
     <figure className="mx-auto w-full max-w-2xl space-y-2">
-      <div className="relative mx-auto w-full overflow-hidden rounded-lg border border-emerald-800 bg-emerald-950" style={{ aspectRatio: `${layout.length} / ${layout.width}`, maxWidth: 420 * layout.length / layout.width }}>
+      <div className="relative mx-auto w-full overflow-hidden rounded-xl border-4 border-emerald-950 bg-emerald-950 shadow-inner" style={{ aspectRatio: `${layout.length} / ${layout.width}`, maxWidth: 420 * layout.length / layout.width }}>
         {pitches.map((pitch, index) => {
           const number = index + 1;
           const Field = editor ? "button" : "div";
@@ -41,12 +41,17 @@ export function TournamentFieldMap({ layout, editor }: { layout: TournamentField
               },
               onLostPointerCapture: () => { drag.current = null; },
             } : {})}
-            className={`absolute overflow-hidden border text-white ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : "border-white bg-emerald-700"} ${editor?.selected === number ? "z-10 ring-2 ring-inset ring-amber-300" : ""}`} style={{
+            className={`absolute overflow-hidden border text-white ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : "border-white/80 bg-emerald-700"} ${editor?.selected === number ? "z-10 ring-2 ring-inset ring-amber-300" : ""}`} style={{
             left: `${pitch.x / layout.length * 100}%`, top: `${pitch.y / layout.width * 100}%`,
             width: `${pitch.width / layout.length * 100}%`, height: `${pitch.height / layout.width * 100}%`,
           }}>
-            <div className={pitch.rotated ? "absolute inset-x-0 top-1/2 border-t border-white/60" : "absolute inset-y-0 left-1/2 border-l border-white/60"} />
-            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-emerald-950 px-1 text-[10px] font-semibold sm:text-xs">
+            <div className="pointer-events-none absolute inset-0" style={{ backgroundImage: `repeating-linear-gradient(${pitch.rotated ? 0 : 90}deg, transparent 0 12.5%, rgb(255 255 255 / .09) 12.5% 25%)` }} />
+            <div className={pitch.rotated ? "absolute inset-x-0 top-1/2 border-t border-white/70" : "absolute inset-y-0 left-1/2 border-l border-white/70"} />
+            <div className="absolute left-1/2 top-1/2 aspect-square w-[22%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70" />
+            {[false, true].map(end => <div key={String(end)} className="absolute border border-white/70" style={pitch.rotated
+              ? { left: "25%", width: "50%", height: "16%", [end ? "bottom" : "top"]: 0 }
+              : { top: "25%", height: "50%", width: "16%", [end ? "right" : "left"]: 0 }} />)}
+            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-emerald-950 px-1.5 text-[10px] font-semibold sm:text-xs">
               {pitch.name.replace("Campo ", "")}
             </span>
           </Field>;
@@ -86,7 +91,7 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
   const inRange = layout.fieldLength >= sizes.minLength && layout.fieldLength <= sizes.maxLength &&
     layout.fieldWidth >= sizes.minWidth && layout.fieldWidth <= sizes.maxWidth;
   return (
-    <details open className="space-y-3 rounded-lg border p-3">
+    <details id="tournament-field-editor" open className="scroll-mt-4 space-y-3 rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">Lavagna campi</summary>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm font-medium">

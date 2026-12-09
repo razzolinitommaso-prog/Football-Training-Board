@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {createRequire}=require('node:module');
 const path=require('node:path');
-module.exports=async({base})=>{
+module.exports=async({base,pg})=>{
   const XLSX=createRequire(path.resolve('artifacts/football-training-board/package.json'))('xlsx');
   const workbook=XLSX.utils.book_new();XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet([{Giocatore:'Atleta di collaudo',Presenze:3}]),'Dati');
   const excel=XLSX.write(workbook,{bookType:'xlsx',type:'buffer'});
@@ -28,6 +28,24 @@ module.exports=async({base})=>{
   assert.equal((await prepare(pdf,'file.pdf',{'x-anonymous':'1'})).status,401);
   assert.equal((await prepare(pdf,'file.pdf',{'x-club':'0'})).status,403);
   const manager=await prepare(pdf,'presenze.pdf',{'x-role':'team_manager'});assert.equal(manager.status,201);assert.equal((await get(manager.data.url,{'x-role':'team_manager'})).status,200);
+  await pg.exec(`UPDATE players SET jersey_number=14,date_of_birth='2020-03-17',registration_number='001234' WHERE id=101;
+    UPDATE club_memberships SET registration_number='008813' WHERE id=1;
+    INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition) VALUES(980,1,11,'Ospiti test','2027-01-03T10:30:00Z','away','Campionato');
+    INSERT INTO call_ups(id,match_id,player_id,status) VALUES(980,980,101,'confirmed'),(981,980,101,'pending'),(982,980,102,'availability');`);
+  const lineupUrl='/matches/980/lineup-sheet/pdf';
+  const managerHeaders={'x-role':'team_manager','x-user':'1'};
+  for(const [headers,status] of [[{'x-role':'team_manager','x-user':'2'},403],[{'x-role':'parent'},403],[{'x-role':'team_manager','x-club':'2'},404],[{'x-anonymous':'1'},401]]) {
+    assert.equal((await get(lineupUrl,headers)).status,status);
+  }
+  const lineup=await get(lineupUrl,managerHeaders);
+  assert.equal(lineup.status,200);assert.match(lineup.headers.get('cache-control'),/no-store/);
+  const lineupBytes=Buffer.from(await lineup.arrayBuffer()), lineupText=lineupBytes.toString();
+  for(const expected of ['DISTINTA GIOCATORI','Squadra ospitante: Ospiti test','001234','008813','17','03','2020','Firma']) assert.ok(lineupText.includes(expected),expected);
+  assert.equal(lineupText.split('Child Own').length,2,'Duplicate call-up appears only once');
+  assert.ok(!lineupText.includes('Other Peer'),'Availability-only player excluded');
+  const lineupDownload=await prepare(lineupBytes,'distinta.pdf',managerHeaders);
+  assert.equal(lineupDownload.status,201);assert.deepEqual(Buffer.from(await (await get(lineupDownload.data.downloadUrl,noSession)).arrayBuffer()),lineupBytes);
+  if(process.env.FTB_LINEUP_SAMPLE) require('node:fs').writeFileSync(process.env.FTB_LINEUP_SAMPLE,lineupBytes);
   for(let i=0;i<3;i++)assert.equal((await prepare(pdf,`altro-${i}.pdf`)).status,201);
   assert.equal((await get(p.data.url)).status,404,'per-profile cache evicts older exports');
   const last=await prepare(pdf,'scadenza.pdf');const original=Date.now;try{Date.now=()=>original()+11*60_000;assert.equal((await get(last.data.url)).status,404);assert.equal((await get(last.data.downloadUrl,noSession)).status,404);}finally{Date.now=original;}

@@ -54,6 +54,7 @@ import {
   type MatchPdfImportResult,
 } from "@/lib/match-calendar-pdf";
 import { downloadGeneratedPdf, prepareServerCallupPdf } from "@/lib/callup-pdf";
+import LineupSheetDownload from "@/components/calendar/LineupSheetDownload";
 import { releaseExport, type DownloadArtifact } from "@/lib/export-download";
 import { useGetMyClub } from "@workspace/api-client-react";
 import { analyseMatchReport, matchReportPlayerIds, matchReportSchema, matchReportScore, matchReportScoreError, type MatchReport } from "@workspace/api-zod";
@@ -3716,7 +3717,7 @@ function MatchCard({
     return <>
         <MatchWorkspacePanel active={activePanel("gara")}>
         {/* Pre-match notes */}
-        {(canEditPreNotes || match.preMatchNotes) && (
+        {(canEditPreNotes || match.preMatchNotes || canViewMatchPlan || ["admin", "presidente", "director", "sporting_director"].includes(callupViewer.role ?? "")) && (
           <div className="pt-2 border-t border-border/40">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
@@ -3755,6 +3756,9 @@ function MatchCard({
                 {match.preMatchNotes}
               </p>
             ) : null}
+            {(canViewMatchPlan || ["admin", "presidente", "director", "sporting_director"].includes(callupViewer.role ?? "")) && (
+              <div className="mt-2"><LineupSheetDownload matchId={match.id} /></div>
+            )}
           </div>
         )}
 

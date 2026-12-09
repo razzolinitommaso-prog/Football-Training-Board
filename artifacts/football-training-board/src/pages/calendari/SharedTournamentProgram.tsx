@@ -5,7 +5,7 @@ import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament
 import { misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentInformation, type TournamentPlanning } from "@workspace/api-zod";
 import { tournamentInformationSections } from "./TournamentInformationFields";
 import TournamentFieldBoard, { TournamentFieldMap } from "./TournamentFieldBoard";
-import { buildTextPdfBlob } from "@/lib/callup-pdf";
+import { buildTextPdfBlob, tournamentPdfLogo } from "@/lib/callup-pdf";
 import { downloadExport } from "@/lib/export-download";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
@@ -129,14 +129,17 @@ export default function SharedTournamentProgram({
   const [open, setOpen] = useState(false),
     [draft, setDraft] = useState<Entry[]>([]);
   const [planning, setPlanning] = useState<TournamentPlanning>(emptyPlanning);
+  const [editFields, setEditFields] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const savedPlanning = query.data?.planning ?? emptyPlanning;
   const draftFields = cleanNames([...planning.namedFields, ...(planning.layout ? tournamentPitchGrid(planning.layout).pitches.map(pitch => pitch.name) : [])]);
   const teamSuggestions = cleanNames([club?.name || teamName, ...planning.invitedTeams, ...draft.flatMap(entry => [entry.homeTeam, entry.awayTeam])]);
   const invalidPlanning = cleanNames(planning.invitedTeams).some(name => name.length > 120) || cleanNames(planning.invitedTeams).length > 100 ||
     cleanNames(planning.namedFields).some(name => name.length > 100) || cleanNames(planning.namedFields).length > 50;
   const invalidFieldPositions = planning.layout ? misplacedTournamentPitches(planning.layout).size > 0 : false;
-  function exportProgramme() {
+  async function exportProgramme() {
     if (!query.data) return;
+    setExporting(true);
     const entries = [...query.data.program].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
     const layout = savedPlanning.layout;
     const pitches = layout ? tournamentPitchGrid(layout).pitches : [];
@@ -144,6 +147,7 @@ export default function SharedTournamentProgram({
     const fields = cleanNames([...savedPlanning.namedFields, ...pitches.map(pitch => pitch.name), ...entries.map(entry => entry.field ?? "")]);
     const dateRange = (first: string, last?: string | null) => last && last !== first ? `${first} - ${last}` : first;
     const dates = phases.length ? phases.map(phase => `${phase.name}: ${dateRange(phase.startDate, phase.endDate)}`) : [dateRange(startDate, endDate)];
+    try { const logo = await tournamentPdfLogo(myClub?.logoUrl);
     const blob = buildTextPdfBlob([
       { heading: tournamentName, lines: [teamName, ...dates, location, information?.address].filter((line): line is string => !!line) },
     ], layout ? { width: layout.length, height: layout.width, pitches } : undefined, {
@@ -157,8 +161,11 @@ export default function SharedTournamentProgram({
         { heading: "Campi", lines: fields.length ? fields : ["Campi da definire"] },
       ],
       information: tournamentInformationSections(information),
+      logo,
+      clubName: myClub?.name ?? club?.name,
     });
-    void downloadExport(blob, `programma-torneo-${id}-${teamId}.pdf`);
+    await downloadExport(blob, `programma-torneo-${id}-${teamId}.pdf`);
+    } finally { setExporting(false); }
   }
   const save = useMutation({
     mutationFn: () =>
@@ -218,6 +225,15 @@ export default function SharedTournamentProgram({
     setDraft((old) =>
       old.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)),
     );
+  function openEditor(fields = false) {
+    if (!query.data) return;
+    setRevision(query.data.revision);
+    setDraft(structuredClone(query.data.program));
+    setPlanning(savedPlanning);
+    save.reset(); importProgram.reset(); setImportNotice("");
+    setEditFields(fields);
+    setOpen(true);
+  }
   return (
     <div className="space-y-3">
       {tournamentSocietyChoice.dialog}
@@ -239,13 +255,7 @@ export default function SharedTournamentProgram({
           <Button
             size="sm"
             disabled={!query.data || importProgram.isPending}
-            onClick={() => {
-              setRevision(query.data!.revision);
-              setDraft(structuredClone(query.data?.program ?? []));
-              setPlanning(savedPlanning);
-              save.reset(); importProgram.reset(); setImportNotice("");
-              setOpen(true);
-            }}
+            onClick={() => openEditor()}
           >
             {query.data?.program.length ? "Prepara / modifica programma" : "Compila programma manualmente"}
           </Button>
@@ -253,11 +263,15 @@ export default function SharedTournamentProgram({
         {canManage && <Button type="button" variant="outline" size="sm" disabled={!query.data || clubLoading || importProgram.isPending || save.isPending} onClick={() => fileInput.current?.click()}>
           {importProgram.isPending ? "Lettura programma…" : "Importa PDF o immagine"}
         </Button>}
-        {query.data && <Button type="button" variant="outline" size="sm" onClick={exportProgramme}>Scarica programma PDF</Button>}
+        {query.data && <Button type="button" variant="outline" size="sm" disabled={exporting} onClick={() => void exportProgramme()}>{exporting ? "Preparo il PDF…" : "Scarica programma PDF"}</Button>}
         </div>
       </div>
       {savedPlanning.invitedTeams.length > 0 && <p className="text-sm"><strong>Squadre invitate</strong> · {savedPlanning.invitedTeams.join(", ")}</p>}
-      {savedPlanning.layout && <details id={`tournament-map-${id}`} className="scroll-mt-24 space-y-3"><summary className="cursor-pointer text-sm font-medium">Lavagna campi</summary><TournamentFieldMap layout={savedPlanning.layout} /></details>}
+      {savedPlanning.layout && <details id={`tournament-map-${id}`} className="scroll-mt-24 space-y-3">
+        <summary className="cursor-pointer text-sm font-medium">Lavagna campi</summary>
+        {canManage && <Button type="button" size="sm" variant="outline" onClick={() => openEditor(true)}>Modifica lavagna e numero campi</Button>}
+        <TournamentFieldMap layout={savedPlanning.layout} />
+      </details>}
       {query.isLoading && <p>Caricamento programma…</p>}
       {query.isError && (
         <p role="alert">
@@ -300,7 +314,11 @@ export default function SharedTournamentProgram({
         </div>
       ))}
       <Dialog open={open} onOpenChange={value => { if (!save.isPending && !importProgram.isPending) setOpen(value); }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl" onOpenAutoFocus={event => {
+          if (!editFields) return;
+          const count = document.getElementById("tournament-layout-count");
+          if (count) { event.preventDefault(); count.focus(); }
+        }}>
           <DialogHeader>
             <DialogTitle>Programma · {teamName}</DialogTitle>
             <DialogDescription>

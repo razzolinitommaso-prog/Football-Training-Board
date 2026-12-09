@@ -15,6 +15,7 @@ import {
   clubMembershipsTable,
   playersTable,
   teamsTable,
+  usersTable,
   teamStaffAssignmentsTable,
 } from "@workspace/db";
 import { eq, and, asc, desc, inArray, sql, notInArray } from "drizzle-orm";
@@ -227,35 +228,38 @@ function buildCallupPdfBuffer(match: CallupPdfMatch, playersInput: CallupPdfPlay
 
   state.page.push({ text: "Documento generato da Football Training Board", size: 9, x: 50, y: 34 });
   state.pages.push(state.page);
+  return buildMatchPdfBuffer(state.pages);
+}
 
+function buildMatchPdfBuffer(pages: PdfPage[], graphics: string[] = [], escape = pdfEscape): Buffer {
   const buildContentStream = (lines: PdfLine[]) => {
     const out = ["BT"];
     for (const line of lines) {
       out.push(`/${line.bold ? "F2" : "F1"} ${line.size ?? 11} Tf`);
-      out.push(`1 0 0 1 ${line.x ?? 50} ${line.y ?? 790} Tm (${pdfEscape(line.text)}) Tj`);
+      out.push(`1 0 0 1 ${line.x ?? 50} ${line.y ?? 790} Tm (${escape(line.text)}) Tj`);
     }
     out.push("ET");
     return out.join("\n");
   };
 
-  const pageObjectNumbers = state.pages.map((_, index) => 3 + index);
-  const font1Object = 3 + state.pages.length;
-  const font2Object = 4 + state.pages.length;
-  const contentStartObject = 5 + state.pages.length;
-  const pageObjects = state.pages.map((page, index) => {
+  const pageObjectNumbers = pages.map((_, index) => 3 + index);
+  const font1Object = 3 + pages.length;
+  const font2Object = 4 + pages.length;
+  const contentStartObject = 5 + pages.length;
+  const pageObjects = pages.map((_, index) => {
     const contentObject = contentStartObject + index;
     return `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font1Object} 0 R /F2 ${font2Object} 0 R >> >> /Contents ${contentObject} 0 R >>`;
   });
-  const contentObjects = state.pages.map((page) => {
-    const content = buildContentStream(page);
+  const contentObjects = pages.map((page, index) => {
+    const content = [graphics[index], buildContentStream(page)].filter(Boolean).join("\n");
     return `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
   });
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    `<< /Type /Pages /Kids [${pageObjectNumbers.map((n) => `${n} 0 R`).join(" ")}] /Count ${state.pages.length} >>`,
+    `<< /Type /Pages /Kids [${pageObjectNumbers.map((n) => `${n} 0 R`).join(" ")}] /Count ${pages.length} >>`,
     ...pageObjects,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
     ...contentObjects,
   ];
   let pdf = "%PDF-1.4\n";
@@ -271,6 +275,100 @@ function buildCallupPdfBuffer(match: CallupPdfMatch, playersInput: CallupPdfPlay
   });
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
   return Buffer.from(pdf, "utf8");
+}
+
+type LineupPlayer = { firstName: string; lastName: string; jersey: number | null; birth: string | null; registration: string | null };
+type LineupStaff = { role: string; firstName: string; lastName: string; registration: string | null };
+
+function wrapLineupText(text: string, limit: number) {
+  const lines: string[] = [];
+  for (const word of text.trim().split(/\s+/)) {
+    const chunks = word.match(new RegExp(`.{1,${limit}}`, "gu")) ?? [];
+    for (const chunk of chunks) {
+      const last = lines.at(-1);
+      if (last && last.length + chunk.length + 1 <= limit) lines[lines.length - 1] = `${last} ${chunk}`;
+      else lines.push(chunk);
+    }
+  }
+  return lines;
+}
+
+function lineupPdfEscape(value: string) {
+  return value.normalize("NFC").replace(/[^\x20-\x7e\xa0-\xff]/gu, char => pdfEscape(char) || " ")
+    .replace(/[\\()]/g, "\\$&").replace(/[\xa0-\xff]/g, char => `\\${char.charCodeAt(0).toString(8)}`);
+}
+
+function buildLineupPdf(match: CallupPdfMatch, players: LineupPlayer[], staff: LineupStaff[]) {
+  const pages: PdfPage[] = [], graphics: string[] = [];
+  let page: PdfPage = [], drawing: string[] = [], y = 0;
+  const width = 531;
+  function newPage() {
+    page = [];
+    drawing = [];
+    pages.push(page);
+    const away = match.homeAway === "away" || match.homeAway === "trasferta";
+    y = 795;
+    for (const [label, size, bold] of [
+      [match.clubName, 13, true], ["DISTINTA GIOCATORI", 20, true],
+      [`Squadra ospitante: ${away ? match.opponent : match.clubName}`, 10, false],
+      [`Squadra ospitata: ${away ? match.clubName : match.opponent}`, 10, false],
+      [`Competizione: ${match.competition || match.teamName || ""}`, 10, false],
+      [`Gara: ${formatPdfDateTime(match.date) || "Data da definire"}${match.location ? `  |  Campo: ${match.location}` : ""}`, 10, false],
+    ] as const) {
+      for (const text of wrapLineupText(label, 78)) {
+        page.push({ text, size, bold, x: 32, y });
+        y -= size + 5;
+      }
+    }
+    y -= 4;
+    graphics.push("");
+  }
+  const wrapCells = (cells: string[], widths: number[]) => cells.map((cell, index) => wrapLineupText(cell, Math.floor((widths[index] - 8) / 5.5)));
+  const rowHeight = (lines: string[][]) => Math.max(19, Math.max(...lines.map(value => value.length)) * 10 + 7);
+  function row(cells: string[], widths: number[], header = false) {
+    const lines = wrapCells(cells, widths);
+    const height = rowHeight(lines);
+    if (header) drawing.push(`q 0.88 0.94 0.89 rg 32 ${y - height} ${width} ${height} re f Q`);
+    let x = 32;
+    for (const [index, column] of widths.entries()) {
+      drawing.push(`q 0.50 0.57 0.52 RG 0.5 w ${x} ${y - height} ${column} ${height} re S Q`);
+      lines[index].forEach((text, line) => page.push({ text, bold: header, size: 9, x: x + 4, y: y - 13 - line * 10 }));
+      x += column;
+    }
+    y -= height;
+  }
+  const playerColumns = [42, 29, 29, 41, 179, 68, 66, 77];
+  const staffColumns = [111, 172, 65, 83, 100];
+  const group = (rows: string[][], columns: number[], title: string[]) => {
+    row(title, columns, true);
+    for (const cells of rows) {
+      if (y - rowHeight(wrapCells(cells, columns)) < 60) {
+        graphics[graphics.length - 1] = drawing.join("\n");
+        newPage();
+        row(title, columns, true);
+      }
+      row(cells, columns);
+    }
+  };
+  newPage();
+  const playerRows = [...players].sort((a, b) => (a.jersey ?? Infinity) - (b.jersey ?? Infinity) || `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "it")).map(player => {
+    const iso = player.birth?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const italian = player.birth?.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+    const [day, month, year] = iso ? [iso[3], iso[2], iso[1]] : italian ? italian.slice(1) : ["", "", ""];
+    return [String(player.jersey ?? ""), day, month, year, `${player.lastName} ${player.firstName}`,
+      player.registration ? "Matricola" : "", player.registration ?? "", ""];
+  });
+  while (playerRows.length < 12) playerRows.push(Array(8).fill(""));
+  group(playerRows, playerColumns, ["Maglia", "Gg", "Mm", "Anno", "Cognome e nome", "Tipo doc.", "Numero", "Rilasciato"]);
+  const staffRows = staff.map(person => [person.role, `${person.lastName} ${person.firstName}`, person.registration ? "Tessera" : "", person.registration ?? "", ""]);
+  while (staffRows.length < 2) staffRows.push(Array(5).fill(""));
+  if (y < 275) { graphics[graphics.length - 1] = drawing.join("\n"); newPage(); }
+  y -= 26;
+  page.push({ text: "Staff assegnato alla squadra - verificare i presenti prima della firma", bold: true, size: 10, x: 32, y: y + 8 });
+  group(staffRows, staffColumns, ["Ruolo", "Cognome e nome", "Tipo doc.", "Numero", "Firma"]);
+  graphics[graphics.length - 1] = drawing.join("\n");
+  pages.forEach((lines, index) => lines.push({ text: `Pagina ${index + 1} / ${pages.length}`, size: 9, x: 32, y: 30 }));
+  return buildMatchPdfBuffer(pages, graphics, lineupPdfEscape);
 }
 
 function normalizeMatchSection(value: unknown): string | undefined {
@@ -1101,6 +1199,55 @@ router.get("/matches/:id/callups/pdf", requireAuth, async (req, res): Promise<vo
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Length", String(buffer.length));
   res.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.end(buffer);
+});
+
+router.get("/matches/:id/lineup-sheet/pdf", requireAuth, async (req, res): Promise<void> => {
+  const { clubId, userId } = req.session;
+  const role = normalizeSessionRole(req.session.role);
+  const matchId = Number(req.params.id);
+  if (!Number.isSafeInteger(matchId) || matchId <= 0) { res.status(400).json({ error: "Partita non valida" }); return; }
+  if (!clubId || !userId) { res.status(403).json({ error: "Accesso non autorizzato" }); return; }
+  const [match] = await db.select().from(matchesTable).where(and(eq(matchesTable.id, matchId), eq(matchesTable.clubId, clubId)));
+  if (!match?.teamId) { res.status(404).json({ error: "Partita non trovata" }); return; }
+  const [team] = await db.select({ name: teamsTable.name, section: teamsTable.clubSection })
+    .from(teamsTable).where(and(eq(teamsTable.id, match.teamId), eq(teamsTable.clubId, clubId)));
+  if (!team) { res.status(404).json({ error: "Squadra non trovata" }); return; }
+  const sections = await resolveAllowedClubSections(req, undefined);
+  const [managerMembership] = role === "team_manager" ? await db.select({ sections: clubMembershipsTable.clubSection })
+    .from(clubMembershipsTable).where(and(eq(clubMembershipsTable.clubId, clubId), eq(clubMembershipsTable.userId, userId), eq(clubMembershipsTable.role, "team_manager"))).limit(1) : [];
+  const allowed = role === "team_manager"
+    ? managerMembership?.sections.some(section => section.replace(/-/g, "_") === team.section) &&
+      (!req.session.section || req.session.section.replace(/-/g, "_") === team.section) &&
+      await userIsAssignedToMatchTeam(userId, clubId, match.teamId)
+    : (!sections || sections.includes(team.section)) && await userCanViewMatchPlan(userId, clubId, role, match.teamId);
+  if (!allowed) { res.status(403).json({ error: "Distinta riservata allo staff autorizzato dell’annata" }); return; }
+
+  const callups = uniqueCoachCallups(await db.select().from(callUpsTable).where(eq(callUpsTable.matchId, matchId)));
+  if (!callups.length) { res.status(409).json({ error: "Salva i convocati prima di scaricare la distinta." }); return; }
+  const [players, assignments, [club]] = await Promise.all([
+    db.select({ firstName: playersTable.firstName, lastName: playersTable.lastName, jersey: playersTable.jerseyNumber,
+      birth: playersTable.dateOfBirth, registration: playersTable.registrationNumber }).from(playersTable)
+      .where(and(eq(playersTable.clubId, clubId), inArray(playersTable.id, callups.map(callup => callup.playerId)))),
+    db.select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName,
+      role: clubMembershipsTable.role, registration: clubMembershipsTable.registrationNumber })
+      .from(teamStaffAssignmentsTable).innerJoin(usersTable, eq(usersTable.id, teamStaffAssignmentsTable.userId))
+      .innerJoin(clubMembershipsTable, and(eq(clubMembershipsTable.userId, usersTable.id), eq(clubMembershipsTable.clubId, clubId)))
+      .where(and(eq(teamStaffAssignmentsTable.clubId, clubId), eq(teamStaffAssignmentsTable.teamId, match.teamId),
+        inArray(clubMembershipsTable.role, ["coach", "team_manager"])))
+      .orderBy(asc(clubMembershipsTable.role), asc(usersTable.lastName)),
+    db.select({ name: clubsTable.name }).from(clubsTable).where(eq(clubsTable.id, clubId)),
+  ]);
+  if (!players.length) { res.status(409).json({ error: "Nessun convocato valido trovato per questa società." }); return; }
+  const staff = [...new Map(assignments.map(person => [`${person.id}:${person.role}`, person])).values()]
+    .map(person => ({ ...person, role: person.role === "team_manager" ? "Dirigente accompagnatore" : "Allenatore" }));
+  const date = matchKickoff(match);
+  const buffer = buildLineupPdf({ clubName: club?.name ?? "Societa", teamName: team.name,
+    opponent: match.opponent, homeAway: match.homeAway, date, competition: match.competition, location: match.location }, players, staff);
+  const filename = `${fileSafe(team.name)}-${date ? trainingLocalDate(date) : "data-da-definire"}-distinta.pdf`;
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("Cache-Control", "private, no-store");
   res.end(buffer);
 });

@@ -3,6 +3,7 @@ import { DashboardShortcut } from "@/components/dashboard/DashboardShortcut";
 import { CallupRulesCard } from "@/components/dashboard/CallupRulesCard";
 import {upcomingFirst, isUpcomingMatch} from "@/lib/match-presentation";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
+import LineupSheetDownload from "@/components/calendar/LineupSheetDownload";
 import { AttendanceRegister } from "@/components/training/AttendanceRegister";
 import { useState } from "react";
 import { analyseMatchReport, type MatchReport, type MatchRotationSummary } from "@workspace/api-zod";
@@ -32,7 +33,14 @@ type Overview = {teams:Team[];selectedTeamId:number|null;players:Player[];roster
 const when = (value:string|null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("it-IT",{weekday:"short",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}) : "Da definire";
 const matchDate = (match:Match) => match.isPostponed ? match.rescheduleTbd ? null : match.rescheduleDate : match.date;
 const paths = [{path:"squadra",label:"Squadra",Icon:Users},{path:"convocazioni",label:"Convocazioni",Icon:ClipboardList},{path:"presenze",label:"Presenze",Icon:ClipboardList},{path:"calendario",label:"Calendario generale",Icon:CalendarDays}];
-function ReportConfirmation({ match, onConfirmed }: { match: Match; onConfirmed: () => void }) {
+function ReportConfirmation(props: { match: Match; onConfirmed: () => void }) {
+  return <>
+    {props.match.callups.length > 0 && <LineupSheetDownload matchId={props.match.id} />}
+    <ReportReview {...props} />
+  </>;
+}
+
+function ReportReview({ match, onConfirmed }: { match: Match; onConfirmed: () => void }) {
   const [draft, setDraft] = useState<MatchReport | null>(null);
   const [notes, setNotes] = useState("");
   const [pendingLineup, setPendingLineup] = useState(false);

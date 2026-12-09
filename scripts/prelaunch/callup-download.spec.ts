@@ -35,3 +35,19 @@ test('Expired callup session reports an error without a ready download',async({p
   await expect(page.getByText('Sessione scaduta: accedi nuovamente e ripeti l’esportazione.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Scarica PDF',exact:true})).toHaveCount(0);
 });
+
+test('Mobile lineup sheet is downloaded from pre-match notes', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ftb-auth-token', 'synthetic-lineup-token'));
+  await page.route('**/api/matches/901/lineup-sheet/pdf', route => {
+    expect(route.request().headers().authorization).toBe('Bearer synthetic-lineup-token');
+    return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n% synthetic lineup sheet\n%%EOF' });
+  });
+  await page.goto('/scuola-calcio/calendari/11?role=coach&scenario=callup-download&openMatchId=901&matchView=gara');
+  await expect(page.getByText('Note pre-partita', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Scarica distinta PDF', exact: true }).click();
+  const link = page.getByRole('status', { name: 'Download esportazione' }).getByRole('link', { name: 'Scarica PDF', exact: true });
+  await expect(link).toHaveAttribute('href', /ticket=/);
+  const result = page.waitForEvent('download');
+  await link.click();
+  expect((await result).suggestedFilename()).toBe('partita-901-distinta.pdf');
+});

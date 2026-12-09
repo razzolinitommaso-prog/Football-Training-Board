@@ -154,7 +154,7 @@ export async function mockResponse(
       location.origin,
     ),
     p = url.pathname;
-  if(p.startsWith("/api/export-downloads") || /^\/api\/matches\/\d+\/callups\/pdf$/.test(p))return attachmentFetch(input,init);
+  if(p.startsWith("/api/export-downloads") || /^\/api\/matches\/\d+\/(callups|lineup-sheet)\/pdf$/.test(p))return attachmentFetch(input,init);
   if (!p.startsWith("/api/"))
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
@@ -319,7 +319,8 @@ export async function mockResponse(
   else if (p === "/api/teams") value = [team];
   else if (p === "/api/seasons") value = scenario==="season-invalid"?[{...season,startDate:"2027-09-01",endDate:"2026-11-12"}]:[season];
   else if (p === "/api/clubs/me")
-    value = { id: 999, name: "Società di collaudo", logoUrl: null };
+    value = { id: 999, name: "Società di collaudo", logoUrl: scenario === "tournament-role-layout" ?
+      `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><path fill="#176544" d="M8 3h48v36L32 62 8 39z"/><circle cx="32" cy="26" r="11" fill="white"/></svg>')}` : null };
   else if (p.includes("society-management"))
     value = p.endsWith("/choices")
       ? [{ id: 999, name: "Società di collaudo", role: "secretary" }]

@@ -184,7 +184,31 @@ type PdfTournamentContent = {
   schedule: { date: string; time: string; field: string; home: string; away: string; stage?: string }[];
   roster: PdfTextSection[];
   information: PdfTextSection[];
+  logo?: string;
+  clubName?: string;
 };
+
+export async function tournamentPdfLogo(url?: string | null) {
+  if (!url) return undefined;
+  const logo = new Image();
+  logo.crossOrigin = "anonymous";
+  logo.src = url;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([logo.decode(), new Promise<never>((_, reject) => { timeout = setTimeout(reject, 3000); })]);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 144;
+    const context = canvas.getContext("2d");
+    if (!context || !logo.naturalWidth || !logo.naturalHeight) return undefined;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, 144, 144);
+    const scale = 132 / Math.max(logo.naturalWidth, logo.naturalHeight);
+    const w = logo.naturalWidth * scale, h = logo.naturalHeight * scale;
+    context.drawImage(logo, (144 - w) / 2, (144 - h) / 2, w, h);
+    return Array.from(atob(canvas.toDataURL("image/jpeg", 0.9).split(",")[1]), byte => byte.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+  } catch { return undefined; }
+  finally { clearTimeout(timeout); }
+}
 
 function wrapTournamentText(text: string, limit: number) {
   const words = text.trim().split(/\s+/).flatMap(word => word.match(new RegExp(`.{1,${limit}}`, "gu")) ?? []);
@@ -199,14 +223,27 @@ function wrapTournamentText(text: string, limit: number) {
 
 export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitchMap, tournament?: PdfTournamentContent): Blob {
   const state = { pages: [] as PdfPage[], page: [] as PdfPage, y: 790 };
+  const graphics = new Map<number, string>();
+  const draw = (command: string) => {
+    const index = state.pages.length;
+    graphics.set(index, `${graphics.get(index) ?? ""}\n${command}`);
+  };
   function appendSections(items: PdfTextSection[]) {
     const wrap = tournament ? wrapTournamentText : wrapText;
     for (const section of items) {
-      for (const text of wrap(section.heading, 70)) addFlowLine(state, { text, size: 13, bold: true, gap: 22 });
+      for (const text of wrap(section.heading, tournament ? 55 : 70)) {
+        addFlowLine(state, { text, size: 13, bold: true, gap: 22 });
+        if (tournament) draw(`q 0.88 0.94 0.91 rg 43 ${state.y - 5} 509 18 re f Q`);
+      }
       for (const line of section.lines) {
         for (const text of wrap(line.replaceAll("€", "EUR"), 86)) addFlowLine(state, { text, size: 10, gap: 14 });
       }
     }
+  }
+  if (tournament) {
+    draw(`q 0.04 0.27 0.21 rg 43 775 509 43 re f 1 1 1 rg BT /F2 12 Tf 1 0 0 1 55 793 Tm (${pdfEscape((tournament.clubName || "Football Training Board").slice(0, 60))}) Tj ET Q`);
+    if (tournament.logo) draw("q 39 0 0 39 510 777 cm /ClubLogo Do Q");
+    state.y = 764;
   }
   appendSections(sections);
   if (tournament) {
@@ -214,6 +251,7 @@ export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitch
     const columnLimits = [6, 12, 17, 18];
     const tableHeader = () => {
       addFlowLine(state, { text: "Ora", x: columns[0], size: 10, bold: true, gap: 18 });
+      draw(`q 0.91 0.94 0.92 rg 43 ${state.y - 4} 509 15 re f Q`);
       ["Campo", "Squadra 1", "Squadra 2"].forEach((text, index) => state.page.push({ text, x: columns[index + 1], y: state.y, size: 10, bold: true }));
     };
     let activeDate = "";
@@ -237,24 +275,39 @@ export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitch
       cells.forEach((cell, index) => cell.forEach((text, line) => state.page.push({ text, x: columns[index], y: state.y - 15 - line * 11, size: 9 })));
       stage.forEach((text, line) => state.page.push({ text, x: columns[1], y: state.y - cellHeight - 15 - line * 11, size: 8 }));
       state.y -= height;
+      draw(`q 0.82 0.87 0.84 RG 0.4 w 43 ${state.y - 2} m 552 ${state.y - 2} l S Q`);
     }
     appendSections(tournament.roster);
   }
   if (state.page.length) state.pages.push(state.page);
   if (!state.pages.length) state.pages.push([]);
-  const graphics = new Map<number, string>();
   if (pitchMap?.pitches.length) {
     const scale = Math.min(495 / pitchMap.width, 640 / pitchMap.height);
     const rect = (x: number, y: number, w: number, h: number) => [50 + x * scale, 730 - (y + h) * scale, w * scale, h * scale].map(n => n.toFixed(2)).join(" ");
     const commands = [`q 0.06 0.28 0.19 rg ${rect(0, 0, pitchMap.width, pitchMap.height)} re f`, "0.19 0.54 0.36 rg 1 1 1 RG 0.8 w"];
-    const mapPage: PdfPage = [{ text: "Lavagna campi", bold: true, size: 14, x: 50, y: 780 }, { text: `${pitchMap.width} x ${pitchMap.height} m · ${pitchMap.pitches.length} campi`, x: 50, y: 754 }];
+    const mapPage: PdfPage = [{ text: "Lavagna campi", bold: true, size: 14, x: 50, y: 780 }, { text: `${pitchMap.width} x ${pitchMap.height} m  |  ${pitchMap.pitches.length} ${pitchMap.pitches.length === 1 ? "campo" : "campi"}`, x: 50, y: 754 }];
     for (const pitch of pitchMap.pitches) {
       commands.push(`${rect(pitch.x, pitch.y, pitch.width, pitch.height)} re B`);
+      commands.push("q 0.22 0.59 0.40 rg");
+      for (let stripe = 0; stripe < 8; stripe += 2) commands.push(pitch.rotated
+        ? `${rect(pitch.x, pitch.y + pitch.height * stripe / 8, pitch.width, pitch.height / 8)} re f`
+        : `${rect(pitch.x + pitch.width * stripe / 8, pitch.y, pitch.width / 8, pitch.height)} re f`);
+      commands.push("Q", `${rect(pitch.x, pitch.y, pitch.width, pitch.height)} re S`);
       const x = 50 + (pitch.x + pitch.width / 2) * scale;
       const y = 730 - (pitch.y + pitch.height / 2) * scale;
       const half = scale * (pitch.rotated ? pitch.width : pitch.height) / 2;
       commands.push(pitch.rotated ? `${x - half} ${y} m ${x + half} ${y} l S` : `${x} ${y - half} m ${x} ${y + half} l S`);
-      mapPage.push({ text: pitch.name.replace("Campo ", ""), bold: true, size: 8, x: x + 3, y: y + 3 });
+      const radius = Math.min(pitch.width, pitch.height) * scale * 0.14;
+      const c = radius * 0.5522848;
+      commands.push(`${x + radius} ${y} m ${x + radius} ${y + c} ${x + c} ${y + radius} ${x} ${y + radius} c ${x - c} ${y + radius} ${x - radius} ${y + c} ${x - radius} ${y} c ${x - radius} ${y - c} ${x - c} ${y - radius} ${x} ${y - radius} c ${x + c} ${y - radius} ${x + radius} ${y - c} ${x + radius} ${y} c S`);
+      for (const far of [false, true]) commands.push(pitch.rotated
+        ? `${rect(pitch.x + pitch.width / 4, pitch.y + (far ? pitch.height * 0.84 : 0), pitch.width / 2, pitch.height * 0.16)} re S`
+        : `${rect(pitch.x + (far ? pitch.width * 0.84 : 0), pitch.y + pitch.height / 4, pitch.width * 0.16, pitch.height / 2)} re S`);
+      const number = pdfEscape(pitch.name.replace("Campo ", ""));
+      const badgeWidth = Math.min(20, pitch.width * scale * 0.8);
+      const badgeHeight = Math.min(14, pitch.height * scale * 0.8);
+      const fontSize = Math.min(9, badgeHeight * 0.7, badgeWidth / number.length);
+      commands.push(`q 0.04 0.27 0.21 rg ${x - badgeWidth / 2} ${y - badgeHeight / 2} ${badgeWidth} ${badgeHeight} re f 1 1 1 rg BT /F2 ${fontSize} Tf 1 0 0 1 ${x - number.length * fontSize * 0.28} ${y - fontSize * 0.33} Tm (${number}) Tj ET Q`);
     }
     graphics.set(state.pages.length, `${commands.join("\n")}\nQ`);
     state.pages.push(mapPage);
@@ -266,17 +319,18 @@ export function buildTextPdfBlob(sections: PdfTextSection[], pitchMap?: PdfPitch
     if (state.page.length) state.pages.push(state.page);
   }
   state.pages.forEach((page, index) => page.push({ text: "Pagina " + (index + 1) + " / " + state.pages.length, size: 9, x: 50, y: 30 }));
-  return buildPdfPagesBlob(state.pages, graphics);
+  return buildPdfPagesBlob(state.pages, graphics, tournament?.logo);
 }
 
-function buildPdfPagesBlob(pages: PdfPage[], graphics = new Map<number, string>()): Blob {
+function buildPdfPagesBlob(pages: PdfPage[], graphics = new Map<number, string>(), logo?: string): Blob {
   const pageObjectNumbers = pages.map((_, index) => 3 + index);
   const font1Object = 3 + pages.length;
   const font2Object = 4 + pages.length;
   const contentStartObject = 5 + pages.length;
   const pageObjects = pages.map((page, index) => {
     const contentObject = contentStartObject + index;
-    return `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font1Object} 0 R /F2 ${font2Object} 0 R >> >> /Contents ${contentObject} 0 R >>`;
+    const imageResource = logo && index === 0 ? `/XObject << /ClubLogo ${contentStartObject + pages.length} 0 R >>` : "";
+    return `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font1Object} 0 R /F2 ${font2Object} 0 R >> ${imageResource} >> /Contents ${contentObject} 0 R >>`;
   });
   const contentObjects = pages.map((page, index) => {
     const drawing = graphics.get(index);
@@ -290,6 +344,7 @@ function buildPdfPagesBlob(pages: PdfPage[], graphics = new Map<number, string>(
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
     ...contentObjects,
+    ...(logo ? [`<< /Type /XObject /Subtype /Image /Width 144 /Height 144 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${logo.length + 1} >>\nstream\n${logo}>\nendstream`] : []),
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = [0];

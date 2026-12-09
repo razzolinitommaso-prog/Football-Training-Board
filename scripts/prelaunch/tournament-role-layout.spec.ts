@@ -50,6 +50,7 @@ for (const role of ["secretary", "technical_director"]) {
         expect(pdf).toContain("Vicchio");
         expect(pdf).toContain("Rufina");
         expect(pdf).toContain("Lavagna campi");
+        expect(pdf).toContain("/ClubLogo Do");
         expect(pdf).toContain("Via del Campo 12");
         expect(pdf).toContain("Via Roma 21");
         expect(pdf).toContain("Entrare dal cancello nord.");
@@ -57,6 +58,10 @@ for (const role of ["secretary", "technical_director"]) {
         expect(pdf.indexOf("Programma gare")).toBeLessThan(pdf.indexOf("Lavagna campi"));
         expect(pdf.indexOf("Lavagna campi")).toBeLessThan(pdf.indexOf("Regolamento e informazioni pratiche"));
         expect(pdf.match(/ re B/g)).toHaveLength(1);
+        await page.getByRole("button", { name: "Lavagna campi", exact: true }).click();
+        await page.getByRole("button", { name: "Modifica lavagna e numero campi" }).click();
+        await expect(editor.getByLabel("Campi da usare", { exact: false })).toBeFocused();
+        await editor.getByRole("button", { name: "Annulla", exact: true }).click();
         await page.getByRole("button", { name: "Modifica dati comuni" }).click();
         const common = page.getByRole("dialog", { name: "Modifica dati comuni" });
         await common.getByText("Accesso ristorante", { exact: true }).click();
