@@ -6659,7 +6659,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         <div className="text-center py-12 text-muted-foreground">Caricamento...</div>
       ) : (
         <div className="space-y-4 min-w-0">
-          <div className="match-phase-overview grid grid-cols-2 xl:grid-cols-4 gap-2 min-w-0">
+          {!(phaseTab === "tornei" && selectedSharedTournamentId) && <div className="match-phase-overview grid grid-cols-2 xl:grid-cols-4 gap-2 min-w-0">
             {teamUsesChampionshipSeason ? (
               <>
                 <button
@@ -6775,9 +6775,9 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
               <p className="text-2xl font-bold tabular-nums">{amichevoli.length}</p>
               <p className="text-xs text-muted-foreground">partite non ufficiali</p>
             </button>
-          </div>
+          </div>}
 
-          {renderPhaseImportToolbar(activePhase.items)}
+          {!(phaseTab === "tornei" && selectedSharedTournamentId) && renderPhaseImportToolbar(activePhase.items)}
 
           {phaseTab === "tornei" && teamId && <SharedTournamentHub key={teamId} teamId={teamId} teams={teams} canManage={canManageTournament} open={createSharedTournamentOpen} onOpenChange={setCreateSharedTournamentOpen} />}
 
@@ -6815,6 +6815,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
           <MatchListContainer className={phaseTab === "tornei" ? "space-y-3 rounded-xl border bg-card p-3" : "space-y-3"}>
           {phaseTab === "tornei" && <DisclosureSummary className="text-sm font-medium">Elenco partite · {activePhase.rawCount}</DisclosureSummary>}
+          {phaseTab === "tornei" && !!selectedSharedTournamentId && renderPhaseImportToolbar(activePhase.items)}
           {team && teamId && (
             <div className="rounded-xl border border-border/80 bg-card text-card-foreground shadow-sm">
               <div className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">

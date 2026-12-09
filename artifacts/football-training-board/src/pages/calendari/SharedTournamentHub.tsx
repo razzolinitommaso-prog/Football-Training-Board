@@ -91,6 +91,10 @@ export default function SharedTournamentHub({
     new URLSearchParams(window.location.search).get("sharedTournament"),
   );
   const selected = query.data?.find((t) => t.id === (inlineNavigation?localTournament:selectedId));
+  const listParams = new URLSearchParams(window.location.search);
+  listParams.delete("sharedTournament");
+  listParams.delete("openMatchId");
+  listParams.set("phase", "tornei");
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
   const [name, setName] = useState(""),
     [location, setLocation] = useState("");
@@ -132,9 +136,9 @@ export default function SharedTournamentHub({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Trophy className="h-5 w-5 text-primary" />
-          Tornei e annate partecipanti
+          {selected ? "Dettaglio torneo" : "Tornei e annate partecipanti"}
         </h2>
-        {canManage && (
+        {selected ? <Button size="sm" variant="outline" asChild><a href={`${window.location.pathname}?${listParams}`} onClick={inlineNavigation ? event => { event.preventDefault(); setLocalTournament(0); } : undefined}>Tutti i tornei</a></Button> : canManage && (
           <Button
             onClick={() => {
               create.reset();
@@ -162,7 +166,7 @@ export default function SharedTournamentHub({
           restano disponibili sotto.
         </p>
       )}
-      {[...(query.data ?? [])].sort((a, b) => {
+      {!selected && [...(query.data ?? [])].sort((a, b) => {
         const aPast = (a.endDate ?? a.startDate) < today;
         const bPast = (b.endDate ?? b.startDate) < today;
         return Number(aPast) - Number(bPast) || (aPast ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate)) || a.name.localeCompare(b.name, "it");
@@ -208,14 +212,19 @@ export default function SharedTournamentHub({
           <div className="flex flex-wrap justify-between gap-3">
             <div>
               <h3 className="font-semibold">
-                {current?.name} · {selected.name}
+                {selected.name}
               </h3>
               <p className="text-xs text-muted-foreground">
-                Programma dell’annata selezionata. Convocazioni e schieramenti
-                rimangono nelle singole partite.
+                {current?.name}
               </p>
             </div>
           </div>
+          {selected.teams.length > 1 && <details className="text-sm">
+            <DisclosureSummary>Cambia annata</DisclosureSummary>
+            <div className="mt-2 flex flex-wrap gap-2">{selected.teams.filter(participant => participant.id !== teamId).map(participant => <Button key={participant.id} size="sm" variant="outline" asChild>
+              <a href={`${base(participant.id)}?phase=tornei&sharedTournament=${selected.id}`} onClick={inlineNavigation ? event => { event.preventDefault(); setLocalTeamId(participant.id); } : undefined}>{participant.name}</a>
+            </Button>)}</div>
+          </details>}
           <SharedTournamentProgram
             key={selected.id + ":" + teamId}
             id={selected.id}
@@ -229,10 +238,10 @@ export default function SharedTournamentHub({
             endDate={selected.endDate}
             canManage={canManage}
             basePath={base(teamId)}
+            informationPanel={<SharedTournamentCommon key={selected.id} tournament={selected} canManage={canManage} />}
           />
         </section>
       )}
-      {selected && <SharedTournamentCommon key={selected.id} tournament={selected} canManage={canManage} />}
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>

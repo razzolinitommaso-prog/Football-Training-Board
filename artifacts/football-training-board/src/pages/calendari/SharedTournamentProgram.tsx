@@ -98,6 +98,7 @@ export default function SharedTournamentProgram({
   phases,
   canManage,
   basePath,
+  informationPanel,
 }: {
   id: number;
   teamId: number;
@@ -110,6 +111,7 @@ export default function SharedTournamentProgram({
   phases: SharedTournamentPhase[];
   canManage: boolean;
   basePath: string;
+  informationPanel: React.ReactNode;
 }) {
   const { club, user, role } = useAuth();
   const tournamentSocietyChoice = useTournamentSocietyChoice();
@@ -129,6 +131,7 @@ export default function SharedTournamentProgram({
   const [open, setOpen] = useState(false),
     [draft, setDraft] = useState<Entry[]>([]);
   const [planning, setPlanning] = useState<TournamentPlanning>(emptyPlanning);
+  const [view, setView] = useState<"program" | "fields" | "information">("program");
   const [editFields, setEditFields] = useState(false);
   const [exporting, setExporting] = useState(false);
   const savedPlanning = query.data?.planning ?? emptyPlanning;
@@ -238,13 +241,16 @@ export default function SharedTournamentProgram({
     <div className="space-y-3">
       {tournamentSocietyChoice.dialog}
       <nav className="flex flex-wrap gap-2" aria-label="Sezioni del torneo">
-        <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(`tournament-programme-${id}`)?.scrollIntoView()}>Programma</Button>
-        {savedPlanning.layout && <Button type="button" size="sm" variant="outline" onClick={() => {
-          const map = document.getElementById(`tournament-map-${id}`) as HTMLDetailsElement | null;
-          if (map) { map.open = true; map.scrollIntoView(); }
-        }}>Lavagna campi</Button>}
-        <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(`tournament-information-${id}`)?.scrollIntoView()}>Informazioni</Button>
+        {([ ["program", "Programma"], ["fields", "Lavagna campi"], ["information", "Informazioni"] ] as const).map(([key, label]) => (
+          <Button key={key} type="button" size="sm" aria-pressed={view === key} variant={view === key ? "default" : "outline"} onClick={() => setView(key)}>{label}</Button>
+        ))}
       </nav>
+      {view === "information" && informationPanel}
+      {view === "fields" && <section className="space-y-3" aria-label="Lavagna campi">
+        {canManage && <Button type="button" size="sm" variant="outline" disabled={!query.data} onClick={() => openEditor(true)}>{savedPlanning.layout ? "Modifica lavagna e numero campi" : "Configura lavagna campi"}</Button>}
+        {savedPlanning.layout ? <TournamentFieldMap layout={savedPlanning.layout} /> : <p className="text-sm text-muted-foreground">Lavagna da configurare.</p>}
+      </section>}
+      <div hidden={view !== "program"} className="space-y-3">
       <input ref={fileInput} type="file" disabled={!canManage || importProgram.isPending || save.isPending} className="hidden" accept=".pdf,image/png,image/jpeg,image/webp" aria-label={"Carica programma di " + teamName}
         onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) importProgram.mutate(file); }} />
       {importProgram.isError && <p role="alert" className="text-sm text-destructive">{importProgram.error.message}</p>}
@@ -267,11 +273,6 @@ export default function SharedTournamentProgram({
         </div>
       </div>
       {savedPlanning.invitedTeams.length > 0 && <p className="text-sm"><strong>Squadre invitate</strong> · {savedPlanning.invitedTeams.join(", ")}</p>}
-      {savedPlanning.layout && <details id={`tournament-map-${id}`} className="scroll-mt-24 space-y-3">
-        <summary className="cursor-pointer text-sm font-medium">Lavagna campi</summary>
-        {canManage && <Button type="button" size="sm" variant="outline" onClick={() => openEditor(true)}>Modifica lavagna e numero campi</Button>}
-        <TournamentFieldMap layout={savedPlanning.layout} />
-      </details>}
       {query.isLoading && <p>Caricamento programma…</p>}
       {query.isError && (
         <p role="alert">
@@ -285,34 +286,29 @@ export default function SharedTournamentProgram({
           compariranno nei suoi calendari.
         </p>
       )}
-      {query.data?.program.map((entry) => (
+      {!!query.data?.program.length && <div className="divide-y rounded-lg border bg-background">{[...query.data.program].sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).map((entry) => (
         <div
           key={entry.id}
-          className="rounded-lg border bg-background p-3 text-sm"
+          className="min-w-0 px-3 py-2 text-sm"
         >
           <p className="text-xs text-muted-foreground">
-            {new Date(entry.date).toLocaleString("it-IT")} ·{" "}
-            {phases.find((p) => p.id === entry.tournamentPhaseId)?.name} ·{" "}
-            {entry.phase} {entry.group}
+            {[new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" }).format(new Date(entry.date)), entry.field,
+              phases.find(p => p.id === entry.tournamentPhaseId)?.name, entry.phase, entry.group].filter(Boolean).join(" · ")}
           </p>
           <p className="font-medium">
             {entry.homeTeam} — {entry.awayTeam}
           </p>
-          {entry.field && <p className="text-sm">{entry.field}</p>}
-          {entry.matchId && role!=="secretary" ? (
+          {entry.matchId && role!=="secretary" && (
             <a
               className="text-primary underline"
               href={`${basePath}?phase=tornei&sharedTournament=${id}&openMatchId=${entry.matchId}`}
             >
-              Apri partita · convocazioni e schieramenti
+              Apri partita
             </a>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              {entry.matchId ? "Gara collegata · gestione organizzativa" : "Solo programma · nessun impegno per questa annata"}
-            </p>
           )}
         </div>
-      ))}
+      ))}</div>}
+      </div>
       <Dialog open={open} onOpenChange={value => { if (!save.isPending && !importProgram.isPending) setOpen(value); }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl" onOpenAutoFocus={event => {
           if (!editFields) return;

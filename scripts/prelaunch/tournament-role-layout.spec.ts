@@ -7,7 +7,7 @@ for (const role of ["secretary", "technical_director"]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/scuola-calcio/calendari/11?role=${role}&phase=tornei&sharedTournament=700&scenario=tournament-role-layout`);
       await expect(page.getByRole("region", { name: "Tornei condivisi tra annate" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Crea torneo", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Tutti i tornei", exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: /Programmi tornei · supporto/ })).toHaveCount(0);
       if (role === "technical_director" && width === 390) {
         await page.getByRole("button", { name: "Compila programma manualmente" }).click();
@@ -62,16 +62,19 @@ for (const role of ["secretary", "technical_director"]) {
         await page.getByRole("button", { name: "Modifica lavagna e numero campi" }).click();
         await expect(editor.getByLabel("Campi da usare", { exact: false })).toBeFocused();
         await editor.getByRole("button", { name: "Annulla", exact: true }).click();
+        await page.getByRole("button", { name: "Informazioni", exact: true }).click();
         await page.getByRole("button", { name: "Modifica dati comuni" }).click();
         const common = page.getByRole("dialog", { name: "Modifica dati comuni" });
         await common.getByText("Accesso ristorante", { exact: true }).click();
         await expect(common.getByRole("textbox", { name: "Indirizzo (facoltativo)", exact: true }).filter({ visible: true })).toHaveValue("Via Roma 21");
         await common.press("Escape");
       }
+      await page.getByRole("button", { name: "Informazioni", exact: true }).click();
       await page.getByRole("button", { name: "Elimina torneo", exact: true }).click();
       const confirmation = page.getByRole("alertdialog");
       await expect(confirmation).toContainText("Eliminare il torneo per tutte le annate?");
       await confirmation.getByRole("button", { name: "Annulla", exact: true }).click();
+      await page.getByRole("link", { name: "Tutti i tornei", exact: true }).click();
       await page.getByRole("button", { name: "Crea torneo", exact: true }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
     });
