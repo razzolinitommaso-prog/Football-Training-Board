@@ -238,18 +238,21 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       ownSide: side,
     });
     const program = [
-      entry("11"),
+      { ...entry("11"), field: "Campo 1" },
       {
         ...entry("other", "none"),
         homeTeam: "Società esterna A",
         awayTeam: "Società esterna B",
       },
     ];
+    const planning = { invitedTeams: ["Vicchio"], namedFields: ["Campo Centrale"], layout: {
+      length: 105, width: 68, format: "5", fieldLength: 30, fieldWidth: 20, margin: 2, gap: 2, count: 0,
+    } };
     assert.equal(
       (
         await call(`/shared-tournaments/${id}/program`, "PUT", {
           teamId: 11,
-          program,
+          program, planning,
         })
       ).status,
       200,
@@ -288,6 +291,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       coachHeaders,
     );
     assert.equal(page.data.program.length, 2);
+    assert.equal(page.data.program[0].field, "Campo 1");
+    assert.deepEqual(page.data.planning, planning);
+    const otherAnnata = await call(`/shared-tournaments/${id}/program?teamId=12`);
+    assert.deepEqual(otherAnnata.data.planning, { ...planning, invitedTeams: [] });
     assert.ok(page.data.program[0].matchId);
     assert.equal(page.data.program[1].matchId, undefined);
     assert.equal(

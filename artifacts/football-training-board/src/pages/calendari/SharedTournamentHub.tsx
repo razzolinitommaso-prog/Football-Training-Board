@@ -106,13 +106,15 @@ export default function SharedTournamentHub({
         phases,
         teamIds,
       }),
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       await qc.invalidateQueries({ queryKey: ["shared-tournaments"] });
       onOpenChange(false);
       setName("");
       setLocation("");
       setPhases([newTournamentPhase(1)]);
       setTeamIds([teamId]);
+      if (inlineNavigation) setLocalTournament(created.id);
+      else window.location.assign(`${base(teamId)}?phase=tornei&sharedTournament=${created.id}`);
     },
   });
   return (
@@ -216,6 +218,8 @@ export default function SharedTournamentHub({
             id={selected.id}
             teamId={teamId}
             teamName={current?.name ?? ""}
+            tournamentName={selected.name}
+            location={selected.location}
             phases={selected.phases ?? []}
             startDate={selected.startDate}
             endDate={selected.endDate}
@@ -230,7 +234,7 @@ export default function SharedTournamentHub({
             <DialogTitle>Crea torneo</DialogTitle>
             <DialogDescription>
               Inserisci i dati comuni una sola volta e scegli una o più annate.
-              Ogni annata avrà il proprio programma.
+              Dopo la creazione puoi compilare il programma a mano o importarlo.
             </DialogDescription>
           </DialogHeader>
           <form

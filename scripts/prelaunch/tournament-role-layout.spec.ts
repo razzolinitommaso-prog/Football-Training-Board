@@ -2,12 +2,37 @@ import { test, expect } from "@playwright/test";
 
 for (const role of ["secretary", "technical_director"]) {
   for (const width of [390, 1280]) {
-    test(`Shared tournament calendar ${role} ${width}px`, async ({ page }) => {
+    test(`Shared tournament calendar ${role} ${width}px`, async ({ page, request }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/scuola-calcio/calendari/11?role=${role}&phase=tornei&sharedTournament=700&scenario=tournament-role-layout`);
       await expect(page.getByRole("region", { name: "Tornei condivisi tra annate" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Crea torneo", exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: /Programmi tornei · supporto/ })).toHaveCount(0);
+      if (role === "technical_director" && width === 390) {
+        await page.getByRole("button", { name: "Compila programma manualmente" }).click();
+        const editor = page.getByRole("dialog", { name: /Programma/ });
+        await editor.getByLabel("Squadre invitate").fill("Vicchio\nRufina");
+        await editor.getByRole("button", { name: "Configura lavagna campi" }).click();
+        await expect(editor.getByRole("status")).toHaveText("9 campi nella disposizione calcolata");
+        await editor.getByRole("button", { name: /Aggiungi gara o finale/ }).click();
+        await editor.getByLabel("Squadra 2").fill("Vicchio");
+        await editor.getByLabel("Campo", { exact: true }).fill("Campo 1");
+        await expect(editor.getByRole("button", { name: "Salva programma dell’annata" })).toBeEnabled();
+        expect(await editor.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        await editor.getByRole("button", { name: "Salva programma dell’annata" }).click();
+        await expect(editor).toBeHidden();
+        await page.getByRole("button", { name: "Scarica programma PDF" }).click();
+        const download = page.getByRole("status", { name: "Download esportazione" }).getByRole("link", { name: "Scarica PDF", exact: true });
+        await expect(download).toHaveAttribute("href", /ticket=/);
+        const response = await request.get((await download.getAttribute("href"))!);
+        expect(response.ok()).toBe(true);
+        const pdf = (await response.body()).toString();
+        expect(pdf.startsWith("%PDF-")).toBe(true);
+        expect(pdf).toContain("Campo 1");
+        expect(pdf).toContain("Vicchio");
+        expect(pdf).toContain("Lavagna campi");
+        expect(pdf.match(/ re B/g)).toHaveLength(9);
+      }
       await page.getByRole("button", { name: "Elimina torneo", exact: true }).click();
       const confirmation = page.getByRole("alertdialog");
       await expect(confirmation).toContainText("Eliminare il torneo per tutte le annate?");

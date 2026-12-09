@@ -2,7 +2,7 @@ import type { SharedTournamentPhase } from "@workspace/api-zod";
 import type { MatchPdfImportResult } from "./match-calendar-pdf";
 
 export type SharedProgramImportEntry = {
-  id:string; date:string; homeTeam:string; awayTeam:string; phase:string; group:string;
+  id:string; date:string; homeTeam:string; awayTeam:string; phase:string; group:string; field?:string;
   ownSide:"none"|"home"|"away"; matchId?:number; tournamentPhaseId?:string; finalsPolicy?:"program-only";
 };
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();

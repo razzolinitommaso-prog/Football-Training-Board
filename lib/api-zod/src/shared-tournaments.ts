@@ -19,6 +19,23 @@ export const SharedTournamentPhaseSchema = z
     "La fine della fase precede l’inizio",
   );
 export type SharedTournamentPhase = z.infer<typeof SharedTournamentPhaseSchema>;
+export const TournamentFieldLayoutSchema = z.object({
+  length: z.number().min(1).max(300),
+  width: z.number().min(1).max(300),
+  format: z.enum(["5", "7", "9"]),
+  fieldLength: z.number().min(1).max(150),
+  fieldWidth: z.number().min(1).max(150),
+  margin: z.number().min(0).max(30),
+  gap: z.number().min(0).max(30),
+  count: z.number().int().min(0).max(50),
+}).strict();
+export const TournamentPlanningSchema = z.object({
+  invitedTeams: z.array(z.string().trim().min(1).max(120)).max(100),
+  namedFields: z.array(z.string().trim().min(1).max(100)).max(50),
+  layout: TournamentFieldLayoutSchema.nullable(),
+}).strict();
+export type TournamentPlanning = z.infer<typeof TournamentPlanningSchema>;
+export type TournamentFieldLayout = z.infer<typeof TournamentFieldLayoutSchema>;
 export const SharedTournamentBody = z
   .object({
     expectedRevision: z.number().int().nonnegative().optional(),
@@ -51,6 +68,7 @@ export const SharedTournamentProgramBody = z
   .object({
     teamId: z.number().int().positive(),
     expectedRevision: z.number().int().nonnegative(),
+    planning: TournamentPlanningSchema.optional(),
     program: z
       .array(
         z
@@ -63,6 +81,7 @@ export const SharedTournamentProgramBody = z
             finalsPolicy: z.literal("program-only").optional(),
             phase: z.string().trim().max(100).default("Gironi"),
             group: z.string().trim().max(100).default(""),
+            field: z.string().trim().max(100).optional(),
             ownSide: z.enum(["none", "home", "away"]),
           })
           .strict(),

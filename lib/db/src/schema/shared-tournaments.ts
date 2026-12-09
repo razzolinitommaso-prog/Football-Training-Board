@@ -25,6 +25,7 @@ export const sharedTournamentsTable = pgTable("shared_tournaments", {
   clubSection: text("club_section").notNull(),
   name: text("name").notNull(),
   revision: integer("revision").notNull().default(0),
+  fieldPlanning: jsonb("field_planning"),
   location: text("location"),
   startDate: date("start_date").notNull(),
   endDate: date("end_date"),
@@ -51,6 +52,7 @@ export const sharedTournamentTeamsTable = pgTable(
     teamId: integer("team_id")
       .notNull()
       .references(() => teamsTable.id, { onDelete: "restrict" }),
+    planning: jsonb("planning"),
   },
   (table) => [
     uniqueIndex("shared_tournament_team_unique").on(

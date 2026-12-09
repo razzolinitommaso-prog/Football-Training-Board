@@ -660,7 +660,7 @@ router.get(
     const {
       rows: [t],
     } = await pool.query(
-      `SELECT t.* FROM shared_tournaments t JOIN shared_tournament_teams p ON p.tournament_id=t.id WHERE t.id=$1 AND t.club_id=$2 AND p.team_id=$3`,
+      `SELECT t.*,p.planning FROM shared_tournaments t JOIN shared_tournament_teams p ON p.tournament_id=t.id WHERE t.id=$1 AND t.club_id=$2 AND p.team_id=$3`,
       [id, req.session.clubId, teamId],
     );
     if (!t) {
@@ -694,6 +694,7 @@ router.get(
         ...(entry.finalsPolicy === "program-only" ? { finalsPolicy: "program-only" } : {}),
         awayTeam: entry.awayTeam,
         group: entry.group ?? "",
+        field: entry.field ?? "",
         phase: entry.phase ?? "Gironi",
         ownSide: match?.home_away ?? "none",
         matchId: match?.id,
@@ -711,7 +712,11 @@ router.get(
           ownSide: m.home_away,
           matchId: m.id,
         });
-    res.json({ program, revision: t.revision });
+    res.json({ program, revision: t.revision, planning: {
+      invitedTeams: t.planning?.invitedTeams ?? [],
+      namedFields: t.field_planning?.namedFields ?? [],
+      layout: t.field_planning?.layout ?? null,
+    } });
   },
 );
 
@@ -914,6 +919,17 @@ router.put(
         "UPDATE shared_tournaments SET revision=revision+1,updated_at=now() WHERE id=$1",
         [id],
       );
+      if (b.planning) {
+        const { invitedTeams, ...fieldPlanning } = b.planning;
+        await client.query(
+          "UPDATE shared_tournaments SET field_planning=$1::jsonb WHERE id=$2",
+          [JSON.stringify(fieldPlanning), id],
+        );
+        await client.query(
+          "UPDATE shared_tournament_teams SET planning=$1::jsonb WHERE tournament_id=$2 AND team_id=$3",
+          [JSON.stringify({ invitedTeams }), id, b.teamId],
+        );
+      }
       await syncTournamentReplies(client, req.session.clubId!, b.teamId, `shared:${id}`);
       await client.query("COMMIT");
       res.json({ ok: true });

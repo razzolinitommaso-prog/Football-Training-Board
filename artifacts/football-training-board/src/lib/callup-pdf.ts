@@ -178,7 +178,9 @@ export function buildCallupPdfBlob(input: {
   return buildPdfPagesBlob(buildCallupPages(match, players));
 }
 
-export function buildTextPdfBlob(sections: { heading: string; lines: string[] }[]): Blob {
+type PdfPitchMap = { width: number; height: number; pitches: readonly { x: number; y: number; width: number; height: number; name: string; rotated: boolean }[] };
+
+export function buildTextPdfBlob(sections: { heading: string; lines: string[] }[], pitchMap?: PdfPitchMap): Blob {
   const state = { pages: [] as PdfPage[], page: [] as PdfPage, y: 790 };
   for (const section of sections) {
     for (const text of wrapText(section.heading, 70)) addFlowLine(state, { text, size: 13, bold: true, gap: 22 });
@@ -188,11 +190,28 @@ export function buildTextPdfBlob(sections: { heading: string; lines: string[] }[
   }
   if (state.page.length) state.pages.push(state.page);
   if (!state.pages.length) state.pages.push([]);
+  const graphics = new Map<number, string>();
+  if (pitchMap?.pitches.length) {
+    const scale = Math.min(495 / pitchMap.width, 640 / pitchMap.height);
+    const rect = (x: number, y: number, w: number, h: number) => [50 + x * scale, 730 - (y + h) * scale, w * scale, h * scale].map(n => n.toFixed(2)).join(" ");
+    const commands = [`q 0.06 0.28 0.19 rg ${rect(0, 0, pitchMap.width, pitchMap.height)} re f`, "0.19 0.54 0.36 rg 1 1 1 RG 0.8 w"];
+    const mapPage: PdfPage = [{ text: "Lavagna campi", bold: true, size: 14, x: 50, y: 780 }, { text: `${pitchMap.width} x ${pitchMap.height} m · ${pitchMap.pitches.length} campi`, x: 50, y: 754 }];
+    for (const pitch of pitchMap.pitches) {
+      commands.push(`${rect(pitch.x, pitch.y, pitch.width, pitch.height)} re B`);
+      const x = 50 + (pitch.x + pitch.width / 2) * scale;
+      const y = 730 - (pitch.y + pitch.height / 2) * scale;
+      const half = scale * (pitch.rotated ? pitch.width : pitch.height) / 2;
+      commands.push(pitch.rotated ? `${x - half} ${y} m ${x + half} ${y} l S` : `${x} ${y - half} m ${x} ${y + half} l S`);
+      mapPage.push({ text: pitch.name.replace("Campo ", ""), bold: true, size: 8, x: x + 3, y: y + 3 });
+    }
+    graphics.set(state.pages.length, `${commands.join("\n")}\nQ`);
+    state.pages.push(mapPage);
+  }
   state.pages.forEach((page, index) => page.push({ text: "Pagina " + (index + 1) + " / " + state.pages.length, size: 9, x: 50, y: 30 }));
-  return buildPdfPagesBlob(state.pages);
+  return buildPdfPagesBlob(state.pages, graphics);
 }
 
-function buildPdfPagesBlob(pages: PdfPage[]): Blob {
+function buildPdfPagesBlob(pages: PdfPage[], graphics = new Map<number, string>()): Blob {
   const pageObjectNumbers = pages.map((_, index) => 3 + index);
   const font1Object = 3 + pages.length;
   const font2Object = 4 + pages.length;
@@ -201,8 +220,9 @@ function buildPdfPagesBlob(pages: PdfPage[]): Blob {
     const contentObject = contentStartObject + index;
     return `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font1Object} 0 R /F2 ${font2Object} 0 R >> >> /Contents ${contentObject} 0 R >>`;
   });
-  const contentObjects = pages.map((page) => {
-    const content = buildContentStream(page);
+  const contentObjects = pages.map((page, index) => {
+    const drawing = graphics.get(index);
+    const content = drawing ? `${drawing}\n${buildContentStream(page)}` : buildContentStream(page);
     return `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
   });
   const objects = [

@@ -5,6 +5,7 @@ const directiveTypes= DIRECTIVE_TYPES.map(([value,label])=>({value:String(value)
 const directiveExamples:any[]=[];
 const attachmentFetch=window.fetch.bind(window);
 const initialScenario = new URLSearchParams(location.search).get("scenario");
+let tournamentProgramme: { program: unknown[]; planning?: unknown; revision: number } = { program: [], revision: 1 };
 let lateReplyStatus = "available";
 let clearancePlayerFixture:any={playerId:101,firstName:"Atleta",lastName:"Nullaosta",teamId:11,clubSection:"scuola_calcio",position:null,dateOfBirth:"2015-01-01",statusId:null,status:"pending",archived:false,transferAmount:null,swapPlayerData:null,notes:null,clearanceStartDate:null,clearanceExpiryDate:null,clearanceExpired:false};
 let solutionFixturePlan:Record<string,unknown>|null=null;
@@ -198,7 +199,14 @@ export async function mockResponse(
     id:700, revision:1, name:"Torneo collaudo", location:"Campo", startDate:"2026-12-19", endDate:"2026-12-20",
     seasonId:70, section:"scuola_calcio", phases:[], teams:[{id:11,name:team.name}],
   }]);
-  if(scenario === "tournament-role-layout" && p === "/api/shared-tournaments/700/program") return Response.json({program:[],revision:1});
+  if (scenario === "tournament-role-layout" && p === "/api/shared-tournaments/700/program") {
+    if (init?.method === "PUT") {
+      const { program, planning } = JSON.parse(String(init.body));
+      tournamentProgramme = { program, planning, revision: tournamentProgramme.revision + 1 };
+      return Response.json({ ok: true });
+    }
+    return Response.json(tournamentProgramme);
+  }
   if (scenario === "unified-competitions" && ["/api/teams", "/api/teams/navigation-scope"].includes(p)) {
     const teams = [
       { ...team, name: "Primi Calci 1° anno" },

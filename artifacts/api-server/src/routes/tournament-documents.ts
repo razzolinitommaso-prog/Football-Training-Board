@@ -25,6 +25,7 @@ type TournamentProgramEntry = {
   awayTeam: string;
   phase?: string | null;
   group?: string | null;
+  field?: string;
   kind?: "match" | "composition" | "fixture_placeholder";
 };
 
@@ -111,6 +112,7 @@ function normalizeProgram(value: unknown): TournamentProgramEntry[] {
       ...(row.finalsPolicy === "program-only" ? { finalsPolicy: "program-only" as const } : {}),
       phase: row.phase == null ? null : String(row.phase),
       group: row.group == null ? null : String(row.group),
+      ...(typeof row.field === "string" ? { field: row.field.trim().slice(0, 100) } : {}),
       kind,
     };
     const key = tournamentProgramDedupeKey(entry);

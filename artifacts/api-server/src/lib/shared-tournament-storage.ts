@@ -12,11 +12,13 @@ export function ensureSharedTournamentTables() {
     );
     ALTER TABLE shared_tournaments ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
     ALTER TABLE shared_tournaments ADD COLUMN IF NOT EXISTS phases jsonb NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE shared_tournaments ADD COLUMN IF NOT EXISTS field_planning jsonb;
     CREATE TABLE IF NOT EXISTS shared_tournament_teams (
       id serial PRIMARY KEY, tournament_id integer NOT NULL REFERENCES shared_tournaments(id) ON DELETE CASCADE,
       team_id integer NOT NULL REFERENCES teams(id) ON DELETE RESTRICT,
       CONSTRAINT shared_tournament_team_unique UNIQUE(tournament_id,team_id)
     );
+    ALTER TABLE shared_tournament_teams ADD COLUMN IF NOT EXISTS planning jsonb;
     CREATE TABLE IF NOT EXISTS shared_tournament_matches (
       id serial PRIMARY KEY, tournament_id integer NOT NULL REFERENCES shared_tournaments(id) ON DELETE RESTRICT,
       match_id integer NOT NULL REFERENCES matches(id) ON DELETE CASCADE, entry_id text,
