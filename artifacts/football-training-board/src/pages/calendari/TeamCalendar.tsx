@@ -5919,6 +5919,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     if (phaseTab !== "tornei") return [];
     return groupTorneoMatchesByCompetition(torneiFiltered);
   }, [phaseTab, torneiFiltered]);
+  const MatchListContainer = phaseTab === "tornei" ? "details" : "div";
 
   type TournamentDocumentApi = {
     id: number;
@@ -6780,9 +6781,11 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
           {phaseTab === "tornei" && teamId && <SharedTournamentHub key={teamId} teamId={teamId} teams={teams} canManage={canManageTournament} open={createSharedTournamentOpen} onOpenChange={setCreateSharedTournamentOpen} />}
 
-          {phaseTab === "tornei" && team && tournamentGroups.map(group => (
-            <TournamentGroupedCards
-              key={group.competition}
+          {phaseTab === "tornei" && team && tournamentGroups.filter(group => selectedSharedTournamentId ||
+            !group.matches.every(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))).map(group => (
+            <details key={group.competition} className="rounded-xl border bg-card p-3">
+              <DisclosureSummary className="text-sm font-medium">{selectedSharedTournamentId ? "Risultati e classifica del torneo" : group.competition}</DisclosureSummary>
+              <div className="mt-3"><TournamentGroupedCards
               groups={[group]}
               clubLabel={clubLabel}
               programSelection={tournamentProgramSelection}
@@ -6806,9 +6809,12 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
               onTournamentFinalsRuleChange={updateTournamentFinalsRule}
               onTournamentProgramEntryChange={updateTournamentProgramEntry}
               onTournamentProgramGroupsChange={updateTournamentProgramGroups}
-            />
+              /></div>
+            </details>
           ))}
 
+          <MatchListContainer className={phaseTab === "tornei" ? "space-y-3 rounded-xl border bg-card p-3" : "space-y-3"}>
+          {phaseTab === "tornei" && <DisclosureSummary className="text-sm font-medium">Elenco partite · {activePhase.rawCount}</DisclosureSummary>}
           {team && teamId && (
             <div className="rounded-xl border border-border/80 bg-card text-card-foreground shadow-sm">
               <div className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
@@ -6976,6 +6982,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
               <div className="mt-3 space-y-3">{historicalPhaseItems.map(renderPhaseMatch)}</div>
             </details>}
           </>}
+          </MatchListContainer>
         </div>
       )}
       </div>

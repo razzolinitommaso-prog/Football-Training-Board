@@ -22,6 +22,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { ChevronRight, Trophy, Plus } from "lucide-react";
+import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 
 type Team = {
   id: number;
@@ -90,6 +91,7 @@ export default function SharedTournamentHub({
     new URLSearchParams(window.location.search).get("sharedTournament"),
   );
   const selected = query.data?.find((t) => t.id === (inlineNavigation?localTournament:selectedId));
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
   const [name, setName] = useState(""),
     [location, setLocation] = useState("");
   const [information, setInformation] = useState<TournamentInformation>({});
@@ -160,24 +162,29 @@ export default function SharedTournamentHub({
           restano disponibili sotto.
         </p>
       )}
-      {query.data?.map((t) => (
-        <article key={t.id} className="rounded-xl border p-4 space-y-3">
-          <div>
-            <h3 className="font-semibold">{t.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {t.startDate}
-              {t.endDate && t.endDate !== t.startDate ? ` — ${t.endDate}` : ""}
-              {t.location ? ` · ${t.location}` : ""}
-            </p>
-          </div>
+      {[...(query.data ?? [])].sort((a, b) => {
+        const aPast = (a.endDate ?? a.startDate) < today;
+        const bPast = (b.endDate ?? b.startDate) < today;
+        return Number(aPast) - Number(bPast) || (aPast ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate)) || a.name.localeCompare(b.name, "it");
+      }).map((t) => (
+        <details key={t.id} className="rounded-xl border px-3 py-2" open={selected?.id === t.id || undefined}>
+          <DisclosureSummary className="items-start">
+            <span className="min-w-0 break-words text-sm font-semibold">
+              {t.name}
+              <span className="block text-xs font-normal text-muted-foreground">
+                {t.startDate.split("-").reverse().join("/")}
+                {t.endDate && t.endDate !== t.startDate ? ` – ${t.endDate.split("-").reverse().join("/")}` : ""}
+                {` · ${t.teams.length} ${t.teams.length === 1 ? "annata" : "annate"}`}
+              </span>
+            </span>
+          </DisclosureSummary>
+          <div className="mt-2 space-y-2">
+          {t.location && <p className="text-xs text-muted-foreground">{t.location}</p>}
           {t.phases?.map((p) => (
             <p key={p.id} className="text-sm">
               <strong>{p.name}</strong>: {p.startDate} — {p.endDate}
             </p>
           ))}
-          <p className="text-xs text-muted-foreground">
-            Un unico torneo · annate accessibili al tuo profilo
-          </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {t.teams.map((participant) => (
               <a
@@ -188,15 +195,13 @@ export default function SharedTournamentHub({
               >
                 <span>
                   {participant.name}
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    Apri programma e partite dell’annata
-                  </span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0" />
               </a>
             ))}
           </div>
-        </article>
+          </div>
+        </details>
       ))}
       {selected && (
         <section id={`tournament-programme-${selected.id}`} className="scroll-mt-24 space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
