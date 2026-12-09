@@ -14,8 +14,23 @@ for (const role of ["secretary", "technical_director"]) {
         await editor.getByLabel("Squadre invitate").fill("Vicchio\nRufina");
         await editor.getByRole("button", { name: "Configura lavagna campi" }).click();
         await expect(editor.getByRole("status")).toHaveText("9 campi nella disposizione calcolata");
+        await editor.getByRole("button", { name: "Ruota di 90°" }).click();
+        await expect(editor.getByRole("alert")).toContainText("Controlla margini e distanze");
+        await editor.getByLabel("Campi da usare", { exact: false }).fill("1");
+        await editor.getByLabel("Da sinistra (m)").fill("12");
+        await editor.getByLabel("Da sinistra (m)").press("Tab");
+        await expect(editor.getByLabel("Da sinistra (m)")).toHaveValue("12");
+        const pitch = editor.getByRole("button", { name: "Seleziona Campo 1" });
+        await pitch.scrollIntoViewIfNeeded();
+        const bounds = (await pitch.boundingBox())!;
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2, { steps: 3 });
+        await page.mouse.up();
+        await expect(editor.getByLabel("Da sinistra (m)")).not.toHaveValue("12");
         await editor.getByRole("button", { name: /Aggiungi gara o finale/ }).click();
-        await editor.getByLabel("Squadra 2").fill("Vicchio");
+        await editor.getByLabel("Squadra 1").selectOption("Rufina");
+        await editor.getByLabel("Squadra 2").selectOption("Vicchio");
         await editor.getByLabel("Campo", { exact: true }).fill("Campo 1");
         await expect(editor.getByRole("button", { name: "Salva programma dell’annata" })).toBeEnabled();
         expect(await editor.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
@@ -30,8 +45,9 @@ for (const role of ["secretary", "technical_director"]) {
         expect(pdf.startsWith("%PDF-")).toBe(true);
         expect(pdf).toContain("Campo 1");
         expect(pdf).toContain("Vicchio");
+        expect(pdf).toContain("Rufina");
         expect(pdf).toContain("Lavagna campi");
-        expect(pdf.match(/ re B/g)).toHaveLength(9);
+        expect(pdf.match(/ re B/g)).toHaveLength(1);
       }
       await page.getByRole("button", { name: "Elimina torneo", exact: true }).click();
       const confirmation = page.getByRole("alertdialog");

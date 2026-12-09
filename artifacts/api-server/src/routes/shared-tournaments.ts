@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import {
   SharedTournamentBody as bodySchema,
   SharedTournamentProgramBody,
+  misplacedTournamentPitches,
 } from "@workspace/api-zod";
 import { requireAuth } from "../lib/auth";
 import {
@@ -739,6 +740,10 @@ router.put(
     }
     const b = parsed.data,
       teams = await visibleTeams(req);
+    if (b.planning?.layout && misplacedTournamentPitches(b.planning.layout).size) {
+      res.status(400).json({ error: "Controlla i margini e la distanza tra i campi della lavagna" });
+      return;
+    }
     if (!teams.some((t) => t.id === b.teamId)) {
       res.status(403).json({ error: "Annata non accessibile" });
       return;

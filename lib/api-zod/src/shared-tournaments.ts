@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+export { misplacedTournamentPitches, tournamentFieldSizes, tournamentPitchGrid } from "./tournament-field-layout";
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -28,7 +29,14 @@ export const TournamentFieldLayoutSchema = z.object({
   margin: z.number().min(0).max(30),
   gap: z.number().min(0).max(30),
   count: z.number().int().min(0).max(50),
-}).strict();
+  placements: z.array(z.object({
+    fieldNumber: z.number().int().min(1).max(50),
+    x: z.number().min(0).max(300),
+    y: z.number().min(0).max(300),
+    rotated: z.boolean(),
+  }).strict()).max(50).optional(),
+}).strict().refine(layout => !layout.placements || new Set(layout.placements.map(pitch => pitch.fieldNumber)).size === layout.placements.length,
+  "Posizioni dei campi duplicate");
 export const TournamentPlanningSchema = z.object({
   invitedTeams: z.array(z.string().trim().min(1).max(120)).max(100),
   namedFields: z.array(z.string().trim().min(1).max(100)).max(50),

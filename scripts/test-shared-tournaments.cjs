@@ -246,7 +246,8 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       },
     ];
     const planning = { invitedTeams: ["Vicchio"], namedFields: ["Campo Centrale"], layout: {
-      length: 105, width: 68, format: "5", fieldLength: 30, fieldWidth: 20, margin: 2, gap: 2, count: 0,
+      length: 105, width: 68, format: "5", fieldLength: 30, fieldWidth: 20, margin: 2, gap: 2, count: 1,
+      placements: [{ fieldNumber: 1, x: 12, y: 6, rotated: true }],
     } };
     assert.equal(
       (
@@ -293,6 +294,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     assert.equal(page.data.program.length, 2);
     assert.equal(page.data.program[0].field, "Campo 1");
     assert.deepEqual(page.data.planning, planning);
+    assert.equal((await call(`/shared-tournaments/${id}/program`, "PUT", { teamId: 11, program,
+      planning: { ...planning, layout: { ...planning.layout, placements: [{ fieldNumber: 1, x: 100, y: 6, rotated: true }] } },
+    })).status, 400);
     const otherAnnata = await call(`/shared-tournaments/${id}/program?teamId=12`);
     assert.deepEqual(otherAnnata.data.planning, { ...planning, invitedTeams: [] });
     assert.ok(page.data.program[0].matchId);

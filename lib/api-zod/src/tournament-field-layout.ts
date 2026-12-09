@@ -1,4 +1,4 @@
-import type { TournamentFieldLayout } from "@workspace/api-zod";
+import type { TournamentFieldLayout } from "./shared-tournaments";
 
 export const tournamentFieldSizes = {
   "5": { minLength: 25, maxLength: 40, minWidth: 12, maxWidth: 25 },
@@ -45,5 +45,28 @@ export function tournamentPitchGrid(layout: TournamentFieldLayout) {
       }
     }
   }
-  return { capacity, pitches: pitches.slice(0, layout.count || 50) };
+  return { capacity, pitches: pitches.slice(0, layout.count || 50).map((pitch, index) => {
+    const placement = layout.placements?.find(item => item.fieldNumber === index + 1);
+    if (!placement) return pitch;
+    return { ...pitch, x: placement.x, y: placement.y, rotated: placement.rotated,
+      width: placement.rotated ? fieldWidth : fieldLength,
+      height: placement.rotated ? fieldLength : fieldWidth };
+  }) };
+}
+
+export function misplacedTournamentPitches(layout: TournamentFieldLayout, pitches = tournamentPitchGrid(layout).pitches) {
+  const invalid = new Set<number>();
+  const epsilon = 1e-7;
+  for (const [index, pitch] of pitches.entries()) {
+    if (pitch.x < layout.margin - epsilon || pitch.y < layout.margin - epsilon ||
+        pitch.x + pitch.width > layout.length - layout.margin + epsilon ||
+        pitch.y + pitch.height > layout.width - layout.margin + epsilon) invalid.add(index + 1);
+    for (const [otherIndex, other] of pitches.slice(0, index).entries()) {
+      if (pitch.x + pitch.width + layout.gap <= other.x + epsilon || other.x + other.width + layout.gap <= pitch.x + epsilon ||
+          pitch.y + pitch.height + layout.gap <= other.y + epsilon || other.y + other.height + layout.gap <= pitch.y + epsilon) continue;
+      invalid.add(index + 1);
+      invalid.add(otherIndex + 1);
+    }
+  }
+  return invalid;
 }

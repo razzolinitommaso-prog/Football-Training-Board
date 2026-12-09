@@ -141,7 +141,7 @@ module.exports = async ({ pg, base, call, recent }) => {
     fixtureDay = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10);
     const plan = { periods:[{ key:"t1", minutes:12 }] };
     await pg.query(
-      "INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,match_plan,notes) VALUES(801,1,11,'Ospiti Test',($1::date + time '15:00') AT TIME ZONE 'Europe/Rome','home','Campionato',$2::jsonb,'1ª giornata andata')",
+      "INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,match_plan,notes) VALUES(801,1,11,'Ospiti Test',($1::date + time '15:00') AT TIME ZONE 'Europe/Rome','home',NULL,$2::jsonb,'PDF federale — Club test'), (803,1,11,'Ospiti Test',($1::date + time '16:00') AT TIME ZONE 'Europe/Rome','home',NULL,NULL,'Partita inserita a mano')",
       [fixtureDay, JSON.stringify(plan)],
     );
     kickoff = "11:30";
@@ -150,6 +150,7 @@ module.exports = async ({ pg, base, call, recent }) => {
     assert.equal(updatedTime.data.kickoffsUpdated, 1);
     const readKickoff = () => pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time, match_plan FROM matches WHERE id=801");
     assert.deepEqual((await readKickoff()).rows, [{ time:"11:30", match_plan:plan }]);
+    assert.equal((await pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time FROM matches WHERE id=803")).rows[0].time, "16:00");
     kickoff = "";
     assert.equal((await sync()).data.kickoffsUpdated, 0);
     assert.equal((await readKickoff()).rows[0].time, "11:30");

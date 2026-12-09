@@ -57,8 +57,11 @@ export function resolveChampionshipMatch(fixture: LinkedFixture, championship: L
   const matchesFixture = (row: LinkedFixture, match: InternalChampionshipMatch) => {
     const home = aliases.has(key(row.homeTeam)), away = aliases.has(key(row.awayTeam));
     if (home === away || !row.date || season(row.date) !== season(match.date)) return false;
-    if (!key(match.competition ?? "").includes("campionato") || key(match.opponent) !== key(home ? row.awayTeam : row.homeTeam)) return false;
+    const competition = key(match.competition ?? "");
+    const federalImportWithoutCompetition = !competition && /^PDF federale\s*[—–-]/i.test(String(match.notes ?? "").trim());
+    if ((!competition.includes("campionato") && !federalImportWithoutCompetition) || key(match.opponent) !== key(home ? row.awayTeam : row.homeTeam)) return false;
     if (![home ? "home" : "away", home ? "casa" : "trasferta"].includes(String(match.homeAway).toLowerCase())) return false;
+    if (federalImportWithoutCompetition) return day(match.date) !== "" && day(match.date) === day(row.date);
     const round = String(match.notes ?? "").match(/(\d+)\s*[ª°a.]?\s*giornata/i);
     const leg = String(match.notes ?? "").toLowerCase().match(/\b(andata|ritorno)\b/);
     if (round && row.round && leg && row.leg) {

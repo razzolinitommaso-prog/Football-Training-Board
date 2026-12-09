@@ -1,22 +1,47 @@
-import type { TournamentFieldLayout } from "@workspace/api-zod";
+import { misplacedTournamentPitches, tournamentFieldSizes, tournamentPitchGrid, type TournamentFieldLayout } from "@workspace/api-zod";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { tournamentFieldSizes, tournamentPitchGrid } from "@/lib/tournament-field-layout";
 
 const initialLayout: TournamentFieldLayout = {
   length: 105, width: 68, format: "5", fieldLength: 30, fieldWidth: 20,
   margin: 2, gap: 2, count: 0,
 };
 
-export function TournamentFieldMap({ layout }: { layout: TournamentFieldLayout }) {
+type PitchEditor = { selected: number; select: (number: number) => void; move: (number: number, x: number, y: number) => void };
+
+export function TournamentFieldMap({ layout, editor }: { layout: TournamentFieldLayout; editor?: PitchEditor }) {
   const { pitches } = tournamentPitchGrid(layout);
+  const invalid = editor ? misplacedTournamentPitches(layout, pitches) : new Set<number>();
+  const drag = useRef<{ pointerId: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
   if (!pitches.length) return null;
   return (
     <figure className="mx-auto w-full max-w-2xl space-y-2">
       <div className="relative mx-auto w-full overflow-hidden rounded-lg border border-emerald-800 bg-emerald-950" style={{ aspectRatio: `${layout.length} / ${layout.width}`, maxWidth: 420 * layout.length / layout.width }}>
-        {pitches.map(pitch => (
-          <div key={pitch.name} title={pitch.name} className="absolute overflow-hidden border border-white bg-emerald-700 text-white" style={{
+        {pitches.map((pitch, index) => {
+          const number = index + 1;
+          const Field = editor ? "button" : "div";
+          return <Field key={pitch.name} title={pitch.name}
+            {...(editor ? {
+              type: "button" as const, "aria-label": `Seleziona ${pitch.name}`, "aria-pressed": editor.selected === number,
+              onClick: () => editor.select(number),
+              onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+                if (!event.isPrimary || event.button !== 0) return;
+                editor.select(number);
+                drag.current = { pointerId: event.pointerId, x: pitch.x, y: pitch.y, clientX: event.clientX, clientY: event.clientY };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              },
+              onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+                const start = drag.current;
+                const board = event.currentTarget.parentElement?.getBoundingClientRect();
+                if (start?.pointerId !== event.pointerId || !board?.width || !board.height) return;
+                editor.move(number, start.x + (event.clientX - start.clientX) * layout.length / board.width,
+                  start.y + (event.clientY - start.clientY) * layout.width / board.height);
+              },
+              onLostPointerCapture: () => { drag.current = null; },
+            } : {})}
+            className={`absolute overflow-hidden border text-white ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : "border-white bg-emerald-700"} ${editor?.selected === number ? "z-10 ring-2 ring-inset ring-amber-300" : ""}`} style={{
             left: `${pitch.x / layout.length * 100}%`, top: `${pitch.y / layout.width * 100}%`,
             width: `${pitch.width / layout.length * 100}%`, height: `${pitch.height / layout.width * 100}%`,
           }}>
@@ -24,8 +49,8 @@ export function TournamentFieldMap({ layout }: { layout: TournamentFieldLayout }
             <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-emerald-950 px-1 text-[10px] font-semibold sm:text-xs">
               {pitch.name.replace("Campo ", "")}
             </span>
-          </div>
-        ))}
+          </Field>;
+        })}
       </div>
       <figcaption className="text-sm text-muted-foreground">
         Impianto {layout.length} × {layout.width} m · Campi 1–{pitches.length} · {layout.fieldLength} × {layout.fieldWidth} m ciascuno
@@ -35,9 +60,23 @@ export function TournamentFieldMap({ layout }: { layout: TournamentFieldLayout }
 }
 
 export default function TournamentFieldBoard({ layout, onChange }: { layout: TournamentFieldLayout | null; onChange: (layout: TournamentFieldLayout | null) => void }) {
+  const [selected, setSelected] = useState(1);
   if (!layout) return <Button type="button" variant="outline" onClick={() => onChange(initialLayout)}>Configura lavagna campi</Button>;
   const sizes = tournamentFieldSizes[layout.format];
-  const { capacity } = tournamentPitchGrid(layout);
+  const { capacity, pitches } = tournamentPitchGrid(layout);
+  const fieldNumber = Math.min(selected, pitches.length);
+  const pitch = pitches[fieldNumber - 1];
+  const invalid = misplacedTournamentPitches(layout, pitches);
+  const updatePitch = (number: number, x: number, y: number, rotated: boolean) => {
+    const width = rotated ? layout.fieldWidth : layout.fieldLength;
+    const height = rotated ? layout.fieldLength : layout.fieldWidth;
+    const bounded = (value: number, edge: number) => Math.max(layout.margin, Math.min(edge, Math.round(value * 100) / 100));
+    onChange({ ...layout, placements: [
+      ...(layout.placements ?? []).filter(item => item.fieldNumber !== number),
+      { fieldNumber: number, x: bounded(x, layout.length - layout.margin - width),
+        y: bounded(y, layout.width - layout.margin - height), rotated },
+    ] });
+  };
   const fields = [
     ["length", "Lunghezza impianto (m)", 1, 300], ["width", "Larghezza impianto (m)", 1, 300],
     ["fieldLength", "Lunghezza campo (m)", 1, 150], ["fieldWidth", "Larghezza campo (m)", 1, 150],
@@ -55,7 +94,7 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
           <select className="block h-10 w-full rounded-md border bg-background px-2" value={layout.format} onChange={event => {
             const format = event.target.value as TournamentFieldLayout["format"];
             const preset = tournamentFieldSizes[format];
-            onChange({ ...layout, format, fieldLength: preset.minLength, fieldWidth: preset.minWidth, count: 0 });
+            onChange({ ...layout, format, fieldLength: preset.minLength, fieldWidth: preset.minWidth, count: 0, placements: undefined });
           }}>
             <option value="5">5 contro 5</option><option value="7">7 contro 7</option><option value="9">9 contro 9</option>
           </select>
@@ -73,7 +112,40 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
         {inRange ? "" : " Le misure inserite sono fuori da questo intervallo."}
       </p>
       <p className="text-sm font-medium" role="status">{capacity ? `${capacity} campi nella disposizione calcolata` : "Nessun campo entra con le misure e le distanze inserite"}</p>
-      <TournamentFieldMap layout={layout} />
+      <TournamentFieldMap layout={layout} editor={{ selected: fieldNumber, select: setSelected,
+        move: (number, x, y) => updatePitch(number, x, y, pitches[number - 1].rotated) }} />
+      {pitch && <div className="space-y-2">
+        <p className="text-sm text-muted-foreground">Trascina un campo sulla lavagna oppure imposta le sue coordinate in metri.</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <label className="space-y-1 text-sm font-medium">Campo da modificare
+            <select className="block h-10 w-full rounded-md border bg-background px-2" value={fieldNumber} onChange={event => setSelected(Number(event.target.value))}>
+              {pitches.map((item, index) => <option key={item.name} value={index + 1}>{item.name}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm font-medium">Da sinistra (m)
+            <Input key={`${fieldNumber}-x-${pitch.x}`} type="number" step="any" defaultValue={pitch.x}
+              onBlur={event => {
+                const value = event.currentTarget.valueAsNumber;
+                event.currentTarget.value = String(pitch.x);
+                if (Number.isFinite(value) && value !== pitch.x) updatePitch(fieldNumber, value, pitch.y, pitch.rotated);
+              }} />
+          </label>
+          <label className="space-y-1 text-sm font-medium">Dall’alto (m)
+            <Input key={`${fieldNumber}-y-${pitch.y}`} type="number" step="any" defaultValue={pitch.y}
+              onBlur={event => {
+                const value = event.currentTarget.valueAsNumber;
+                event.currentTarget.value = String(pitch.y);
+                if (Number.isFinite(value) && value !== pitch.y) updatePitch(fieldNumber, pitch.x, value, pitch.rotated);
+              }} />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => updatePitch(fieldNumber,
+            pitch.x + (pitch.width - pitch.height) / 2, pitch.y + (pitch.height - pitch.width) / 2, !pitch.rotated)}>Ruota di 90°</Button>
+          {layout.placements?.length ? <Button type="button" variant="outline" onClick={() => onChange({ ...layout, placements: undefined })}>Ripristina disposizione automatica</Button> : null}
+        </div>
+      </div>}
+      {invalid.size > 0 && <p role="alert" className="text-sm text-destructive">Controlla margini e distanze per {Array.from(invalid).sort((a, b) => a - b).map(number => `Campo ${number}`).join(", ")}.</p>}
       <Button type="button" variant="outline" onClick={() => onChange(null)}>Rimuovi lavagna</Button>
     </details>
   );

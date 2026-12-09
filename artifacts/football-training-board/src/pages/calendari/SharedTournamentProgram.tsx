@@ -2,9 +2,8 @@ import { useGetMyClub } from "@workspace/api-client-react";
 import { parseMatchCalendarPdfFile, parseMatchCalendarPdfFileClone, parseTournamentImageFile, parseTournamentImageFileClone, buildPdfImportSearchTerms } from "@/lib/match-calendar-pdf";
 import { mergeSharedTournamentImport } from "@/lib/shared-tournament-import";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
-import type { SharedTournamentPhase, TournamentPlanning } from "@workspace/api-zod";
+import { misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentPlanning } from "@workspace/api-zod";
 import TournamentFieldBoard, { TournamentFieldMap } from "./TournamentFieldBoard";
-import { tournamentPitchGrid } from "@/lib/tournament-field-layout";
 import { buildTextPdfBlob } from "@/lib/callup-pdf";
 import { downloadExport } from "@/lib/export-download";
 import { Textarea } from "@/components/ui/textarea";
@@ -63,6 +62,28 @@ const localInput = (date: string) => {
 const emptyPlanning: TournamentPlanning = { invitedTeams: [], namedFields: [], layout: null };
 const cleanNames = (names: string[]) => [...new Set(names.map(name => name.trim()).filter(Boolean))];
 const programmeDate = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" });
+
+function TournamentTeamSelect({ id, label, value, options, onChange }: {
+  id: string; label: string; value: string; options: string[]; onChange: (value: string) => void;
+}) {
+  const [custom, setCustom] = useState(false);
+  return <div className="min-w-0 space-y-1">
+    <Label htmlFor={id}>{label}</Label>
+    {custom ? <div className="flex flex-wrap gap-2">
+      <Input id={id} required maxLength={250} value={value} onChange={event => onChange(event.target.value)} />
+      <Button type="button" size="sm" variant="outline" onClick={() => setCustom(false)}>Scegli dall’elenco</Button>
+    </div> : <select id={id} required value={value} className="block h-10 w-full rounded-md border bg-background px-2 text-sm" onChange={event => {
+      if (event.target.value === "__custom_team__") {
+        onChange("");
+        setCustom(true);
+      } else onChange(event.target.value);
+    }}>
+      <option value="">Seleziona squadra</option>
+      {cleanNames([...options, value]).map(name => <option key={name} value={name}>{name}</option>)}
+      <option value="__custom_team__">Scrivi un altro nome…</option>
+    </select>}
+  </div>;
+}
 export default function SharedTournamentProgram({
   id,
   teamId,
@@ -109,6 +130,7 @@ export default function SharedTournamentProgram({
   const teamSuggestions = cleanNames([club?.name || teamName, ...planning.invitedTeams, ...draft.flatMap(entry => [entry.homeTeam, entry.awayTeam])]);
   const invalidPlanning = cleanNames(planning.invitedTeams).some(name => name.length > 120) || cleanNames(planning.invitedTeams).length > 100 ||
     cleanNames(planning.namedFields).some(name => name.length > 100) || cleanNames(planning.namedFields).length > 50;
+  const invalidFieldPositions = planning.layout ? misplacedTournamentPitches(planning.layout).size > 0 : false;
   function exportProgramme() {
     if (!query.data) return;
     const entries = [...query.data.program].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
@@ -291,7 +313,6 @@ export default function SharedTournamentProgram({
             </div>
             {invalidPlanning && <p role="alert" className="text-sm text-destructive">Verifica i nomi e il numero di squadre e campi. Puoi inserire fino a 100 invitate e 50 campi manuali.</p>}
             <TournamentFieldBoard layout={planning.layout} onChange={layout => setPlanning({ ...planning, layout })} />
-            <datalist id={`tournament-teams-${teamId}`}>{teamSuggestions.map(name => <option key={name} value={name} />)}</datalist>
             <datalist id={`tournament-pitches-${teamId}`}>{draftFields.map(name => <option key={name} value={name} />)}</datalist>
             {draft.map((entry, i) => (
               <fieldset
@@ -335,28 +356,10 @@ export default function SharedTournamentProgram({
                     </option>
                   </ScrollableSelect>
                 </div>
-                <div>
-                  <Label htmlFor={`program-home-${entry.id}`}>Squadra 1</Label>
-                  <Input
-                    id={`program-home-${entry.id}`}
-                    list={`tournament-teams-${teamId}`}
-                    required
-                    maxLength={250}
-                    value={entry.homeTeam}
-                    onChange={(e) => change(i, { homeTeam: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor={`program-away-${entry.id}`}>Squadra 2</Label>
-                  <Input
-                    id={`program-away-${entry.id}`}
-                    list={`tournament-teams-${teamId}`}
-                    required
-                    maxLength={250}
-                    value={entry.awayTeam}
-                    onChange={(e) => change(i, { awayTeam: e.target.value })}
-                  />
-                </div>
+                <TournamentTeamSelect id={`program-home-${entry.id}`} label="Squadra 1" value={entry.homeTeam}
+                  options={teamSuggestions} onChange={homeTeam => change(i, { homeTeam })} />
+                <TournamentTeamSelect id={`program-away-${entry.id}`} label="Squadra 2" value={entry.awayTeam}
+                  options={teamSuggestions} onChange={awayTeam => change(i, { awayTeam })} />
                 {phases.length > 0 && (
                   <div>
                     <Label>Fase del torneo</Label>
@@ -437,11 +440,11 @@ export default function SharedTournamentProgram({
                       `${phases[0]?.startDate ?? startDate}T10:00:00`,
                     ).toISOString(),
                     tournamentPhaseId: phases[0]?.id,
-                    homeTeam: club?.name || teamName,
+                    homeTeam: "",
                     awayTeam: "",
                     phase: "Gironi",
                     group: "",
-                    ownSide: "home",
+                    ownSide: "none",
                   },
                 ])
               }
@@ -461,7 +464,7 @@ export default function SharedTournamentProgram({
               >
                 Annulla
               </Button>
-              <Button disabled={save.isPending || importProgram.isPending || outsideDates > 0 || missingPhase > 0 || invalidPlanning}>
+              <Button disabled={save.isPending || importProgram.isPending || outsideDates > 0 || missingPhase > 0 || invalidPlanning || invalidFieldPositions}>
                 {save.isPending
                   ? "Salvataggio…"
                   : "Salva programma dell’annata"}
