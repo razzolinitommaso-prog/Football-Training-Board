@@ -153,9 +153,27 @@ module.exports = async ({ pg, base, call, recent }) => {
     kickoff = "";
     assert.equal((await sync()).data.kickoffsUpdated, 0);
     assert.equal((await readKickoff()).rows[0].time, "11:30");
+    await pg.exec("UPDATE teams SET club_section='prima_squadra' WHERE id=11");
+    assert.equal((await sync()).status, 400);
+    const senior = await sync({ ...body, section: "prima_squadra", teamId: null });
+    assert.equal(senior.status, 200, JSON.stringify(senior));
+    const corrected = await sync({ ...body, section: "prima_squadra" });
+    assert.equal(corrected.status, 200, JSON.stringify(corrected));
+    assert.equal(corrected.data.championship.teamId, 11);
+    assert.equal(corrected.data.championship.id, senior.data.championship.id);
+    const remove = async (role, club) => (await fetchOriginal(`${base}/championships/${id}`, {
+      method: "DELETE",
+      headers: { "x-role": role, "x-club": String(club) },
+    })).status;
+    assert.equal(await remove("coach", 1), 403);
+    assert.equal(await remove("technical_director", 2), 404);
+    assert.equal(await remove("technical_director", 1), 200);
+    const preserved = await pg.query("SELECT id FROM matches WHERE id=801");
+    assert.deepEqual(preserved.rows, [{ id: 801 }]);
+    assert.deepEqual((await pg.query("SELECT id FROM championships WHERE id=$1", [corrected.data.championship.id])).rows, [{ id: corrected.data.championship.id }]);
     empty = true;
     assert.equal(
-      (await sync({ ...body, title: "Vuoto di collaudo" })).status,
+      (await sync({ ...body, section: "prima_squadra", title: "Vuoto di collaudo" })).status,
       422,
     );
     assert.equal(
@@ -165,7 +183,7 @@ module.exports = async ({ pg, base, call, recent }) => {
           [id],
         )
       ).rows[0].n,
-      1,
+      0,
     );
     console.log(
       "PASS LND school: HTTP preview/sync parser reused, saved source, correct annata/club, repeated sync updates same fixture, no invented standings, empty feed rejection; own latest result survives 8-game round and 0-0.",

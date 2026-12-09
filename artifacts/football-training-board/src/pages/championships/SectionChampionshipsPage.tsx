@@ -106,6 +106,7 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   settore_giovanile: "Settore Giovanile",
   prima_squadra: "Prima Squadra",
 };
+const CHAMPIONSHIP_DELETE_ROLES = ["admin", "presidente", "director", "secretary", "sporting_director", "technical_director"];
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(withApi(path), {
@@ -639,7 +640,7 @@ export function LndSyncDialog({
   const syncMutation = useMutation({
     mutationFn: () => apiFetch<{ created: number; updated: number; kickoffsUpdated?: number; kickoffReview?: number; resultsUpdated?: number; resultReview?: number }>("/api/championships/lnd/sync", {
       method: "POST",
-      body: JSON.stringify({ section, url, ...(section==="scuola_calcio"?{teamId}: {}) }),
+      body: JSON.stringify({ section, url, teamId }),
     }),
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: ["/api/matches"] });
@@ -729,6 +730,8 @@ export function LndSyncDialog({
 
 export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBasePath, onClearTeam, embedded = false }: { section: SectionKey; scopeTeamId?: number|null; scopeBasePath?:string; onClearTeam?:()=>void; embedded?: boolean }) {
   const {role} = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useToast();
   const workScope = useTechnicalScope();
   const search = useSearch();
   const [, setLocation] = useLocation();
@@ -743,6 +746,16 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
 
   const [selectedKey, setSelectedKey] = useState("");
   const [syncOpen, setSyncOpen] = useState(false);
+  const [championshipToDelete, setChampionshipToDelete] = useState<Championship | null>(null);
+  const deleteChampionship = useMutation({
+    mutationFn: (id: number) => apiFetch<{ id: number }>(`/api/championships/${id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["/api/championships", section] });
+      setChampionshipToDelete(null);
+      toast({ title: "Campionato eliminato" });
+    },
+    onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
+  });
   const { data: championships = [], isLoading, error } = useQuery<Championship[], Error>({
     queryKey: ["/api/championships", section, "page"],
     queryFn: () => apiFetch(`/api/championships?section=${section}`),
@@ -751,14 +764,14 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
   const { data: sectionMatches = [], isLoading: isMatchesLoading, error: matchesError } = useQuery<SectionMatch[], Error>({
     queryKey: ["/api/matches", section, "championship-fallback"],
     queryFn: () => apiFetch(`/api/matches?section=${section}`),
-    enabled: !isLoading && !error && (section !== "prima_squadra" || championships.length === 0),
+    enabled: !isLoading && !error,
     retry: 1,
   });
 
   const displayedChampionships = useMemo(() => {
     const teamScopeCache = new Map<number, number[]>();
     const enrich = (championship: Championship): Championship => ({ ...championship, groups: championship.groups.map(group => ({ ...group, fixtures: group.fixtures.map(fixture => {
-      const match = section !== "prima_squadra" ? resolveChampionshipMatch(fixture, championship, championships, sectionMatches, teams, clubNames, teamScopeCache) : null;
+      const match = resolveChampionshipMatch(fixture, championship, championships, sectionMatches, teams, clubNames, teamScopeCache);
       return { ...fixture, linkedMatchId: match?.id, linkedTeamId: match?.teamId ?? undefined, matchHref: role !== "secretary" && match?.teamId ? championshipMatchPath(section, match.teamId, match.id, championship.id, group.id) : undefined };
     }) })) });
     const official = championships.map(enrich);
@@ -777,6 +790,7 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
       || option.group.fixtures.some(fixture => fixture.linkedTeamId === requestedTeamId));
   const queryKey = params.has("championshipId") && params.has("groupId") ? `${params.get("championshipId")}:${params.get("groupId")}` : "";
   const activeOption = groupOptions.find(option => option.key === (queryKey || selectedKey)) ?? groupOptions[0] ?? null;
+  const canDeleteActive = CHAMPIONSHIP_DELETE_ROLES.includes(role ?? "") && championships.some(item => item.id === activeOption?.championship.id);
   const selectedMatch = role === "secretary" ? undefined : sectionMatches.find(match => match.id === requestedMatchId && (!requestedTeamId || match.teamId === requestedTeamId) && teams.some(team => team.id === match.teamId));
   const basePath = scopeBasePath ?? `/${section.replace(/_/g, "-")}/campionati`;
   const sourceUrl = activeOption?.championship.sourceProvider === "lnd" && /^https:\/\/(?:[a-z0-9-]+\.)*lnd\.it(?:[/:?#]|$)/i.test(activeOption.championship.sourceUrl??"") ? activeOption.championship.sourceUrl : null;
@@ -804,6 +818,9 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
           <RefreshCw className="h-4 w-4" />
           Sincronizza LND
         </Button>
+        {canDeleteActive && activeOption && <Button type="button" variant="outline" className="text-destructive" onClick={() => setChampionshipToDelete(activeOption.championship)}>
+          Elimina campionato
+        </Button>}
         </div>
       </div>
 
@@ -827,8 +844,22 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
         open={syncOpen}
         onOpenChange={setSyncOpen}
         initialUrl={activeOption?.championship.sourceUrl}
-        teamId={activeOption?.championship.teamId??requestedTeamId}
+        teamId={requestedTeam?.id ?? activeOption?.championship.teamId ?? null}
       />
+      <Dialog open={championshipToDelete !== null} onOpenChange={open => { if (!open && !deleteChampionship.isPending) setChampionshipToDelete(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Elimina campionato</DialogTitle>
+            <DialogDescription>
+              Vuoi eliminare {championshipToDelete?.title} da {SECTION_LABELS[section]}? Verranno rimossi tutti i suoi gironi, le classifiche e il collegamento LND. Le partite già registrate nel calendario FTB saranno conservate.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={deleteChampionship.isPending} onClick={() => setChampionshipToDelete(null)}>Annulla</Button>
+            <Button type="button" variant="destructive" disabled={deleteChampionship.isPending || !championshipToDelete} onClick={() => { if (championshipToDelete) deleteChampionship.mutate(championshipToDelete.id); }}>Elimina campionato</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {isLoading || isMatchesLoading || isTeamsLoading || isClubLoading ? (
         <Card>
@@ -852,7 +883,7 @@ export default function SectionChampionshipsPage({ section, scopeTeamId, scopeBa
       ) : !activeOption ? (
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground">
-            {section !== "prima_squadra" ? "Nessun campionato disponibile. Usa Sincronizza LND per collegare il campionato." : "Nessun campionato disponibile. Puoi importarli o crearli dalla pagina Partite della sezione."}
+            Nessun campionato disponibile. Usa Sincronizza LND per collegare il campionato.
           </CardContent>
         </Card>
       ) : (

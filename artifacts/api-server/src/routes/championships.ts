@@ -12,18 +12,22 @@ import {
 } from "@workspace/db";
 import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { readNavigationScope } from "../lib/navigation-scope";
 import { resolveChampionshipMatch, matchReportSchema, trainingLocalDate, championshipClubNameKeys, championshipNameKey } from "@workspace/api-zod";
 import { splitPublicNotesAndPlan } from "../lib/match-plan-notes";
 
 const router: IRouter = Router();
 
-const MANAGE_ROLES = [
+const DELETE_ROLES = [
   "admin",
   "presidente",
   "director",
   "secretary",
   "sporting_director",
   "technical_director",
+];
+const MANAGE_ROLES = [
+  ...DELETE_ROLES,
   "coach",
   "fitness_coach",
   "athletic_director",
@@ -895,6 +899,46 @@ router.get("/championships", requireAuth, async (req, res): Promise<void> => {
   res.json(await enrichedChampionships({ clubId, section, teamId, includeScorers: req.session.role !== "secretary" && MANAGE_ROLES.includes(req.session.role ?? "") }));
 });
 
+router.delete("/championships/:id", requireAuth, async (req, res): Promise<void> => {
+  const { clubId, role } = req.session;
+  if (!clubId) {
+    res.status(400).json({ error: "Club context required" });
+    return;
+  }
+  if (!DELETE_ROLES.includes(role ?? "")) {
+    res.status(403).json({ error: "Non autorizzato a eliminare campionati" });
+    return;
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0 || id > 2_147_483_647) {
+    res.status(400).json({ error: "Campionato non valido" });
+    return;
+  }
+  const scope = await readNavigationScope(req);
+  if (!scope?.sections.length) {
+    res.status(403).json({ error: "Nessun settore autorizzato" });
+    return;
+  }
+  await ensureChampionshipTables();
+  const deleted = await db.transaction(async (tx) => {
+    const [championship] = await tx.select({ id: championshipsTable.id }).from(championshipsTable)
+      .where(and(eq(championshipsTable.id, id), eq(championshipsTable.clubId, clubId), inArray(championshipsTable.section, scope.sections)))
+      .for("update");
+    if (!championship) return null;
+    await tx.delete(championshipFixturesTable)
+      .where(and(eq(championshipFixturesTable.clubId, clubId), eq(championshipFixturesTable.championshipId, id)));
+    await tx.delete(championshipGroupsTable)
+      .where(and(eq(championshipGroupsTable.clubId, clubId), eq(championshipGroupsTable.championshipId, id)));
+    await tx.delete(championshipsTable).where(eq(championshipsTable.id, id));
+    return championship;
+  });
+  if (!deleted) {
+    res.status(404).json({ error: "Campionato non trovato" });
+    return;
+  }
+  res.json(deleted);
+});
+
 router.post("/championships/lnd/preview", requireAuth, async (req, res): Promise<void> => {
   const clubId = req.session.clubId;
   if (!clubId) {
@@ -934,14 +978,13 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
     res.status(400).json({ error: "Sezione e URL Gare LND sono obbligatori" });
     return;
   }
-  if (!(await teamBelongsToClub(teamId, clubId))) {
-    res.status(400).json({ error: "Squadra non valida per questa societa" });
-    return;
-  }
-
-  if(section==="scuola_calcio" && teamId){
-    const [team]=await db.select({section:teamsTable.clubSection}).from(teamsTable).where(and(eq(teamsTable.id,teamId),eq(teamsTable.clubId,clubId)));
-    if(team?.section!==section){res.status(400).json({error:"Seleziona un’annata della Scuola Calcio"});return;}
+  if (teamId) {
+    const [team] = await db.select({ section: teamsTable.clubSection }).from(teamsTable)
+      .where(and(eq(teamsTable.id, teamId), eq(teamsTable.clubId, clubId)));
+    if (team?.section !== section) {
+      res.status(400).json({ error: "Seleziona una squadra appartenente al settore corrente" });
+      return;
+    }
   }
   try {
     const parsed = await fetchAndParseLndCompetition(url);
@@ -957,7 +1000,12 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
       .select()
       .from(championshipsTable)
       .where(and(eq(championshipsTable.clubId, clubId), eq(championshipsTable.section, section)));
-    let championship = existingChampionships.find((item) => normalizeName(item.title) === normalizeName(title) && (teamId ? item.teamId === teamId : true));
+    const sameTitle = existingChampionships.filter(item => normalizeName(item.title) === normalizeName(title));
+    let championship = sameTitle.find(item => (item.teamId ?? null) === teamId);
+    if (!championship && section === "prima_squadra" && teamId && sameTitle.length === 1 &&
+        sameTitle[0].teamId == null && sameTitle[0].sourceUrl === parsed.sourceUrl) {
+      championship = sameTitle[0];
+    }
 
     if (!championship) {
       [championship] = await db
@@ -978,6 +1026,7 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
         .set({
           title,
           category,
+          teamId,
           updatedAt: new Date(),
         })
         .where(and(eq(championshipsTable.id, championship.id), eq(championshipsTable.clubId, clubId)))
