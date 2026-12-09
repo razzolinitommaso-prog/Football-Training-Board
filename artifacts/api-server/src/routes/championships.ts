@@ -10,7 +10,7 @@ import {
   teamsTable,
   type ChampionshipPointsRule,
 } from "@workspace/db";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { resolveChampionshipMatch, matchReportSchema, trainingLocalDate, championshipClubNameKeys, championshipNameKey } from "@workspace/api-zod";
 import { splitPublicNotesAndPlan } from "../lib/match-plan-notes";
@@ -733,6 +733,7 @@ function ftbStandingsFor(
   official: StandingRow[],
   pointsRule: ChampionshipPointsRule,
   now = Date.now(),
+  preferInternal = false,
 ) {
   let internalResultMatches = 0;
   let conflictingResults = 0;
@@ -747,7 +748,7 @@ function ftbStandingsFor(
     if (validPair && pair) {
       const conflict = validScore(homeScore) && homeScore !== pair[0] || validScore(awayScore) && awayScore !== pair[1];
       if (conflict) conflictingResults++;
-      else if (homeScore === null || awayScore === null) {
+      if (preferInternal || (!conflict && (homeScore === null || awayScore === null))) {
         [homeScore, awayScore] = pair;
         internalResultMatches++;
       }
@@ -873,9 +874,8 @@ async function enrichedChampionships(params: { clubId: number; section?: string 
           standings: championship.section === "scuola_calcio" ? normalizedStandingRows(officialStandingsByGroupId.get(group.id)) : mergeOfficialStandingsWithGoals(normalizedStandingRows(officialStandingsByGroupId.get(group.id)), standingsFor(groupFixtures, pointsRule)),
           // School internal points follow the aggregate saved by the coach;
           // federated scores remain untouched in fixtures/official standings.
-          ftbStandings: ftbStandingsFor(championship.section === "scuola_calcio"
-            ? groupFixtures.map(fixture => /^\s*\d+\s*[-:]\s*\d+\s*$/.test(fixture.linkedResult ?? "") ? {...fixture,homeScore:null,awayScore:null} : fixture)
-            : groupFixtures, championship.section === "scuola_calcio" ? [] : normalizedStandingRows(officialStandingsByGroupId.get(group.id)), championship.section === "scuola_calcio" ? DEFAULT_POINTS_RULE : pointsRule),
+          ftbStandings: ftbStandingsFor(groupFixtures, championship.section === "scuola_calcio" ? [] : normalizedStandingRows(officialStandingsByGroupId.get(group.id)),
+            championship.section === "scuola_calcio" ? DEFAULT_POINTS_RULE : pointsRule, Date.now(), championship.section === "scuola_calcio"),
         };
       }),
     };
@@ -1099,9 +1099,46 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
       if (changed.length) kickoffsUpdated++;
       else kickoffReview++;
     }
+    await db.execute(sql`ALTER TABLE matches ADD COLUMN IF NOT EXISTS lnd_synced_result text`);
+    const importedResults = new Map<number, Set<string>>();
+    for (const fixture of fresh?.groups.flatMap(item => item.fixtures) ?? []) {
+      const source = syncedTimes.get(fixture.id);
+      if (!fixture.linkedMatchId || !source?.date || new Date(source.date) > new Date() ||
+        source.homeScore == null || source.awayScore == null) continue;
+      const scores = importedResults.get(fixture.linkedMatchId) ?? new Set<string>();
+      scores.add(`${source.homeScore}-${source.awayScore}`);
+      importedResults.set(fixture.linkedMatchId, scores);
+    }
+    let resultsUpdated = 0;
+    let resultReview = 0;
+    for (const [id, scores] of importedResults) {
+      if (scores.size !== 1) { resultReview++; continue; }
+      const [result] = scores;
+      const [match] = await db.select({ ...getTableColumns(matchesTable), syncedResult: sql<string | null>`lnd_synced_result` })
+        .from(matchesTable).where(and(eq(matchesTable.id,id),eq(matchesTable.clubId,clubId)));
+      if (!match || match.date > new Date() || match.rescheduleTbd || (match.isPostponed && (!match.rescheduleDate || match.rescheduleDate > new Date()))) continue;
+      if (match.result?.replace(/\s/g,"").replace(/[:–—]/g,"-") === result) continue;
+      const plan = match.matchPlan ?? splitPublicNotesAndPlan(match.notes).plan;
+      if ((match.result?.trim() && match.result !== match.syncedResult) || (plan as {postMatchReport?:unknown} | null)?.postMatchReport) { resultReview++; continue; }
+      const changed = await db.execute(sql`
+        UPDATE matches SET result=${result}, lnd_synced_result=${result}
+        WHERE club_id=${clubId} AND id=${id} AND date=${match.date.toISOString()}::timestamptz
+          AND result IS NOT DISTINCT FROM ${match.result}
+          AND lnd_synced_result IS NOT DISTINCT FROM ${match.syncedResult}
+          AND match_plan->>'postMatchReport' IS NULL AND notes IS NOT DISTINCT FROM ${match.notes}
+        RETURNING id
+      `);
+      if (changed.rows.length) resultsUpdated++;
+      else resultReview++;
+    }
+    const refreshed = resultsUpdated
+      ? (await enrichedChampionships({ clubId, section, teamId })).find(item => item.id === championship.id)
+      : fresh;
     res.json({
-      championship: fresh ?? championship,
+      championship: refreshed ?? championship,
       preview: parsed,
+      resultsUpdated,
+      resultReview,
       kickoffsUpdated,
       kickoffReview,
       created,

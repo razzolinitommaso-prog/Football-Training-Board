@@ -637,18 +637,18 @@ export function LndSyncDialog({
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => apiFetch<{ created: number; updated: number; kickoffsUpdated?: number; kickoffReview?: number }>("/api/championships/lnd/sync", {
+    mutationFn: () => apiFetch<{ created: number; updated: number; kickoffsUpdated?: number; kickoffReview?: number; resultsUpdated?: number; resultReview?: number }>("/api/championships/lnd/sync", {
       method: "POST",
       body: JSON.stringify({ section, url, ...(section==="scuola_calcio"?{teamId}: {}) }),
     }),
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: ["/api/matches"] });
-      qc.invalidateQueries({ queryKey: ["/api/championships", section, "page"] });
+      void qc.invalidateQueries({ queryKey: ["/api/championships", section] });
       setPreview(null);
       onOpenChange(false);
       toast({
         title: "Sync LND completata",
-        description: `${data.created} gare LND create, ${data.updated} aggiornate. Orari aggiornati in Partite: ${data.kickoffsUpdated ?? 0}.${data.kickoffReview ? ` Da verificare: ${data.kickoffReview}.` : ""}`,
+        description: `${data.created} gare LND create, ${data.updated} aggiornate. Orari aggiornati in Partite: ${data.kickoffsUpdated ?? 0}. Risultati acquisiti in FTB: ${data.resultsUpdated ?? 0}.${data.kickoffReview ? ` Orari da verificare: ${data.kickoffReview}.` : ""}${data.resultReview ? ` Risultati da verificare: ${data.resultReview}.` : ""}`,
       });
     },
     onError: (e: Error) => toast({ title: e.message || "Errore sync LND", variant: "destructive" }),

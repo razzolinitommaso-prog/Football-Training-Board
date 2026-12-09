@@ -217,7 +217,7 @@ interface Team {
   trainingSchedule?: TrainingSlot[] | null;
 }
 interface TrainingSlot { day: string; startTime?: string | null; endTime?: string | null; }
-type TeamCalendarPhaseTab = "campionato" | "autunnale" | "primaverile" | "tornei" | "amichevoli";
+type TeamCalendarPhaseTab = "andata" | "ritorno" | "campionato" | "autunnale" | "primaverile" | "tornei" | "amichevoli";
 
 function sectionMatchesPath(section?: string | null) {
   if (section === "settore_giovanile") return "/settore-giovanile/matches";
@@ -4658,7 +4658,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
   }, [detailMatchId, openMatchIdFromQuery]);
   const initialPhaseTab = useMemo(() => {
     const phase = new URLSearchParams(window.location.search).get("phase");
-    return phase === "campionato" || phase === "autunnale" || phase === "primaverile" || phase === "tornei" || phase === "amichevoli"
+    return phase === "andata" || phase === "ritorno" || phase === "campionato" || phase === "autunnale" || phase === "primaverile" || phase === "tornei" || phase === "amichevoli"
       ? phase
       : "autunnale";
   }, []);
@@ -4756,8 +4756,23 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
   });
 
   const team = teams.find(t => t.id === teamId);
-  const teamUsesChampionshipSeason = usesChampionshipSeason(team?.clubSection);
-  const teamChampionshipsPath = sectionChampionshipsPath(team?.clubSection);
+  const inferredTeamSection = inferMatchSectionFromTeam(team?.name, team?.category);
+  const currentSection: MatchSection =
+    inferredTeamSection ??
+    normalizeMatchSection(team?.clubSection) ??
+    normalizeMatchSection(section) ??
+    "scuola_calcio";
+
+  const teamUsesChampionshipSeason = usesChampionshipSeason(currentSection);
+  const teamChampionshipsPath = sectionChampionshipsPath(currentSection);
+  const championshipSection = currentSection;
+  const { data: championshipTurns } = useQuery<{
+    groups: { fixtures: { linkedMatchId?: number; leg?: string }[] }[];
+  }[]>({
+    queryKey: ["/api/championships", championshipSection, "team-calendar", teamId],
+    queryFn: () => apiFetch(`/api/championships?section=${championshipSection}`),
+    enabled: teamUsesChampionshipSeason && Boolean(teamId),
+  });
 
   useEffect(() => {
     if (!team) return;
@@ -4765,7 +4780,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
       setPhaseTab("campionato");
       return;
     }
-    if (!teamUsesChampionshipSeason && phaseTab === "campionato") {
+    if (!teamUsesChampionshipSeason && ["campionato", "andata", "ritorno"].includes(phaseTab)) {
       setPhaseTab("autunnale");
     }
   }, [phaseTab, team, teamUsesChampionshipSeason]);
@@ -4779,13 +4794,6 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     (["coach", "fitness_coach", "athletic_director"].includes(role ?? "") && isAssignedStaffForTeam);
   const canManageMatchPlan = role === "coach" && isAssignedStaffForTeam;
   const canViewMatchPlan = (["coach", "fitness_coach", "athletic_director"].includes(role ?? "") && isAssignedStaffForTeam) || role === "technical_director";
-  const inferredTeamSection = inferMatchSectionFromTeam(team?.name, team?.category);
-  const currentSection: MatchSection =
-    inferredTeamSection ??
-    normalizeMatchSection(team?.clubSection) ??
-    normalizeMatchSection(section) ??
-    "scuola_calcio";
-
   const importMutation = useMutation({
     mutationFn: async (file: File) => {
       const rows = await parseMatchCalendarExcelFile(file);
@@ -5841,6 +5849,24 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     }),
     [sorted],
   );
+  const championshipLegs = useMemo(() => {
+    const legs = new Map<number, Set<string>>();
+    for (const fixture of (championshipTurns ?? []).flatMap(item => item.groups.flatMap(group => group.fixtures))) {
+      if (!fixture.linkedMatchId || (fixture.leg !== "andata" && fixture.leg !== "ritorno")) continue;
+      const turns = legs.get(fixture.linkedMatchId) ?? new Set<string>();
+      turns.add(fixture.leg);
+      legs.set(fixture.linkedMatchId, turns);
+    }
+    const andata: Match[] = [], ritorno: Match[] = [];
+    for (const match of campionato) {
+      const turns = legs.get(match.id);
+      const note = String(match.notes ?? '').split('[FTB_MATCH_PLAN]')[0].match(/\b(andata|ritorno)\b/i)?.[1]?.toLowerCase();
+      const turn = turns?.size === 1 ? [...turns][0] : turns ? undefined : note;
+      if (turn === "andata") andata.push(match);
+      if (turn === "ritorno") ritorno.push(match);
+    }
+    return { andata, ritorno };
+  }, [campionato, championshipTurns]);
   const tornei = useMemo(() => sorted.filter((m) => matchPhase(m) === "tornei"), [sorted]);
   const amichevoli = useMemo(() => sorted.filter((m) => matchPhase(m) === "amichevoli"), [sorted]);
 
@@ -6373,12 +6399,16 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     ) : null;
 
   const activePhase = useMemo(() => {
+    if (phaseTab === "andata" || phaseTab === "ritorno") {
+      const rows = championshipLegs[phaseTab];
+      return { items: buildMatchTimelineItems(rows.filter(match => matchPassesListFilters(match, team?.name, listFilterOpts))), rawCount: rows.length };
+    }
     if (phaseTab === "campionato") return { items: buildMatchTimelineItems(campionatoFiltered), rawCount: campionato.length };
     if (phaseTab === "primaverile") return { items: buildMatchTimelineItems(primaverileFiltered), rawCount: primaverile.length };
     if (phaseTab === "tornei") return { items: buildMatchTimelineItems(torneiFiltered), rawCount: tornei.length };
     if (phaseTab === "amichevoli") return { items: buildMatchTimelineItems(amichevoliFiltered), rawCount: amichevoli.length };
     return { items: buildMatchTimelineItems(autunnaleFiltered), rawCount: autunnale.length };
-  }, [phaseTab, campionatoFiltered, autunnaleFiltered, primaverileFiltered, torneiFiltered, amichevoliFiltered, campionato.length, autunnale.length, primaverile.length, tornei.length, amichevoli.length]);
+  }, [phaseTab, championshipLegs, team?.name, listFilterOpts, campionatoFiltered, autunnaleFiltered, primaverileFiltered, torneiFiltered, amichevoliFiltered, campionato.length, autunnale.length, primaverile.length, tornei.length, amichevoli.length]);
 
   const orderedPhaseItems = upcomingFirst(activePhase.items);
   const upcomingPhaseItems = orderedPhaseItems.filter(item => isUpcomingMatch(item));
@@ -6639,11 +6669,20 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                     <div className="w-9 h-9 rounded-lg bg-emerald-500/15 flex items-center justify-center">
                       <ListChecks className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                     </div>
-                    <span className="font-semibold text-sm">Campionato</span>
+                    <span className="font-semibold text-sm">Tutto il campionato</span>
                   </div>
                   <p className="text-2xl font-bold tabular-nums">{campionato.length}</p>
-                  <p className="text-xs text-muted-foreground">gare andata/ritorno</p>
+                  <p className="text-xs text-muted-foreground">gare di campionato</p>
                 </button>
+                {(["andata", "ritorno"] as const).map(turn => (
+                  <button key={turn} type="button" aria-pressed={phaseTab === turn} onClick={() => setPhaseTab(turn)}
+                    className={cn("rounded-xl border p-4 text-left transition-colors hover:bg-muted/40",
+                      phaseTab === turn ? "border-emerald-500/50 bg-emerald-500/5 ring-1 ring-emerald-500/20" : "border-border")}>
+                    <span className="text-sm font-semibold">{turn === "andata" ? "Andata" : "Ritorno"}</span>
+                    <p className="text-2xl font-bold tabular-nums">{championshipLegs[turn].length}</p>
+                    <p className="text-xs text-muted-foreground">gare del girone</p>
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() => setLocation(teamChampionshipsPath)}

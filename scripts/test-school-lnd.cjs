@@ -100,9 +100,12 @@ module.exports = async ({ pg, base, call, recent }) => {
     assert.equal((await sync({ ...body, teamId: 22 })).status, 400);
     assert.equal((await sync({ ...body, teamId: 12 })).status, 400);
     assert.equal(calls, 0);
+    await pg.exec("INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition) VALUES(802,1,11,'Ospiti Test','2026-11-21T14:00:00Z','home','Campionato')");
     const first = await sync();
     assert.equal(first.status, 200, JSON.stringify(first));
     assert.equal(first.data.created, 1);
+    assert.equal(first.data.resultsUpdated, 1);
+    assert.equal((await pg.query("SELECT result FROM matches WHERE id=802")).rows[0].result, "2-1");
     const id = first.data.championship.id,
       fixtureId = first.data.championship.groups[0].fixtures[0].id;
     assert.equal(first.data.championship.section, "scuola_calcio");
@@ -110,10 +113,17 @@ module.exports = async ({ pg, base, call, recent }) => {
     assert.equal(first.data.championship.sourceUrl, body.url);
     assert.deepEqual(first.data.championship.groups[0].standings, []);
     goal = 3;
+    const correction = await sync();
+    assert.equal(correction.data.resultsUpdated, 1);
+    assert.equal((await pg.query("SELECT result FROM matches WHERE id=802")).rows[0].result, "3-1");
+    await pg.exec("UPDATE matches SET result='2-1' WHERE id=802");
     const second = await sync();
     assert.equal(second.status, 200, JSON.stringify(second));
     assert.equal(second.data.created, 0);
     assert.equal(second.data.updated, 1);
+    assert.equal(second.data.resultReview, 1);
+    assert.equal(second.data.championship.groups[0].ftbStandings.conflictingResults, 1);
+    assert.equal((await pg.query("SELECT result FROM matches WHERE id=802")).rows[0].result, "2-1");
     assert.equal(second.data.championship.groups[0].fixtures[0].id, fixtureId);
     assert.equal(second.data.championship.groups[0].fixtures[0].homeScore, 3);
     const own = await call("/championships?section=scuola_calcio", {
