@@ -10,6 +10,7 @@ export function restrictTeamManagerApi(req: Request, res: Response, next: NextFu
     || (req.method === "GET" || req.method === "POST") && /^\/matches\/[1-9]\d*\/lineup-sheet\/pdf$/.test(path)
     || (req.method === "GET" || req.method === "PUT") && /^\/matches\/[1-9]\d*\/(?:piccoli-amici-referto|match-referto)$/.test(path)
     || req.method === "POST" && /^\/matches\/[1-9]\d*\/(?:piccoli-amici-referto|match-referto)\/signature$/.test(path)
+    || req.method === "GET" && /^\/matches\/[1-9]\d*\/match-referto\/template$/.test(path)
     || req.method === "POST" && path === "/export-downloads"
     || req.method === "GET" && /^\/export-downloads\/[a-f0-9]{64}$/.test(path);
   if (!allowed) { res.status(403).json({ error: "Operazione non disponibile nell'area dirigenti" }); return; }

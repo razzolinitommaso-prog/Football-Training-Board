@@ -1,3 +1,4 @@
+import MatchDocumentsPage from "@/pages/secretary/match-documents";
 import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { FITNESS_RESULTS_ROLES } from "@workspace/api-zod";
 import { AttendanceRegister } from "@/components/training/AttendanceRegister";
@@ -100,6 +101,7 @@ function ProtectedAppRoutes() {
         <Route path="/technical/matches"><ProtectedRoute allowedRoles={["technical_director"]}><TechnicalDashboard matches /></ProtectedRoute></Route>
         <Route path="/technical/championships"><ProtectedRoute allowedRoles={["technical_director"]}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
         <Route path="/partite"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
+        <Route path="/secretary/match-documents"><ProtectedRoute allowedRoles={["secretary", "admin", "presidente", "sporting_director"]}><MatchDocumentsPage /></ProtectedRoute></Route>
         <Route path="/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
         <Route path="/campionati"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
         {teamManagerPaths.map(path=><Route key={path} path={path}><ProtectedRoute allowedRoles={["team_manager"]}><TeamManagerArea/></ProtectedRoute></Route>)}

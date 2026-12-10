@@ -191,7 +191,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     );
     await routes.ensureSocietyStorage();
     const app = req("express")();
-    app.use(req("express").json());
+    app.use(req("express").json({ limit: "12mb" }));
     app.use((request, _res, next) => {
       request.sessionID="synthetic-test-session";
       if(request.headers["x-no-session"]){request.session={};return next();}
@@ -369,7 +369,56 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.equal(away.data.fields["Dirigente responsabile"], undefined);
       assert.equal(away.data.viewer.slot, 2);
       assert.deepEqual(away.data.clubNames, [alternative]);
-      console.log("PASS school match reports: template validation, staff permissions, signatures, home/away defaults and saved club names");
+      const secretary = { "x-role": "secretary" };
+      const documents = "/secretary/match-documents";
+      const file = fs.readFileSync(require("node:path").join(root, "artifacts/football-training-board/src/lib/referto-primi-calci.pdf"));
+      const layout = {
+        name: "Modello condiviso", season: "2026/2027", region: "Toscana", delegation: "Firenze",
+        pageCount: 2, pdf: file.toString("base64"), teamIds: [11, 14],
+        marks: [{ field: "Luogo", page: 0, x: .2, y: .2, width: .3, height: .04 },
+          { field: "dirigente_1", page: 1, x: .2, y: .6, width: .3, height: .06 }],
+      };
+      const upload = (body, headers = secretary) => fetch(base + documents + "/templates", {
+        method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      assert.equal((await upload(layout, coach)).status, 403);
+      assert.equal((await upload({ ...layout, teamIds: [22] })).status, 400);
+      const activated = await upload(layout);
+      assert.equal(activated.status, 201, await activated.clone().text());
+      const assigned = (await activated.json()).id;
+      await pg.exec(`
+        INSERT INTO matches(id,club_id,team_id,opponent,date,location,home_away) VALUES
+          (707,1,14,'Gara nuova','2026-12-10T09:30:00Z','Campo test','home'),
+          (708,1,11,'Altra annata','2026-12-10T09:30:00Z','Campo test','home');
+        INSERT INTO call_ups(id, match_id, player_id, status) VALUES (1708,708,101,'confirmed');
+      `);
+      const managerReport = "/matches/707/match-referto";
+      const assignedDraft = (await call(managerReport, manager)).data;
+      assert.equal(assignedDraft.template.id, assigned);
+      assert.equal((await call("/matches/708/match-referto", coach)).data.template.id, assigned);
+      assert.equal((await call(homePath, coach)).data.template, null, "existing reports keep the built-in template");
+      const source = await fetch(base + managerReport + "/template?id=" + assigned, { headers: manager });
+      assert.equal(source.status, 200);
+      assert.deepEqual(Buffer.from(await source.arrayBuffer()), file);
+      const saveMapped = await fetch(base + managerReport, {
+        method: "PUT", headers: { ...manager, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 0, templateId: assigned, fields: assignedDraft.fields }),
+      });
+      assert.equal(saveMapped.status, 200, await saveMapped.clone().text());
+      const replacement = await upload({ ...layout, name: "Nuova versione" });
+      assert.equal(replacement.status, 201);
+      assert.equal((await call(managerReport, manager)).data.template.id, assigned, "saved report keeps original PDF");
+      assert.equal((await call("/matches/708/match-referto", coach)).data.template.id, (await replacement.json()).id);
+      const lineup = await fetch(base + "/matches/708/lineup-sheet/pdf", { headers: coach });
+      assert.equal(lineup.status, 200, await lineup.clone().text());
+      const overview = await call(documents, secretary);
+      assert.equal(overview.status, 200, JSON.stringify(overview.data));
+      assert.ok(overview.data.reports.some(report => report.id === 707 && report.template.id === assigned));
+      const archived = await fetch(base + documents + "/lineups/" + overview.data.lineups[0].id + "/pdf", { headers: secretary });
+      assert.deepEqual(Buffer.from(await archived.arrayBuffer()), Buffer.from(await lineup.arrayBuffer()));
+      assert.equal((await call(documents, coach)).status, 403);
+      assert.equal((await fetch(base + documents + "/templates/" + assigned + "/pdf", { headers: { ...secretary, "x-club": "2" } })).status, 404);
+      console.log("PASS match reports and secretary archive: shared template, pinned original, role isolation and identical lineup bytes");
       return;
     }
 

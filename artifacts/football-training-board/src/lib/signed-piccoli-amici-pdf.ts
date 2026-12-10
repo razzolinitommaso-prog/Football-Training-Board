@@ -1,5 +1,5 @@
 import { PDFCheckBox, PDFDocument, PDFTextField, StandardFonts, rgb } from "pdf-lib/dist/pdf-lib.esm.js";
-import { matchRefertoLabels, piccoliAmiciSignerRole, type MatchRefertoModel, type PiccoliAmiciFields, type PiccoliAmiciSignature } from "@workspace/api-zod";
+import { matchRefertoInputKind, type RefertoTemplate, type RefertoTemplateMark, matchRefertoLabels, piccoliAmiciSignerRole, type MatchRefertoModel, type PiccoliAmiciFields, type PiccoliAmiciSignature } from "@workspace/api-zod";
 import { schoolRefertoLayout, schoolRefertoTemplate } from "./school-referto-layout";
 import templateUrl from "./referto-piccoli-amici.pdf?url";
 
@@ -10,21 +10,26 @@ const dateTime = new Intl.DateTimeFormat("it-IT", {
 
 export async function buildSchoolRefertoPdf(
   model: MatchRefertoModel, matchId: number, version: number, fields: PiccoliAmiciFields, signatures: PiccoliAmiciSignature[],
+  custom?: { template: RefertoTemplate; bytes: ArrayBuffer },
 ) {
-  const response = await fetch(model === "piccoli-amici" ? templateUrl : schoolRefertoTemplate(model));
-  if (!response.ok) throw new Error("Impossibile caricare il modello del referto.");
-  const pdf = await PDFDocument.load(await response.arrayBuffer());
-  if (pdf.getPageCount() !== 2) throw new Error("Il modello del referto risulta incompleto.");
+  let bytes = custom?.bytes;
+  if (!bytes) {
+    const response = await fetch(model === "piccoli-amici" ? templateUrl : schoolRefertoTemplate(model));
+    if (!response.ok) throw new Error("Impossibile caricare il modello del referto.");
+    bytes = await response.arrayBuffer();
+  }
+  const pdf = await PDFDocument.load(bytes);
+  if (pdf.getPageCount() !== (custom?.template.pageCount ?? 2)) throw new Error("Il modello del referto risulta incompleto.");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const supported = new Set(font.getCharacterSet());
   function printable(value: string) {
     return Array.from(value.normalize("NFC"), char => supported.has(char.codePointAt(0)!) ? char : "?").join("");
   }
-  const page = pdf.getPage(1);
+  const page = pdf.getPage(custom ? 0 : 1);
   const sx = page.getWidth() / 704;
   const sy = page.getHeight() / 995;
-  const placed = model === "piccoli-amici" ? null : schoolRefertoLayout(model);
-  const form = placed ? null : pdf.getForm();
+  const placed = custom || model === "piccoli-amici" ? null : schoolRefertoLayout(model);
+  const form = placed || custom ? null : pdf.getForm();
   if (form) for (const [name, value] of Object.entries(fields)) {
     const field = form.getFieldMaybe(name);
     if (field instanceof PDFTextField && typeof value === "string") field.setText(printable(value));
@@ -55,45 +60,68 @@ export async function buildSchoolRefertoPdf(
     }
   }
 
+  function customBox(mark: RefertoTemplateMark) {
+    const target = pdf.getPage(mark.page);
+    const width = target.getWidth();
+    const height = target.getHeight();
+    return { target, box: { x: mark.x * width, y: (1 - mark.y - mark.height) * height,
+      width: mark.width * width, height: mark.height * height } };
+  }
+  for (const mark of custom?.template.marks ?? []) {
+    const value = fields[mark.field];
+    if (!value || mark.field.startsWith("dirigente_")) continue;
+    const kind = matchRefertoInputKind(mark.field);
+    if (kind === "rating" && value !== mark.choice) continue;
+    const label = kind === "text" ? printable(String(value)).replace(/\s+/g, " ") : "X";
+    const { target, box: { x, y, width, height } } = customBox(mark);
+    const size = Math.min(11, height * .78, width * 10 / Math.max(1, font.widthOfTextAtSize(label, 10)));
+    target.drawText(label, { x, y: y + height * .12, size, font, color: ink });
+  }
+
   const signatureBoxes = signatures.map(signature => {
     if (signature.version !== version) throw new Error("La firma appartiene a un’altra versione del referto.");
+    if (custom) {
+      const mark = custom.template.marks.find(mark => mark.field === `dirigente_${signature.slot}`);
+      if (!mark) throw new Error("Riquadro di firma non disponibile.");
+      return { signature, ...customBox(mark) };
+    }
     if (placed) {
       const line = placed.signatures[signature.slot];
       if (!line) throw new Error("Il riquadro di firma non appartiene a questo modello.");
       const [x, y, end] = line;
-      return { signature, box: { x: x * sx, y: page.getHeight() - y * sy, width: (end - x) * sx, height: 19 } };
+      return { signature, target: page, box: { x: x * sx, y: page.getHeight() - y * sy, width: (end - x) * sx, height: 19 } };
     }
     const field = form!.getTextField(`dirigente_${signature.slot}`);
     const box = field.acroField.getWidgets()[0].getRectangle();
     field.setText("");
-    return { signature, box };
+    return { signature, target: page, box };
   });
   form?.updateFieldAppearances(font);
   form?.flatten({ updateFieldAppearances: false });
-  for (const { signature, box: { x, y, width, height } } of signatureBoxes) {
+  for (const { signature, target, box: { x, y, width, height } } of signatureBoxes) {
     const points = signature.strokes.flat();
     const [left, top, right, bottom] = [
       Math.min(...points.map(point => point[0])), Math.min(...points.map(point => point[1])),
       Math.max(...points.map(point => point[0])), Math.max(...points.map(point => point[1])),
     ];
     // The signing pad uses a fixed 5:2 aspect ratio.
-    const scale = Math.min((width - 8) / Math.max(2.5 * (right - left), 0.001), (height - 2) / Math.max(bottom - top, 0.001));
+    const scale = Math.min((custom ? width * .94 : width - 8) / Math.max(2.5 * (right - left), 0.001), (custom ? height * .9 : height - 2) / Math.max(bottom - top, 0.001));
     for (const stroke of signature.strokes) {
       for (let i = 1; i < stroke.length; i++) {
         const toPage = ([px, py]: [number, number]) => ({
-          x: x + 3 + (px - left) * scale * 2.5,
-          y: y + height - 1 - (py - top) * scale,
+          x: x + (custom ? width * .02 : 3) + (px - left) * scale * 2.5,
+          y: y + (custom ? height * .96 : height - 1) - (py - top) * scale,
         });
-        page.drawLine({ start: toPage(stroke[i - 1]), end: toPage(stroke[i]), thickness: 1, color: ink });
+        target.drawLine({ start: toPage(stroke[i - 1]), end: toPage(stroke[i]), thickness: 1, color: ink });
       }
     }
     const name = printable(signature.name);
-    page.drawText(name, { x, y: y - (signature.slot >= 8 ? 20 : 10), size: Math.min(8, width * 8 / font.widthOfTextAtSize(name, 8)), font, color: ink });
+    if (!custom) target.drawText(name, { x, y: y - (signature.slot >= 8 ? 20 : 10), size: Math.min(8, width * 8 / font.widthOfTextAtSize(name, 8)), font, color: ink });
   }
 
   if (!signatures.length) return new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" });
 
-  const register = pdf.addPage([page.getWidth(), page.getHeight()]);
+  const register = pdf.addPage(custom ? [595.28, 841.89] : [page.getWidth(), page.getHeight()]);
   register.drawText("Registro delle firme e approvazioni", { x: 38, y: 792, size: 19, font, color: ink });
   register.drawText(`Referto ${matchRefertoLabels[model]} - Gara ${matchId} - Versione ${version}`, { x: 38, y: 769, size: 11, font, color: ink });
   function line(text: string, y: number, size: number) {

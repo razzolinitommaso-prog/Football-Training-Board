@@ -130,3 +130,33 @@ export function matchRefertoFieldsSchema(model: MatchRefertoModel) {
     return [field, (kind === "check" ? z.boolean() : kind === "rating" ? z.enum(["", "1", "2", "3", "4"]) : z.string().max(250)).optional()];
   })));
 }
+
+export const refertoTemplateMarkSchema = z.object({
+  field: z.string().min(1).max(150),
+  page: z.number().int().min(0).max(19),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().positive().max(1),
+  height: z.number().positive().max(1),
+  choice: z.enum(["1", "2", "3", "4"]).optional(),
+}).refine(mark => mark.x + mark.width <= 1.00001 && mark.y + mark.height <= 1.00001);
+
+export type RefertoTemplateMark = z.infer<typeof refertoTemplateMarkSchema>;
+export type RefertoTemplate = { id: number; name: string; marks: RefertoTemplateMark[]; pageCount: number };
+
+export const refertoTemplateFields = [...new Set([
+  ...piccoliAmiciFields,
+  ...(["primi-calci", "pulcini", "esordienti"] as const).flatMap(model => matchRefertoGroups(model).flatMap(group => group.fields)),
+])].filter(field => !/^dirigente_/.test(field));
+
+export const customRefertoFieldsSchema = z.strictObject(Object.fromEntries(
+  ["Regione", ...refertoTemplateFields].map(field => {
+    const kind = matchRefertoInputKind(field);
+    return [field, (kind === "check" ? z.boolean() : kind === "rating" ? z.enum(["", "1", "2", "3", "4"]) : z.string().max(250)).optional()];
+  }),
+));
+
+export function customRefertoSlots(template: RefertoTemplate) {
+  return [...new Set(template.marks.filter(mark => /^dirigente_[1-9]$/.test(mark.field))
+    .map(mark => Number(mark.field.slice(-1))))].sort((a, b) => a - b);
+}

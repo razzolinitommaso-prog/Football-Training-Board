@@ -159,6 +159,21 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if (scenario === "secretary-match-documents" && p.startsWith("/api/secretary/match-documents")) {
+    if (p.endsWith("/templates") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      if (body.teamIds.join(",") !== "11,12" || body.marks.map((mark: { field: string }) => mark.field).join(",") !== "Delegazione,dirigente_1" || !body.pdf.startsWith("JVBERi0"))
+        return Response.json({ error: "Modello di collaudo incompleto" }, { status: 400 });
+      sessionStorage.setItem("fixture-referto-template", body.name);
+      return Response.json({ id: 1 }, { status: 201 });
+    }
+    const name = sessionStorage.getItem("fixture-referto-template");
+    return Response.json({
+      seasons: [{ name: "2026/2027" }], teams: [team, { id: 12, name: "Pulcini 2° anno" }],
+      templates: name ? [{ id: 1, name, season: "2026/2027", region: "Toscana", delegation: "Firenze", teamIds: [11, 12] }] : [],
+      lineups: [], reports: [],
+    });
+  }
   if (scenario === "manager-documents" && p === "/api/matches/901/match-referto" && init?.method === "PUT") {
     const { fields, rememberResponsibleClub } = JSON.parse(String(init.body));
     return fields.Giorno === "13" && fields.Mese === "12" && fields.Anno === "2020" &&

@@ -81,6 +81,10 @@ const fs = require("node:fs"),
         res.setHeader("Content-Type", "application/javascript");
         return res.end(fs.readFileSync(out));
       }
+      if (req.url === "/fixture-worker.mjs") {
+        res.setHeader("Content-Type", "application/javascript");
+        return res.end(fs.readFileSync(web.resolve("pdfjs-dist/build/pdf.worker.mjs")));
+      }
       if (req.url === "/style.css") {
         res.setHeader("Content-Type", "text/css");
         return res.end(css);

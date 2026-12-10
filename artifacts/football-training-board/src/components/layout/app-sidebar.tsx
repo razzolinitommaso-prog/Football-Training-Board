@@ -164,6 +164,7 @@ export function AppSidebar({ rolePreview, onRolePreviewChange, roleLabels }: {
     { titleKey: "payments",        url: "/secretary/payments",      icon: Banknote,      roles: paymentViewRoles, group: "secretary" },
     { label: "Extra Time", url: "/secretary/extra-time", icon: Banknote, roles: paymentViewRoles, group: "secretary" },
     { titleKey: "documents",       url: "/secretary/documents",     icon: FileText,      roles: ["admin", "presidente", "secretary", "sporting_director"], group: "secretary" },
+    { label: "Distinte e referti", url: "/secretary/match-documents", icon: FileText, roles: ["admin", "presidente", "secretary", "sporting_director"], group: "secretary" },
     { label: "Listino quote", url: "/secretary/fee-list", icon: Banknote, roles: feeListRoles, group: "secretary" },
     { label: "Magazzino",          url: "/secretary/warehouse",     icon: Package,       roles: ["admin", "presidente", "secretary", "sporting_director"], group: "secretary" },
     { label: "App Genitori",          url: "/secretary/parent-app",    icon: Heart,      roles: ["admin", "presidente", "secretary", "sporting_director"], group: "secretary" },

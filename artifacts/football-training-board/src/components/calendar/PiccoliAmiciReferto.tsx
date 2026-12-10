@@ -1,3 +1,4 @@
+import { matchDocumentRequest } from "@/lib/match-document-request";
 import { PiccoliAmiciSignaturePad } from "./PiccoliAmiciSignaturePad";
 import { useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -8,6 +9,8 @@ import {
   matchRefertoGroups,
   matchRefertoLabels,
   refertoSignerSlots,
+  customRefertoSlots,
+  type RefertoTemplate,
   refertoTeamCount,
   piccoliAmiciCounts,
   piccoliAmiciLevels,
@@ -29,6 +32,7 @@ type Referto = {
   fields: PiccoliAmiciFields;
   version: number;
   signatures: PiccoliAmiciSignature[];
+  template?: RefertoTemplate | null;
   away?: boolean;
   referenceClub?: string;
   hostClub?: string;
@@ -108,6 +112,7 @@ export function SchoolMatchReferto({
             version: draft.version,
             fields: draft.fields,
             replaceSigned: draft.signatures.length > 0,
+            templateId: draft.template?.id ?? null,
             rememberResponsibleClub: addingClub && rememberClub,
           });
           const remembered = addingClub && rememberClub ? String(draft.fields["Società responsabile"] ?? "").trim() : "";
@@ -122,7 +127,7 @@ export function SchoolMatchReferto({
           if (draft.version > 0) {
             const latest = await requestReferto<Referto>(matchId);
             if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
-            if (latest.version !== draft.version)
+            if (latest.version !== draft.version || latest.template?.id !== draft.template?.id)
               throw new Error("Il referto è cambiato. Riapri la scheda prima di scaricarlo.");
             if (dirty && latest.signatures.length)
               throw new Error("Salva la nuova versione prima di esportare il referto modificato.");
@@ -132,7 +137,7 @@ export function SchoolMatchReferto({
             }
           }
           let pdf: Blob;
-          if (model !== "piccoli-amici" || (report.signatures.length && !dirty)) {
+          if (report.template || model !== "piccoli-amici" || (report.signatures.length && !dirty)) {
             const { buildSchoolRefertoPdf } = await import("@/lib/signed-piccoli-amici-pdf");
             pdf = await buildSchoolRefertoPdf(
               model,
@@ -140,6 +145,10 @@ export function SchoolMatchReferto({
               report.version,
               report.fields,
               dirty ? [] : report.signatures,
+              report.template ? {
+                template: report.template,
+                bytes: await (await matchDocumentRequest(`/api/matches/${matchId}/match-referto/template?id=${report.template.id}`)).arrayBuffer(),
+              } : undefined,
             );
           } else {
             const { buildPiccoliAmiciPdf } = await import("@/lib/piccoli-amici-pdf");
@@ -196,6 +205,7 @@ export function SchoolMatchReferto({
   }
 
   function field(name: string, label = labels[name] ?? name, type: "text" | "time" = "text") {
+    if (draft?.template && !draft.template.marks.some(mark => mark.field === name)) return null;
     const value = draft?.fields[name];
     const inputId = id + "-" + name.replace(/\s+/g, "-");
     const change = (next: string | boolean) => changeFields({ [name]: next });
@@ -260,6 +270,8 @@ export function SchoolMatchReferto({
       ? `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
       : "";
   const details = model === "piccoli-amici" ? piccoliAmiciMatchFields : matchRefertoGroups(model)[0].fields;
+  const customFields = draft?.template ? [...new Set(draft.template.marks.map(mark => mark.field))]
+    .filter(name => !/^dirigente_/.test(name) && !scheduleFields.has(name) && !details.includes(name)) : [];
   const delegation = String(draft?.fields.Delegazione ?? "");
   const region = String(draft?.fields.Regione ?? (refertoProvince(delegation)?.region ?? draft?.defaultRegion ?? ""));
   const provinces = Object.values(refertoProvinces[region] ?? {});
@@ -312,7 +324,7 @@ export function SchoolMatchReferto({
             <header className="sticky top-0 z-10 shrink-0 border-b bg-background px-3 pt-3 sm:px-5">
               <DialogTitle className="pr-10">Referto gara · {matchRefertoLabels[model]}</DialogTitle>
               <DialogDescription className="mt-1 mb-2 break-words pr-8">
-                {matchTitle || "Compilazione, firme e PDF"}
+                {matchTitle || "Compilazione, firme e PDF"}{draft.template && ` · ${draft.template.name}`}
               </DialogDescription>
               <nav aria-label="Sezioni del referto" className="grid grid-cols-3">
                 {tabs.map((item) => (
@@ -425,7 +437,9 @@ export function SchoolMatchReferto({
                 </details>
               </div>
               <div hidden={tab !== "squadre"} className="space-y-3">
-                {model === "piccoli-amici" ? (
+                {draft.template ? (
+                  <div className="grid gap-3 sm:grid-cols-2">{customFields.map(name => field(name, /^nota_/.test(name) ? `Nota ${name.slice(5)}` : undefined))}</div>
+                ) : model === "piccoli-amici" ? (
                   <>
                     {[1, 2, 3, 4].map((number) => {
                       const name = `Società ${number}`;
@@ -505,7 +519,7 @@ export function SchoolMatchReferto({
                   {(dirty || draft.version === 0) && (
                     <p className="text-sm text-muted-foreground">Salva il referto prima di raccogliere le firme.</p>
                   )}
-                  {refertoSignerSlots(model).map((slot) => {
+                  {(draft.template ? customRefertoSlots(draft.template) : refertoSignerSlots(model)).map((slot) => {
                     const name = `dirigente_${slot}`;
                     const signed = draft.signatures.find((item) => item.slot === slot);
                     const label =

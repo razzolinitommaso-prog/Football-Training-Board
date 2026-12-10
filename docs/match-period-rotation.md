@@ -196,3 +196,9 @@ Su mobile **Firma referto** apre un pannello a tutta larghezza con il riquadro d
 La sezione **Gara** propone Regione e Delegazione provinciale. Per una partita in casa usa la provincia della sede della società, se registrata, e propone il dirigente collegato e la sua tessera quando il modello prevede il dirigente responsabile. Nei modelli Esordienti il dirigente può usare i propri dati nel campo dell’arbitro se ha ricoperto quell’incarico. Nel riquadro di firma del dirigente della propria squadra sono proposti nome, tessera e società del profilo.
 
 **Aggiungi società** permette di indicare una diversa denominazione per il referto. Con **Ricorda per i prossimi referti** viene salvata fra le opzioni del club. In trasferta la scheda propone la società ospitante e mostra chi ha in carico il referto. I PDF forniti sono i modelli SGS Toscana. La scelta territoriale offre anche le altre regioni e l’avviso ricorda quale modello PDF viene usato.
+
+### Distinte, referti e modelli in Segreteria
+
+In **Segreteria → Distinte e referti** si scaricano i referti salvati dagli incaricati e le copie delle distinte generate. La distinta viene archiviata al momento della generazione. Le copie con contenuto identico vengono accorpate. Le distinte generate prima dell’introduzione dell’archivio compaiono dopo una nuova generazione.
+
+In **Carica modello per annata** si sceglie il PDF vuoto, si indicano stagione, regione e delegazione e si selezionano una o più annate. Nell’anteprima si associa ciascun campo o firma a un riquadro del PDF. **Attiva modello** condivide il modello con gli incaricati delle annate selezionate. Un referto salvato conserva il modello assegnato alla prima compilazione, anche quando viene attivata una nuova versione del PDF.

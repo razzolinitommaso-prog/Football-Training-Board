@@ -1,4 +1,5 @@
-import { matchRefertoModel, matchRefertoFieldsSchema, refertoSignerSlots, refertoProvince, refertoProvinces, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature, type MatchRefertoModel } from "@workspace/api-zod";
+import { archiveLineupPdf, ensureMatchDocumentsStorage, matchRefertoTemplate } from "../lib/match-documents";
+import { customRefertoFieldsSchema, customRefertoSlots, refertoTemplateFields, refertoTemplateMarkSchema, matchRefertoModel, matchRefertoFieldsSchema, refertoSignerSlots, refertoProvince, refertoProvinces, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature, type MatchRefertoModel } from "@workspace/api-zod";
 import { ensurePlayerLoans, matchLoanBlocks } from "../lib/player-loans";
 import { isArchivedPlayer, matchReportScore, matchReportScoreError } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
@@ -1251,6 +1252,7 @@ const sendLineupPdf: import("express").RequestHandler = async (req, res): Promis
   const buffer = buildLineupPdf({ clubName: club?.name ?? "Societa", teamName: team.name,
     opponent: match.opponent, homeAway: match.homeAway, date, competition: match.competition, location: match.location }, players, staff, logo);
   const filename = `${fileSafe(team.name)}-${date ? trainingLocalDate(date) : "data-da-definire"}-distinta.pdf`;
+  await archiveLineupPdf(matchId, filename, buffer);
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("Cache-Control", "private, no-store");
@@ -1260,7 +1262,7 @@ router.route("/matches/:id/lineup-sheet/pdf").get(requireAuth, sendLineupPdf).po
 
 let piccoliAmiciStorage: Promise<unknown> | undefined;
 function ensurePiccoliAmiciStorage() {
-  piccoliAmiciStorage ??= Promise.resolve(db.execute(sql`
+  piccoliAmiciStorage ??= ensureMatchDocumentsStorage().then(() => db.execute(sql`
     CREATE TABLE IF NOT EXISTS piccoli_amici_match_reports (
       match_id integer PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
       fields jsonb NOT NULL,
@@ -1269,6 +1271,7 @@ function ensurePiccoliAmiciStorage() {
     )
   `)).then(() => db.execute(sql`
     ALTER TABLE piccoli_amici_match_reports
+      ADD COLUMN IF NOT EXISTS template_id integer REFERENCES match_referto_templates(id),
       ADD COLUMN IF NOT EXISTS has_signatures boolean NOT NULL DEFAULT false,
       ADD COLUMN IF NOT EXISTS model text NOT NULL DEFAULT 'piccoli-amici'
   `)).then(() => db.execute(sql`
@@ -1334,9 +1337,16 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
   }
   res.setHeader("Cache-Control", "private, no-store");
 
+  await ensurePiccoliAmiciStorage();
+  const template = await matchRefertoTemplate(matchId, clubId);
+  if (req.path.endsWith("/template")) {
+    if (!template || String(template.id) !== req.query.id) { res.status(404).json({ error: "Modello non disponibile" }); return; }
+    await sendMatchTemplatePdf(res, clubId, template.id); return;
+  }
+
   if (req.method === "POST") {
     const signature = piccoliAmiciSignatureSchema.safeParse(req.body);
-    if (!signature.success || !refertoSignerSlots(model).includes(signature.data.slot)) {
+    if (!signature.success || !(template ? customRefertoSlots(template) : refertoSignerSlots(model)).includes(signature.data.slot)) {
       res.status(400).json({ error: "Controlla i dati del firmatario, la firma e la conferma." }); return;
     }
     const { version, slot } = signature.data;
@@ -1361,9 +1371,12 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
   }
 
   if (req.method === "PUT") {
-    const fields = matchRefertoFieldsSchema(model).safeParse(req.body?.fields);
+    const fields = (template ? customRefertoFieldsSchema : matchRefertoFieldsSchema(model)).safeParse(req.body?.fields);
     const version = req.body?.version;
     const replaceSigned = req.body?.replaceSigned === true;
+    if ((req.body?.templateId ?? null) !== (template?.id ?? null)) {
+      res.status(409).json({ error: "Il modello è cambiato. Riapri il referto prima di salvare." }); return;
+    }
     const region = fields.data?.Regione;
     if (!fields.success || (region && (typeof region !== "string" || !Object.hasOwn(refertoProvinces, region))) || !Number.isSafeInteger(version) || version < 0 || version >= 2147483647) {
       res.status(400).json({ error: "Controlla i campi del referto." }); return;
@@ -1373,8 +1386,8 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
     const remembered = !legacy && req.body?.rememberResponsibleClub === true && typeof name === "string" ? name.trim() : "";
     const [saved] = sqlRows<{ version: number }>(await db.execute(sql`
       WITH saved AS (
-      INSERT INTO piccoli_amici_match_reports (match_id, fields, version, model)
-      SELECT ${matchId}, ${JSON.stringify(fields.data)}::jsonb, 1, ${model}
+      INSERT INTO piccoli_amici_match_reports (match_id, fields, version, model, template_id)
+      SELECT ${matchId}, ${JSON.stringify(fields.data)}::jsonb, 1, ${model}, ${template?.id ?? null}
       WHERE ${version} = 0 OR EXISTS (SELECT 1 FROM piccoli_amici_match_reports WHERE match_id = ${matchId})
       ON CONFLICT (match_id) DO UPDATE SET fields = excluded.fields,
         version = piccoli_amici_match_reports.version + 1, updated_at = now(), has_signatures = false
@@ -1416,7 +1429,7 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
   const clubNames = legacy ? [] : sqlRows<{ name: string }>(await db.execute(sql`
     SELECT name FROM match_referto_club_names WHERE club_id = ${clubId} ORDER BY updated_at DESC LIMIT 50
   `)).map(row => row.name);
-  const details = legacy ? {} : { away: !home, referenceClub, hostClub: home ? referenceClub : match.opponent,
+  const details = legacy ? {} : { template, away: !home, referenceClub, hostClub: home ? referenceClub : match.opponent,
     clubNames, viewer, defaultRegion: home ? place?.region : undefined };
   if (saved) {
     if (saved.model !== model) { res.status(409).json({ error: "La categoria della squadra è cambiata dopo il salvataggio del referto." }); return; }
@@ -1435,6 +1448,7 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
       "Dirigente responsabile": viewer.name, "Numero tessera": viewer.registration,
     });
   }
+  if (!legacy && template) Object.assign(fields, { Regione: template.region, Delegazione: template.delegation });
   if (model === "pulcini" || model === "esordienti") {
     const competition = (match.competition ?? "").toLowerCase();
     if (competition.startsWith("torneo")) fields.Torneo = true;
@@ -1467,6 +1481,7 @@ router.post("/matches/:id/piccoli-amici-referto/signature", requireAuth, schoolM
 router.get("/matches/:id/match-referto", requireAuth, schoolMatchReferto);
 router.put("/matches/:id/match-referto", requireAuth, schoolMatchReferto);
 router.post("/matches/:id/match-referto/signature", requireAuth, schoolMatchReferto);
+router.get("/matches/:id/match-referto/template", requireAuth, schoolMatchReferto);
 
 router.post("/matches/:id/callups", requireAuth, async (req, res): Promise<void> => {
   const matchId = parseRouteIdParam(req.params.id);
@@ -1810,3 +1825,116 @@ router.post("/matches/:id/callups/publish", requireAuth, async (req, res): Promi
 });
 
 export default router;
+
+function secretaryMatchDocuments(req: import("express").Request, res: import("express").Response) {
+  const clubId = req.session.clubId;
+  if (!clubId || !["secretary", "admin", "presidente", "sporting_director"].includes(normalizeSessionRole(req.session.role))) {
+    res.status(403).json({ error: "Accesso riservato alla Segreteria." });
+    return null;
+  }
+  return clubId;
+}
+
+async function sendMatchTemplatePdf(res: import("express").Response, clubId: number, templateId: number) {
+  const [file] = sqlRows<{ pdf: string }>(await db.execute(sql`
+    SELECT encode(pdf, 'base64') AS pdf FROM match_referto_templates WHERE id = ${templateId} AND club_id = ${clubId}
+  `));
+  if (!file) { res.status(404).json({ error: "Modello non trovato." }); return; }
+  res.set({ "Cache-Control": "private, no-store", "Content-Type": "application/pdf", "Content-Disposition": "attachment" });
+  res.end(Buffer.from(file.pdf, "base64"));
+}
+
+router.get("/secretary/match-documents", requireAuth, async (req, res) => {
+  const clubId = secretaryMatchDocuments(req, res);
+  if (!clubId) return;
+  await ensurePiccoliAmiciStorage();
+  const [teams, templates, reports, lineups, seasons] = await Promise.all([
+    db.select({ id: teamsTable.id, name: teamsTable.name, category: teamsTable.category }).from(teamsTable)
+      .where(and(eq(teamsTable.clubId, clubId), eq(teamsTable.clubSection, "scuola_calcio"))).orderBy(asc(teamsTable.name)),
+    db.execute(sql`SELECT t.id, t.name, t.season, t.region, t.delegation,
+        coalesce((SELECT jsonb_agg(a.team_id) FROM match_referto_template_teams a WHERE a.template_id = t.id), '[]'::jsonb) AS "teamIds"
+      FROM match_referto_templates t WHERE t.club_id = ${clubId} ORDER BY id DESC`),
+    db.execute(sql`SELECT m.id, m.opponent, m.date, team.name AS "teamName", r.model, r.fields, r.version,
+        CASE WHEN t.id IS NOT NULL THEN jsonb_build_object('id', t.id, 'name', t.name, 'marks', t.marks, 'pageCount', t.page_count) END AS template,
+        coalesce((SELECT jsonb_agg(s.signature || jsonb_build_object('signedAt', s.signed_at) ORDER BY s.slot)
+          FROM piccoli_amici_match_signatures s WHERE s.match_id = m.id AND s.version = r.version), '[]'::jsonb) AS signatures
+      FROM piccoli_amici_match_reports r JOIN matches m ON m.id = r.match_id
+      LEFT JOIN teams team ON team.id = m.team_id LEFT JOIN match_referto_templates t ON t.id = r.template_id
+      WHERE m.club_id = ${clubId} ORDER BY m.date DESC, m.id DESC`),
+    db.execute(sql`SELECT d.id, d.filename, d.created_at AS "createdAt", m.opponent, m.date, team.name AS "teamName"
+      FROM match_lineup_documents d JOIN matches m ON m.id = d.match_id LEFT JOIN teams team ON team.id = m.team_id
+      WHERE m.club_id = ${clubId} ORDER BY m.date DESC, d.id DESC`),
+    db.execute(sql`SELECT DISTINCT name FROM seasons WHERE club_id = ${clubId} ORDER BY name DESC`),
+  ]);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({ teams: teams.filter(team => matchRefertoModel(team.name, team.category)),
+    templates: sqlRows(templates), reports: sqlRows(reports), lineups: sqlRows(lineups), seasons: sqlRows(seasons) });
+});
+
+router.get("/secretary/match-documents/templates/:id/pdf", requireAuth, async (req, res) => {
+  const clubId = secretaryMatchDocuments(req, res);
+  if (!clubId) return;
+  const id = parseRouteIdParam(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Modello non valido." }); return; }
+  await ensureMatchDocumentsStorage();
+  await sendMatchTemplatePdf(res, clubId, id);
+});
+
+router.get("/secretary/match-documents/lineups/:id/pdf", requireAuth, async (req, res) => {
+  const clubId = secretaryMatchDocuments(req, res);
+  if (!clubId) return;
+  const id = parseRouteIdParam(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Distinta non valida." }); return; }
+  await ensureMatchDocumentsStorage();
+  const [file] = sqlRows<{ pdf: string; filename: string }>(await db.execute(sql`
+    SELECT encode(d.pdf, 'base64') AS pdf, d.filename FROM match_lineup_documents d
+    JOIN matches m ON m.id = d.match_id WHERE d.id = ${id} AND m.club_id = ${clubId}
+  `));
+  if (!file) { res.status(404).json({ error: "Distinta non trovata." }); return; }
+  res.set({ "Cache-Control": "private, no-store", "Content-Type": "application/pdf",
+    "Content-Disposition": `attachment; filename="${file.filename}"` });
+  res.end(Buffer.from(file.pdf, "base64"));
+});
+
+router.post("/secretary/match-documents/templates", requireAuth, async (req, res) => {
+  const clubId = secretaryMatchDocuments(req, res);
+  if (!clubId) return;
+  const { season, region, pageCount, pdf, teamIds } = req.body ?? {};
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const delegation = typeof req.body?.delegation === "string" ? req.body.delegation.trim() : "";
+  const rawMarks: unknown = req.body?.marks;
+  if (!name || name.length > 150 || typeof season !== "string" || !/^\d{4}\/\d{4}$/.test(season) ||
+    typeof region !== "string" || !Object.hasOwn(refertoProvinces, region) || !delegation || delegation.length > 100 ||
+    !Number.isInteger(pageCount) || pageCount < 1 || pageCount > 20 ||
+    typeof pdf !== "string" || pdf.length > 7_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(pdf) ||
+    !Array.isArray(teamIds) || !teamIds.length || teamIds.length > 100 || !teamIds.every(id => Number.isSafeInteger(id) && id > 0) ||
+    !Array.isArray(rawMarks) || !rawMarks.length || rawMarks.length > 280 ||
+    Buffer.from(pdf.slice(0, 12), "base64").subarray(0, 5).toString() !== "%PDF-") {
+    res.status(400).json({ error: "Controlla il PDF, la stagione, le annate e la mappatura." }); return;
+  }
+  const marks = refertoTemplateMarkSchema.array().safeParse(rawMarks);
+  if (!marks.success || marks.data.some(mark => mark.page >= pageCount ||
+    (!refertoTemplateFields.includes(mark.field) && !/^dirigente_[1-9]$/.test(mark.field))) ||
+    !marks.data.some(mark => /^dirigente_[1-9]$/.test(mark.field)) || !marks.data.some(mark => !/^dirigente_/.test(mark.field))) {
+    res.status(400).json({ error: "Mappa almeno un campo e un riquadro di firma del modello." }); return;
+  }
+  const ids = [...new Set<number>(teamIds)];
+  const teams = await db.select({ name: teamsTable.name, category: teamsTable.category }).from(teamsTable)
+    .where(and(eq(teamsTable.clubId, clubId), eq(teamsTable.clubSection, "scuola_calcio"), inArray(teamsTable.id, ids)));
+  if (teams.length !== ids.length || teams.some(team => !matchRefertoModel(team.name, team.category))) {
+    res.status(400).json({ error: "Una delle annate non è disponibile per questo club." }); return;
+  }
+  await ensureMatchDocumentsStorage();
+  const [saved] = sqlRows<{ id: number }>(await db.execute(sql`
+    WITH template AS (
+      INSERT INTO match_referto_templates (club_id, name, season, region, delegation, page_count, marks, pdf)
+      VALUES (${clubId}, ${name}, ${season}, ${region}, ${delegation}, ${pageCount}, ${JSON.stringify(marks.data)}::jsonb, decode(${pdf}, 'base64'))
+      RETURNING id
+    ), assignments AS (
+      INSERT INTO match_referto_template_teams (team_id, season, template_id)
+      SELECT unnest(ARRAY[${sql.join(ids.map(id => sql`${id}::integer`), sql`, `)}]), ${season}, id FROM template
+      ON CONFLICT (team_id, season) DO UPDATE SET template_id = excluded.template_id
+    ) SELECT id FROM template
+  `));
+  res.status(201).json(saved);
+});
