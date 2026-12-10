@@ -1,5 +1,5 @@
-import { PiccoliAmiciReferto } from "@/components/calendar/PiccoliAmiciReferto";
-import { isPiccoliAmici } from "@workspace/api-zod";
+import { SchoolMatchReferto } from "@/components/calendar/PiccoliAmiciReferto";
+import { matchRefertoModel } from "@workspace/api-zod";
 import { PlayerEventRequests, useMatchPlayerEventContext } from "@/components/calendar/PlayerEventRequests";
 import { downloadDocument, readDocumentFile, type DocumentFileData } from "@/lib/document-files";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
@@ -1888,6 +1888,7 @@ function MatchCard({
     }catch(error){toast({title:(error as Error).message,variant:"destructive"});}
   }
   const matchFormat = matchFormatForTeam(matchSection, teamName, teamCategory);
+  const refertoModel = matchSection === "scuola_calcio" ? matchRefertoModel(teamName, teamCategory) : null;
   const isFriendlyMatch = matchPhase(match) === "amichevoli";
   const autoReserveRuleEnabled = matchFormat !== "11v11";
   const timelineView = match.__timelineView ?? "standard";
@@ -3774,8 +3775,8 @@ function MatchCard({
         </section>}
         {workspace && <h2 className="text-xl font-semibold">Resoconto</h2>}
         {/* Post-match notes */}
-        {callupViewer.role === "coach" && canManageMatchPlan && isPiccoliAmici(teamName, teamCategory) &&
-          <PiccoliAmiciReferto key={match.id} matchId={match.id} />}
+        {callupViewer.role === "coach" && canManageMatchPlan && refertoModel &&
+          <SchoolMatchReferto key={`${match.id}:${refertoModel}`} matchId={match.id} model={refertoModel} />}
         {!logisticsOnly&&(canEditPostNotes || isPast || hasPostNotes) && (
           <div className="pt-2 border-t border-border/40">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">

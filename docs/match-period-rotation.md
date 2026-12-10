@@ -174,3 +174,9 @@ Il referto usa un salvataggio proprio, con controllo di versione per evitare sov
 Dopo aver salvato, lo staff assegnato apre **Firme e approvazioni** e passa il dispositivo al firmatario. L’accompagnatore indica nome, numero di tessera o matricola e società rappresentata. Il dirigente arbitro può lasciare vuota la società. Dopo aver letto il referto, il firmatario traccia la firma con dito o mouse e conferma l’approvazione della versione mostrata.
 
 Il PDF riporta il tratto nei riquadri originali e aggiunge il registro con ruolo, nome, tessera, società, data e ora. Il server conserva il tratto, i dati dichiarati dal firmatario, l’utenza che ha raccolto la firma e una copia dei campi della versione approvata. Il salvataggio di una nuova versione lascia le firme precedenti nello storico. La raccolta è in presenza sul dispositivo di una persona autorizzata.
+
+### Referti Primi Calci, Pulcini ed Esordienti
+
+I tre modelli SGS Toscana sono disponibili nei medesimi percorsi di Piccoli Amici. Nel dettaglio convocazione dell’Area Dirigenti si trovano sotto **Note post-partita**. La categoria dell’annata determina il modello e i campi disponibili. I referti Primi Calci prevedono la terza società nel caso futsal. I modelli Pulcini ed Esordienti includono le valutazioni per squadra, le note Green Card e gli spazi di firma dei due tecnici da usare in caso di Green Card.
+
+La scheda salva i dati condivisi tra gli incaricati dell’annata. L’esportazione compila le due pagine originali della categoria e, quando sono presenti firme, aggiunge il registro di approvazione. La firma usa il medesimo riquadro touch, con nome, tessera, società e ruolo associati alla versione firmata.

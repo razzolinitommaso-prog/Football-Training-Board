@@ -294,7 +294,52 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.deepEqual(audit, [{ fields_snapshot: fields, recorded_by: 1 }]);
       const neutral = await sign(coach, { ...signature, slot: 7, club: "", version: 2 });
       assert.equal(neutral.status, 201);
-      console.log("PASS Piccoli Amici report: team permissions, timezone defaults, validation, shared save and conflict");
+      await pg.exec(`
+        INSERT INTO teams(id,club_id,name,club_section,category) VALUES
+          (14,1,'Pulcini 1° anno','scuola_calcio','Pulcini'),(15,1,'Esordienti 2° anno','scuola_calcio','Esordienti');
+        INSERT INTO matches(id,club_id,team_id,opponent,date,location,home_away,competition) VALUES
+          (703,1,14,'Ospite test','2026-12-10T09:30:00Z','Campo test','home','Torneo'),
+          (704,1,15,'Ospite test','2026-12-10T09:30:00Z','Campo test','away','Amichevole');
+        INSERT INTO team_staff_assignments(id,club_id,user_id,team_id,role) VALUES
+          (4,1,1,14,'team_manager'),(5,1,3,14,'coach'),(6,1,1,15,'team_manager'),(7,1,3,15,'coach'),(8,1,3,11,'coach');
+      `);
+      for (const [id, modelFields, tech] of [
+        [702, { "Modalità 4c4": true, "Società 3 - Calciatori": "4" }, false],
+        [703, { "Modalità 7c7": true, "Società 2 - Comportamento Pubblico": "4" }, true],
+        [704, { "Modalità 9c9": true, "Società 1 - Time out": true }, true],
+      ]) {
+        const url = `/matches/${id}/match-referto`;
+        const opened = await call(url, coach);
+        assert.equal(opened.status, 200, JSON.stringify(opened.data));
+        assert.equal(opened.data.fields.Luogo, "Campo test");
+        if (id === 703) {
+          assert.equal(opened.data.fields.Torneo, true);
+          assert.equal(opened.data.fields["1° anno"], true);
+        }
+        if (id === 704) {
+          assert.equal(opened.data.fields.Amichevole, true);
+          assert.equal(opened.data.fields["2° anno"], true);
+        }
+        const updated = { ...opened.data.fields, ...modelFields };
+        const doRequest = async (target, method, data, headers = coach) => {
+          const result = await fetch(base + target, {
+            method, headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(data),
+          });
+          return { status: result.status, data: await result.json() };
+        };
+        assert.equal((await doRequest(url, "PUT", { version: 0, fields: { ...updated, "Modalità 2c2": true } })).status, 400);
+        const saved = await doRequest(url, "PUT", { version: 0, fields: updated });
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+        const technician = await doRequest(url + "/signature", "POST", { ...signature, slot: 8 }, manager);
+        assert.equal(technician.status, tech ? 201 : 400, JSON.stringify(technician.data));
+        const signed = await doRequest(url + "/signature", "POST", { ...signature, slot: 1 }, manager);
+        assert.equal(signed.status, 201, JSON.stringify(signed.data));
+        const after = await call(url, coach);
+        assert.deepEqual(after.data.fields, updated);
+        assert.deepEqual(after.data.signatures.map(person => person.slot), tech ? [1, 8] : [1]);
+        assert.equal((await call(url, { ...manager, "x-user": "2" })).status, 403);
+      }
+      console.log("PASS school match reports: four category templates, validations, staff permissions and versioned signatures");
       return;
     }
 

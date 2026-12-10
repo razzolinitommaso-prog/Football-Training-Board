@@ -1,8 +1,9 @@
 import { PiccoliAmiciSignaturePad } from "./PiccoliAmiciSignaturePad";
 import { useId, useState } from "react";
 import {
-  isPiccoliAmiciCheck, piccoliAmiciCounts, piccoliAmiciLevels, piccoliAmiciMatchFields,
-  piccoliAmiciNotes, piccoliAmiciSignatories, type PiccoliAmiciFields,
+  matchRefertoInputKind, matchRefertoGroups, matchRefertoLabels, refertoSignerSlots, refertoTeamCount,
+  piccoliAmiciCounts, piccoliAmiciLevels, piccoliAmiciMatchFields,
+  piccoliAmiciNotes, type MatchRefertoModel, type PiccoliAmiciFields,
   type PiccoliAmiciSignature, type PiccoliAmiciSignatureInput,
 } from "@workspace/api-zod";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ const labels: Record<string, string> = {
 };
 
 async function requestReferto<T>(matchId: number, method: "GET" | "PUT" | "POST" = "GET", data?: object): Promise<T> {
-  const url = withApi(`/api/matches/${matchId}/piccoli-amici-referto${method === "POST" ? "/signature" : ""}`);
+  const url = withApi(`/api/matches/${matchId}/match-referto${method === "POST" ? "/signature" : ""}`);
   const headers = data ? { "Content-Type": "application/json" } : undefined;
   const response = await fetch(url, {
     method,
@@ -32,7 +33,7 @@ async function requestReferto<T>(matchId: number, method: "GET" | "PUT" | "POST"
   return result;
 }
 
-export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
+export function SchoolMatchReferto({ matchId, model }: { matchId: number; model: MatchRefertoModel }) {
   const id = useId();
   const [draft, setDraft] = useState<Referto | null>(null);
   const [signatureSlot, setSignatureSlot] = useState<number | null>(null);
@@ -72,15 +73,15 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
             }
           }
           let pdf: Blob;
-          if (report.signatures.length && !dirty) {
-            const { buildSignedPiccoliAmiciPdf } = await import("@/lib/signed-piccoli-amici-pdf");
-            pdf = await buildSignedPiccoliAmiciPdf(matchId, report.version, report.fields, report.signatures);
+          if (model !== "piccoli-amici" || (report.signatures.length && !dirty)) {
+            const { buildSchoolRefertoPdf } = await import("@/lib/signed-piccoli-amici-pdf");
+            pdf = await buildSchoolRefertoPdf(model, matchId, report.version, report.fields, dirty ? [] : report.signatures);
           } else {
             const { buildPiccoliAmiciPdf } = await import("@/lib/piccoli-amici-pdf");
             pdf = await buildPiccoliAmiciPdf(report.fields);
           }
           if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
-          await downloadExport(pdf, `referto-piccoli-amici-${matchId}.pdf`);
+          await downloadExport(pdf, `referto-${model}-${matchId}.pdf`);
         }
       }
     } catch (cause) {
@@ -119,7 +120,16 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
       setSignatureSlot(null);
       setMessage("");
     }
-    return isPiccoliAmiciCheck(name)
+    const kind = matchRefertoInputKind(name);
+    if (kind === "rating") return <label key={name} className="block min-w-0 space-y-1 text-sm">
+      <span>{label}</span>
+      <select className="h-9 w-full rounded-md border bg-background px-2" value={typeof value === "string" ? value : ""}
+        onChange={event => change(event.target.value)}>
+        <option value="">Scegli una valutazione</option>
+        {["Non sufficiente", "Sufficiente", "Buono", "Ottimo"].map((rating, index) => <option key={rating} value={index + 1}>{index + 1} · {rating}</option>)}
+      </select>
+    </label>;
+    return kind === "check"
       ? <label key={name} className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox"
           checked={value === true} onChange={event => change(event.target.checked)} />{label}</label>
       : <label key={name} htmlFor={inputId} className="block min-w-0 space-y-1 text-sm">
@@ -130,7 +140,7 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
   }
 
   return <section className="my-3 min-w-0 space-y-3 rounded-lg border bg-card p-3" aria-labelledby={id}>
-    <h3 id={id} className="font-semibold">Referto gara · Piccoli Amici</h3>
+    <h3 id={id} className="font-semibold">Referto gara · {matchRefertoLabels[model]}</h3>
     <aside className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm" aria-labelledby={id + "-approvazione"}>
       <h4 id={id + "-approvazione"} className="font-semibold">Come firmare da mobile</h4>
       <ol className="list-decimal space-y-1 pl-5">
@@ -144,6 +154,7 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
       onClick={() => void run("open")}>Apri referto</Button>}
     {draft && <>
       <fieldset disabled={pending} className="min-w-0 space-y-3">
+        {model === "piccoli-amici" ? <>
         <details open className="rounded-md border p-2">
           <DisclosureSummary className="text-sm font-medium">Dati della gara</DisclosureSummary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{piccoliAmiciMatchFields.map(name => field(name))}</div>
@@ -165,15 +176,25 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
             {piccoliAmiciNotes.map((name, index) => field(name, `Nota ${index + 1}`))}
           </div>
         </details>
+        </> : matchRefertoGroups(model).map((group, index) => <details key={group.label} open={index === 0} className="rounded-md border p-2">
+          <DisclosureSummary className="text-sm font-medium">{group.label}</DisclosureSummary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {group.fields.map(name => field(name,
+              name.startsWith("nota_") ? `Nota ${name.slice(5)}` :
+                model === "esordienti" && name === "Dirigente responsabile" ? "Tecnico o dirigente arbitro" :
+                model === "primi-calci" && name === "Società 3" ? "Società 3 (solo futsal)" :
+                undefined))}
+          </div>
+        </details>)}
         <details className="rounded-md border p-2">
           <DisclosureSummary className="text-sm font-medium">Firme e approvazioni · {draft.signatures.length} registrate</DisclosureSummary>
           <div className="mt-2 space-y-2">
             {(dirty || draft.version === 0) && <p className="text-sm text-muted-foreground">Salva il referto prima di raccogliere le firme.</p>}
-            {piccoliAmiciSignatories.map((name, index) => {
-              const slot = index + 1;
+            {refertoSignerSlots(model).map(slot => {
+              const name = `dirigente_${slot}`;
               const signed = draft.signatures.find(item => item.slot === slot);
-              const label = slot === 7 ? "Dirigente arbitro" : `Dirigente società ${slot}`;
-              const clubs = [...new Set([1, 2, 3, 4].map(number => String(draft.fields[`Società ${number}`] ?? "").trim()).filter(Boolean))];
+              const label = slot === 7 ? "Dirigente arbitro" : slot >= 8 ? `Tecnico squadra ${slot - 7} · solo Green Card` : `Dirigente società ${slot}`;
+              const clubs = [...new Set(Array.from({ length: refertoTeamCount(model) }, (_, index) => String(draft.fields[`Società ${index + 1}`] ?? "").trim()).filter(Boolean))];
               return <div key={name} className="space-y-2 rounded-md border p-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm">
@@ -188,7 +209,7 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
                     onClick={() => setSignatureSlot(slot)}>Firma referto</Button>}
                 </div>
                 {signatureSlot === slot && <PiccoliAmiciSignaturePad slot={slot} version={draft.version}
-                  defaultName={String(draft.fields[name] ?? "")} defaultClub={String(draft.fields[`Società ${slot}`] ?? "")}
+                  defaultName={String(draft.fields[name] ?? "")} defaultClub={String(draft.fields[`Società ${slot >= 8 ? slot - 7 : slot}`] ?? "")}
                   clubs={clubs} pending={pending} onSign={value => void sign(value)} onCancel={() => setSignatureSlot(null)} />}
               </div>;
             })}

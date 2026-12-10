@@ -32,7 +32,7 @@ export const piccoliAmiciFieldsSchema = z.strictObject(Object.fromEntries(piccol
 const signaturePoint = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
 export const piccoliAmiciSignatureSchema = z.strictObject({
   version: z.number().int().min(1).max(2147483647),
-  slot: z.number().int().min(1).max(7),
+  slot: z.number().int().min(1).max(9),
   name: z.string().trim().min(2).max(90),
   registration: z.string().trim().min(1).max(35),
   club: z.string().trim().max(100),
@@ -55,5 +55,78 @@ export const piccoliAmiciSignatureSchema = z.strictObject({
 export type PiccoliAmiciSignatureInput = z.infer<typeof piccoliAmiciSignatureSchema>;
 export type PiccoliAmiciSignature = PiccoliAmiciSignatureInput & { signedAt: string };
 export function piccoliAmiciSignerRole(slot: number) {
-  return slot === 7 ? "Dirigente arbitro" : "Dirigente accompagnatore";
+  return slot === 7 ? "Dirigente arbitro" : slot >= 8 ? "Tecnico" : "Dirigente accompagnatore";
+}
+
+export const matchRefertoLabels = {
+  "piccoli-amici": "Piccoli Amici",
+  "primi-calci": "Primi Calci",
+  pulcini: "Pulcini",
+  esordienti: "Esordienti",
+};
+export type MatchRefertoModel = keyof typeof matchRefertoLabels;
+
+export function matchRefertoModel(name?: string | null, category?: string | null): MatchRefertoModel | null {
+  const values = [category, name];
+  for (const value of values) {
+    if (!value) continue;
+    if (isPiccoliAmici(value)) return "piccoli-amici";
+    if (/\bprimi[\s_-]+calci\b|\bu\s*[89]\b/i.test(value)) return "primi-calci";
+    if (/\bpulcini\b|\bu\s*1[01]\b/i.test(value)) return "pulcini";
+    if (/\besordienti\b|\bu\s*1[23]\b/i.test(value)) return "esordienti";
+  }
+  return null;
+}
+
+export const hasRefertoEvaluations = (model: MatchRefertoModel) => model === "pulcini" || model === "esordienti";
+export const refertoTeamCount = (model: MatchRefertoModel) => model === "piccoli-amici" ? 4 : model === "primi-calci" ? 3 : 2;
+export const refertoSignerSlots = (model: MatchRefertoModel) => hasRefertoEvaluations(model) ? [1, 2, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7];
+export const refertoBehaviour = ["Calciatori", "Tecnici e dirigenti", "Pubblico"];
+export const refertoVariants = ["Misti", "1° anno", "2° anno"];
+export const refertoCompetitionTypes = ["Amichevole", "Torneo"];
+export const refertoExtraActivities = ["Proposte pre-gara", "Multipartite", "4° tempo di gioco"];
+
+export function refertoGameModes(model: MatchRefertoModel) {
+  switch (model) {
+    case "piccoli-amici": return ["3c3", "2c2"];
+    case "primi-calci": return ["5c5", "4c4", "5c5 futsal"];
+    case "pulcini": return ["7c7", "5c5 futsal"];
+    case "esordienti": return ["9c9", "5c5 futsal"];
+  }
+}
+
+export function matchRefertoGroups(model: Exclude<MatchRefertoModel, "piccoli-amici">) {
+  const evaluations = hasRefertoEvaluations(model);
+  return [
+    { label: "Dati della gara", fields: [
+      ...piccoliAmiciMatchFields.slice(0, model === "esordienti" ? 10 : 11),
+      ...(evaluations ? [...refertoVariants, ...refertoCompetitionTypes, "Girone"] : []),
+      ...refertoGameModes(model).map(mode => "Modalità " + mode),
+    ] },
+    { label: "Attività", fields: [...refertoExtraActivities, evaluations ? "Tipo di gioco futsal" : "Descrizione pre-gara"] },
+    ...Array.from({ length: refertoTeamCount(model) }, (_, index) => {
+      const prefix = `Società ${index + 1}`;
+      return { label: prefix, fields: [prefix, ...piccoliAmiciLevels.map(level => prefix + " - " + level),
+        ...(evaluations ? ["Time out", "Giovani calciatrici", "Calciatrici", ...refertoBehaviour.map(value => "Comportamento " + value)]
+          : ["Calciatori", "Calciatrici"]).map(value => prefix + " - " + value)] };
+    }),
+    { label: evaluations ? "Fair Play, Green Card e note disciplinari" : "Fair Play e note disciplinari",
+      fields: ["terzo_tempo_fair_play", ...piccoliAmiciNotes] },
+  ];
+}
+
+export function matchRefertoInputKind(field: string) {
+  if (field.includes(" - Comportamento ")) return "rating";
+  if (isPiccoliAmiciCheck(field) || field.startsWith("Modalità ") || field.endsWith(" - Time out") ||
+    field.endsWith(" - Giovani calciatrici") || [...refertoVariants, ...refertoCompetitionTypes, ...refertoExtraActivities].includes(field)) return "check";
+  return "text";
+}
+
+export function matchRefertoFieldsSchema(model: MatchRefertoModel) {
+  if (model === "piccoli-amici") return piccoliAmiciFieldsSchema;
+  const fields = matchRefertoGroups(model).flatMap(group => group.fields);
+  return z.strictObject(Object.fromEntries(fields.map(field => {
+    const kind = matchRefertoInputKind(field);
+    return [field, (kind === "check" ? z.boolean() : kind === "rating" ? z.enum(["", "1", "2", "3", "4"]) : z.string().max(250)).optional()];
+  })));
 }
