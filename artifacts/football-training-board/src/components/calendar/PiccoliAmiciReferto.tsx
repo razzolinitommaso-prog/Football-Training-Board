@@ -2,6 +2,8 @@ import { PiccoliAmiciSignaturePad } from "./PiccoliAmiciSignaturePad";
 import { useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
+  refertoProvince,
+  refertoProvinces,
   matchRefertoInputKind,
   matchRefertoGroups,
   matchRefertoLabels,
@@ -27,6 +29,12 @@ type Referto = {
   fields: PiccoliAmiciFields;
   version: number;
   signatures: PiccoliAmiciSignature[];
+  away?: boolean;
+  referenceClub?: string;
+  hostClub?: string;
+  clubNames?: string[];
+  defaultRegion?: string;
+  viewer?: { name: string; registration: string; club: string; slot: number } | null;
 };
 const labels: Record<string, string> = {
   terzo_tempo_fair_play: "Terzo tempo Fair Play",
@@ -34,7 +42,7 @@ const labels: Record<string, string> = {
   A: "Qualifica non nota",
 };
 
-const scheduleFields = new Set(["Giorno", "Mese", "Anno", "Luogo", "Ora inizio", "Ora fine"]);
+const scheduleFields = new Set(["Giorno", "Mese", "Anno", "Luogo", "Ora inizio", "Ora fine", "Delegazione", "Società responsabile"]);
 
 async function requestReferto<T>(matchId: number, method: "GET" | "PUT" | "POST" = "GET", data?: object): Promise<T> {
   const url = withApi(`/api/matches/${matchId}/match-referto${method === "POST" ? "/signature" : ""}`);
@@ -63,6 +71,8 @@ export function SchoolMatchReferto({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<Referto | null>(null);
+  const [addingClub, setAddingClub] = useState(false);
+  const [rememberClub, setRememberClub] = useState(true);
   const [tab, setTab] = useState<"gara" | "squadre" | "firme">("gara");
   const openTrigger = useRef<HTMLButtonElement>(null);
   const [signatureSlot, setSignatureSlot] = useState<number | null>(null);
@@ -82,6 +92,8 @@ export function SchoolMatchReferto({
         const report = await requestReferto<Referto>(matchId);
         if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
         setTab("gara");
+        setAddingClub(false);
+        setRememberClub(true);
         setDraft(report);
       } else if (draft) {
         if (action === "save") {
@@ -96,8 +108,12 @@ export function SchoolMatchReferto({
             version: draft.version,
             fields: draft.fields,
             replaceSigned: draft.signatures.length > 0,
+            rememberResponsibleClub: addingClub && rememberClub,
           });
-          setDraft({ ...draft, version: saved.version, signatures: [] });
+          const remembered = addingClub && rememberClub ? String(draft.fields["Società responsabile"] ?? "").trim() : "";
+          setDraft({ ...draft, version: saved.version, signatures: [],
+            clubNames: remembered ? [...new Set([...(draft.clubNames ?? []), remembered])] : draft.clubNames });
+          if (remembered) setAddingClub(false);
           setSignatureSlot(null);
           setDirty(false);
           setMessage("Referto salvato.");
@@ -244,6 +260,13 @@ export function SchoolMatchReferto({
       ? `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
       : "";
   const details = model === "piccoli-amici" ? piccoliAmiciMatchFields : matchRefertoGroups(model)[0].fields;
+  const delegation = String(draft?.fields.Delegazione ?? "");
+  const region = String(draft?.fields.Regione ?? (refertoProvince(delegation)?.region ?? draft?.defaultRegion ?? ""));
+  const provinces = Object.values(refertoProvinces[region] ?? {});
+  const responsible = String(draft?.fields["Società responsabile"] ?? "");
+  const clubOptions = [...new Set([draft?.hostClub, draft?.referenceClub, ...(draft?.clubNames ?? []), addingClub ? "" : responsible].filter(Boolean))] as string[];
+  const viewerSigner = draft?.viewer && draft.viewer.slot === signatureSlot ? draft.viewer : null;
+  const catalogSelect = "min-h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm";
   const tabs = [
     { id: "gara", title: "Gara" },
     { id: "squadre", title: "Squadre e note" },
@@ -329,11 +352,65 @@ export function SchoolMatchReferto({
                   {field("Ora fine", "Fine", "time")}
                 </div>
                 {field("Luogo")}
+                {draft.away && <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+                  In trasferta il referto è a cura della società ospitante. Puoi comunque compilare questa scheda.
+                </p>}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block min-w-0 space-y-1 text-sm font-medium">
+                    <span>Regione</span>
+                    <select className={catalogSelect} value={region}
+                      onChange={event => changeFields({ Regione: event.target.value, Delegazione: "" })}>
+                      <option value="">Scegli regione</option>
+                      {Object.keys(refertoProvinces).map(name => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                  <label className="block min-w-0 space-y-1 text-sm font-medium">
+                    <span>Delegazione</span>
+                    <select className={catalogSelect} value={delegation} disabled={!region && !delegation}
+                      onChange={event => changeFields({ Regione: region, Delegazione: event.target.value })}>
+                      <option value="">Scegli delegazione</option>
+                      {delegation && !provinces.includes(delegation) && <option>{delegation}</option>}
+                      {provinces.map(name => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                </div>
+                {region && region !== "Toscana" && <p className="text-sm text-muted-foreground">
+                  La delegazione segue la regione scelta. Il modello PDF disponibile è quello SGS Toscana.
+                </p>}
+                <div className="space-y-2">
+                  <label className="block min-w-0 space-y-1 text-sm font-medium">
+                    <span>Società responsabile</span>
+                    <select className={catalogSelect} value={addingClub ? "__add__" : responsible}
+                      onChange={event => {
+                        const value = event.target.value;
+                        setAddingClub(value === "__add__");
+                        setRememberClub(true);
+                        changeFields({ "Società responsabile": value === "__add__" ? "" : value });
+                      }}>
+                      <option value="">Scegli società</option>
+                      {clubOptions.map(name => <option key={name}>{name}</option>)}
+                      <option value="__add__">Aggiungi società</option>
+                    </select>
+                  </label>
+                  {addingClub && <>
+                    {field("Società responsabile", "Nome della società")}
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={rememberClub} onChange={event => setRememberClub(event.target.checked)} />
+                      Ricorda per i prossimi referti
+                    </label>
+                  </>}
+                </div>
                 <details className="border-y py-2">
                   <DisclosureSummary className="text-sm font-medium">
                     Dati federali e modalità di gioco
                   </DisclosureSummary>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {draft.viewer && model === "esordienti" && <div className="sm:col-span-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => changeFields({
+                        "Dirigente responsabile": draft.viewer!.name,
+                        "Numero tessera": draft.viewer!.registration,
+                      })}>Usa i miei dati se arbitro la gara</Button>
+                    </div>}
                     {details
                       .filter((name) => !scheduleFields.has(name))
                       .map((name) =>
@@ -502,9 +579,11 @@ export function SchoolMatchReferto({
                     key={signatureSlot}
                     slot={signatureSlot}
                     version={draft.version}
-                    defaultName={String(draft.fields[`dirigente_${signatureSlot}`] ?? "")}
+                    defaultName={String(draft.fields[`dirigente_${signatureSlot}`] || viewerSigner?.name || "")}
+                    defaultRegistration={viewerSigner?.registration}
                     defaultClub={String(
-                      draft.fields[`Società ${signatureSlot >= 8 ? signatureSlot - 7 : signatureSlot}`] ?? "",
+                      (viewerSigner && !draft.away ? responsible : "") || viewerSigner?.club ||
+                      draft.fields[`Società ${signatureSlot >= 8 ? signatureSlot - 7 : signatureSlot}`] || "",
                     )}
                     clubs={signingClubs}
                     pending={pending}

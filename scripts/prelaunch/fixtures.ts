@@ -160,8 +160,10 @@ export async function mockResponse(
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
   if (scenario === "manager-documents" && p === "/api/matches/901/match-referto" && init?.method === "PUT") {
-    const { fields } = JSON.parse(String(init.body));
-    return fields.Giorno === "13" && fields.Mese === "12" && fields.Anno === "2020"
+    const { fields, rememberResponsibleClub } = JSON.parse(String(init.body));
+    return fields.Giorno === "13" && fields.Mese === "12" && fields.Anno === "2020" &&
+      fields.Regione === "Toscana" && fields.Delegazione === "Firenze" &&
+      fields["Società responsabile"] === "FCD BORGO SAN LORENZO" && rememberResponsibleClub === true
       ? Response.json({ version: 2 })
       : Response.json({ error: "Data non aggiornata" }, { status: 400 });
   }
@@ -462,7 +464,9 @@ export async function mockResponse(
     };
   else if (initialScenario === "manager-documents" && p === "/api/matches/901/match-referto")
     value = { fields: { "Società 1": "Club di collaudo", "Società 2": "Ospite di collaudo",
-      Giorno: "10", Mese: "12", Anno: "2020", "Ora inizio": "10:00", "Ora fine": "11:00" }, version: 1, signatures: [] };
+      Giorno: "10", Mese: "12", Anno: "2020", "Ora inizio": "10:00", "Ora fine": "11:00" }, version: 1, signatures: [],
+      hostClub: "Club di collaudo", referenceClub: "Club di collaudo",
+      viewer: { slot: 1, name: "Dirigente Collaudo", registration: "00042", club: "Club di collaudo" } };
   else if (p.includes("dirigenti/overview"))
     value = {
       teams: [team],

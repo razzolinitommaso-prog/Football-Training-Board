@@ -1,4 +1,4 @@
-import { matchRefertoModel, matchRefertoFieldsSchema, refertoSignerSlots, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature, type MatchRefertoModel } from "@workspace/api-zod";
+import { matchRefertoModel, matchRefertoFieldsSchema, refertoSignerSlots, refertoProvince, refertoProvinces, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature, type MatchRefertoModel } from "@workspace/api-zod";
 import { ensurePlayerLoans, matchLoanBlocks } from "../lib/player-loans";
 import { isArchivedPlayer, matchReportScore, matchReportScoreError } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
@@ -1284,6 +1284,14 @@ function ensurePiccoliAmiciStorage() {
     )
   `)).then(() => db.execute(sql`
     ALTER TABLE piccoli_amici_match_signatures DROP CONSTRAINT IF EXISTS piccoli_amici_match_signatures_slot_check
+  `)).then(() => db.execute(sql`
+    CREATE TABLE IF NOT EXISTS match_referto_club_names (
+      club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+      search_name text NOT NULL,
+      name text NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (club_id, search_name)
+    )
   `)).catch(error => {
     piccoliAmiciStorage = undefined;
     throw error;
@@ -1301,18 +1309,22 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
   if (!Number.isSafeInteger(matchId) || matchId <= 0) {
     res.status(400).json({ error: "Partita non valida." }); return;
   }
-  const [entry] = await db.select({ match: matchesTable, team: teamsTable, clubName: clubsTable.name })
+  const [entry] = await db.select({ match: matchesTable, team: teamsTable, clubName: clubsTable.name,
+    officialName: clubsTable.legalName, legalProvince: clubsTable.legalProvince, operationalProvince: clubsTable.operationalProvince })
     .from(matchesTable)
     .innerJoin(teamsTable, and(eq(teamsTable.id, matchesTable.teamId), eq(teamsTable.clubId, clubId)))
     .innerJoin(clubsTable, eq(clubsTable.id, matchesTable.clubId))
     .where(and(eq(matchesTable.id, matchId), eq(matchesTable.clubId, clubId)));
   const model = matchRefertoModel(entry?.team.name, entry?.team.category);
-  if (!entry || !model || entry.team.clubSection !== "scuola_calcio" || (req.path.includes("/piccoli-amici-referto") && model !== "piccoli-amici")) {
+  const legacy = req.path.includes("/piccoli-amici-referto");
+  if (!entry || !model || entry.team.clubSection !== "scuola_calcio" || (legacy && model !== "piccoli-amici")) {
     res.status(404).json({ error: "Referto Scuola Calcio non disponibile per questa partita." }); return;
   }
   const sections = await resolveAllowedClubSections(req, undefined);
-  const [membership] = await db.select({ sections: clubMembershipsTable.clubSection })
-    .from(clubMembershipsTable).where(and(eq(clubMembershipsTable.clubId, clubId),
+  const [membership] = await db.select({ sections: clubMembershipsTable.clubSection, registration: clubMembershipsTable.registrationNumber,
+    firstName: usersTable.firstName, lastName: usersTable.lastName })
+    .from(clubMembershipsTable).innerJoin(usersTable, eq(usersTable.id, clubMembershipsTable.userId))
+    .where(and(eq(clubMembershipsTable.clubId, clubId),
       eq(clubMembershipsTable.userId, userId), eq(clubMembershipsTable.role, role))).limit(1);
   if (!membership?.sections.some(section => section.replace(/-/g, "_") === entry.team.clubSection)
     || (sections && !sections.includes(entry.team.clubSection))
@@ -1352,11 +1364,15 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
     const fields = matchRefertoFieldsSchema(model).safeParse(req.body?.fields);
     const version = req.body?.version;
     const replaceSigned = req.body?.replaceSigned === true;
-    if (!fields.success || !Number.isSafeInteger(version) || version < 0 || version >= 2147483647) {
+    const region = fields.data?.Regione;
+    if (!fields.success || (region && (typeof region !== "string" || !Object.hasOwn(refertoProvinces, region))) || !Number.isSafeInteger(version) || version < 0 || version >= 2147483647) {
       res.status(400).json({ error: "Controlla i campi del referto." }); return;
     }
     await ensurePiccoliAmiciStorage();
+    const name = fields.data["Società responsabile"];
+    const remembered = !legacy && req.body?.rememberResponsibleClub === true && typeof name === "string" ? name.trim() : "";
     const [saved] = sqlRows<{ version: number }>(await db.execute(sql`
+      WITH saved AS (
       INSERT INTO piccoli_amici_match_reports (match_id, fields, version, model)
       SELECT ${matchId}, ${JSON.stringify(fields.data)}::jsonb, 1, ${model}
       WHERE ${version} = 0 OR EXISTS (SELECT 1 FROM piccoli_amici_match_reports WHERE match_id = ${matchId})
@@ -1365,6 +1381,12 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
       WHERE piccoli_amici_match_reports.version = ${version} AND piccoli_amici_match_reports.model = ${model}
         AND (${replaceSigned} OR NOT piccoli_amici_match_reports.has_signatures)
       RETURNING version
+      ), remembered_name AS (
+        INSERT INTO match_referto_club_names (club_id, search_name, name)
+        SELECT ${clubId}, lower(${remembered}), ${remembered} FROM saved WHERE ${remembered} <> ''
+        ON CONFLICT (club_id, search_name) DO UPDATE SET name = excluded.name, updated_at = now()
+      )
+      SELECT version FROM saved
     `));
     if (!saved) {
       res.status(409).json({ error: "Il referto è stato aggiornato da un altro utente. Riaprilo per vedere la versione salvata." }); return;
@@ -1381,18 +1403,38 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
     ), '[]'::jsonb) AS signatures
     FROM piccoli_amici_match_reports report WHERE report.match_id = ${matchId}
   `));
-  if (saved) {
-    if (saved.model !== model) { res.status(409).json({ error: "La categoria della squadra è cambiata dopo il salvataggio del referto." }); return; }
-    res.json({ fields: saved.fields, version: saved.version, signatures: saved.signatures }); return;
-  }
   const { match, clubName } = entry;
   const home = match.homeAway === "home";
+  const referenceClub = entry.officialName?.trim() || clubName;
+  const place = refertoProvince(entry.operationalProvince) ?? refertoProvince(entry.legalProvince);
+  const viewer = role === "team_manager" ? {
+    name: [membership.firstName, membership.lastName].filter(Boolean).join(" "),
+    registration: membership.registration ?? "",
+    club: referenceClub,
+    slot: home ? 1 : 2,
+  } : null;
+  const clubNames = legacy ? [] : sqlRows<{ name: string }>(await db.execute(sql`
+    SELECT name FROM match_referto_club_names WHERE club_id = ${clubId} ORDER BY updated_at DESC LIMIT 50
+  `)).map(row => row.name);
+  const details = legacy ? {} : { away: !home, referenceClub, hostClub: home ? referenceClub : match.opponent,
+    clubNames, viewer, defaultRegion: home ? place?.region : undefined };
+  if (saved) {
+    if (saved.model !== model) { res.status(409).json({ error: "La categoria della squadra è cambiata dopo il salvataggio del referto." }); return; }
+    res.json({ fields: saved.fields, version: saved.version, signatures: saved.signatures, ...details }); return;
+  }
   const fields: PiccoliAmiciFields = {
     Luogo: match.location ?? "",
     "Società 1": home ? clubName : match.opponent,
     "Società 2": home ? match.opponent : clubName,
   };
-  if (home && model !== "esordienti") fields["Società responsabile"] = clubName;
+  if (legacy && home && model !== "esordienti") fields["Società responsabile"] = clubName;
+  if (!legacy) {
+    fields["Società responsabile"] = home ? referenceClub : match.opponent;
+    if (home && place) Object.assign(fields, { Regione: place.region, Delegazione: place.province });
+    if (home && viewer && model !== "esordienti") Object.assign(fields, {
+      "Dirigente responsabile": viewer.name, "Numero tessera": viewer.registration,
+    });
+  }
   if (model === "pulcini" || model === "esordienti") {
     const competition = (match.competition ?? "").toLowerCase();
     if (competition.startsWith("torneo")) fields.Torneo = true;
@@ -1416,7 +1458,7 @@ const schoolMatchReferto: import("express").RequestHandler = async (req, res): P
     const first = report.data.periods[0].minutes;
     if (report.data.periods.every(period => period.minutes === first)) fields["Minuti per tempo"] = String(first);
   }
-  res.json({ fields, version: 0, signatures: [] });
+  res.json({ fields, version: 0, signatures: [], ...details });
 };
 
 router.get("/matches/:id/piccoli-amici-referto", requireAuth, schoolMatchReferto);

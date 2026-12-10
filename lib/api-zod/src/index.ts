@@ -50,3 +50,4 @@ export * from "./unavailable-alert-access";
 export * from "./training-guidelines";
 export * from "./team-display-order";
 export * from "./piccoli-amici-referto";
+export * from "./referto-provinces";

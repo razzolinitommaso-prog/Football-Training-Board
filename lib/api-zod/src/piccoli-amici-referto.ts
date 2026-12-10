@@ -25,7 +25,7 @@ export const piccoliAmiciFields = [
   ...piccoliAmiciMatchFields, ...teams, "terzo_tempo_fair_play", ...piccoliAmiciNotes, ...piccoliAmiciSignatories,
 ];
 export type PiccoliAmiciFields = Record<string, string | boolean>;
-export const piccoliAmiciFieldsSchema = z.strictObject(Object.fromEntries(piccoliAmiciFields.map(field => [
+export const piccoliAmiciFieldsSchema = z.strictObject(Object.fromEntries([...piccoliAmiciFields, "Regione"].map(field => [
   field, (checks.has(field) ? z.boolean() : z.string().max(250)).optional(),
 ])));
 
@@ -124,7 +124,7 @@ export function matchRefertoInputKind(field: string) {
 
 export function matchRefertoFieldsSchema(model: MatchRefertoModel) {
   if (model === "piccoli-amici") return piccoliAmiciFieldsSchema;
-  const fields = matchRefertoGroups(model).flatMap(group => group.fields);
+  const fields = ["Regione", ...matchRefertoGroups(model).flatMap(group => group.fields)];
   return z.strictObject(Object.fromEntries(fields.map(field => {
     const kind = matchRefertoInputKind(field);
     return [field, (kind === "check" ? z.boolean() : kind === "rating" ? z.enum(["", "1", "2", "3", "4"]) : z.string().max(250)).optional()];

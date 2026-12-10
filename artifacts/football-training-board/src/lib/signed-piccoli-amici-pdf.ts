@@ -26,7 +26,7 @@ export async function buildSchoolRefertoPdf(
   const placed = model === "piccoli-amici" ? null : schoolRefertoLayout(model);
   const form = placed ? null : pdf.getForm();
   if (form) for (const [name, value] of Object.entries(fields)) {
-    const field = form.getField(name);
+    const field = form.getFieldMaybe(name);
     if (field instanceof PDFTextField && typeof value === "string") field.setText(printable(value));
     if (field instanceof PDFCheckBox) {
       if (value === true) field.check();

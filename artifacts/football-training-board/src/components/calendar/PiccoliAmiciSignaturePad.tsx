@@ -8,6 +8,7 @@ type Props = {
   slot: number;
   version: number;
   defaultName: string;
+  defaultRegistration?: string;
   defaultClub: string;
   clubs: string[];
   pending: boolean;
@@ -15,10 +16,10 @@ type Props = {
   onSign: (signature: PiccoliAmiciSignatureInput) => void;
 };
 
-export function PiccoliAmiciSignaturePad({ slot, version, defaultName, defaultClub, clubs, pending, onCancel, onSign }: Props) {
+export function PiccoliAmiciSignaturePad({ slot, version, defaultName, defaultRegistration, defaultClub, clubs, pending, onCancel, onSign }: Props) {
   const id = useId();
   const [name, setName] = useState(defaultName);
-  const [registration, setRegistration] = useState("");
+  const [registration, setRegistration] = useState(defaultRegistration ?? "");
   const [club, setClub] = useState(defaultClub);
   const [strokes, setStrokes] = useState<Point[][]>([]);
   const [approved, setApproved] = useState(false);

@@ -190,3 +190,9 @@ Su mobile **Firma referto** apre un pannello a tutta larghezza con il riquadro d
 ### Compilazione del referto su mobile
 
 **Apri referto** mostra la scheda della singola partita. Le sezioni **Gara**, **Squadre e note** e **Firme** si aprono dalla barra in alto. In **Gara** la data si seleziona in un campo unico e gli orari di inizio e fine sono affiancati. I dati federali e la modalità di gioco si espandono all’occorrenza. I comandi per salvare, scaricare il PDF o chiudere il referto sono in fondo alla scheda.
+
+### Regione, delegazione e società del referto
+
+La sezione **Gara** propone Regione e Delegazione provinciale. Per una partita in casa usa la provincia della sede della società, se registrata, e propone il dirigente collegato e la sua tessera quando il modello prevede il dirigente responsabile. Nei modelli Esordienti il dirigente può usare i propri dati nel campo dell’arbitro se ha ricoperto quell’incarico. Nel riquadro di firma del dirigente della propria squadra sono proposti nome, tessera e società del profilo.
+
+**Aggiungi società** permette di indicare una diversa denominazione per il referto. Con **Ricorda per i prossimi referti** viene salvata fra le opzioni del club. In trasferta la scheda propone la società ospitante e mostra chi ha in carico il referto. I PDF forniti sono i modelli SGS Toscana. La scelta territoriale offre anche le altre regioni e l’avviso ricorda quale modello PDF viene usato.

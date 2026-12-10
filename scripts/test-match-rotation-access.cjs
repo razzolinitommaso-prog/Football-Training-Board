@@ -339,7 +339,37 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         assert.deepEqual(after.data.signatures.map(person => person.slot), tech ? [1, 8] : [1]);
         assert.equal((await call(url, { ...manager, "x-user": "2" })).status, 403);
       }
-      console.log("PASS school match reports: four category templates, validations, staff permissions and versioned signatures");
+      await pg.exec(`
+        UPDATE clubs SET legal_province = 'FI' WHERE id = 1;
+        UPDATE club_memberships SET registration_number = '00042' WHERE user_id = 1 AND club_id = 1;
+        INSERT INTO matches(id,club_id,team_id,opponent,date,location,home_away) VALUES
+          (705,1,14,'Ospite test','2026-12-10T09:30:00Z','Campo test','home'),
+          (706,1,14,'Ospitante test','2026-12-10T09:30:00Z','Campo ospitante','away');
+      `);
+      const homePath = "/matches/705/match-referto";
+      const home = await call(homePath, manager);
+      assert.equal(home.status, 200);
+      assert.equal(home.data.fields.Regione, "Toscana");
+      assert.equal(home.data.fields.Delegazione, "Firenze");
+      assert.equal(home.data.fields["Società responsabile"], "Club test");
+      assert.equal(home.data.fields["Dirigente responsabile"], "Manager Allowed");
+      assert.equal(home.data.fields["Numero tessera"], "00042");
+      assert.equal(home.data.viewer.slot, 1);
+      const alternative = "FCD BORGO SAN LORENZO";
+      const remember = await fetch(base + homePath, {
+        method: "PUT", headers: { ...manager, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 0, fields: { ...home.data.fields, "Società responsabile": alternative }, rememberResponsibleClub: true }),
+      });
+      assert.equal(remember.status, 200, await remember.clone().text());
+      assert.equal((await call(homePath, coach)).data.fields["Società responsabile"], alternative);
+      const away = await call("/matches/706/match-referto", manager);
+      assert.equal(away.status, 200);
+      assert.equal(away.data.away, true);
+      assert.equal(away.data.fields["Società responsabile"], "Ospitante test");
+      assert.equal(away.data.fields["Dirigente responsabile"], undefined);
+      assert.equal(away.data.viewer.slot, 2);
+      assert.deepEqual(away.data.clubNames, [alternative]);
+      console.log("PASS school match reports: template validation, staff permissions, signatures, home/away defaults and saved club names");
       return;
     }
 
