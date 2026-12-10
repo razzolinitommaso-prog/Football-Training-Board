@@ -89,6 +89,17 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
 
   return <section className="my-3 min-w-0 space-y-3 rounded-lg border bg-card p-3" aria-labelledby={id}>
     <h3 id={id} className="font-semibold">Referto gara · Piccoli Amici</h3>
+    <aside className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm" aria-labelledby={id + "-approvazione"}>
+      <h4 id={id + "-approvazione"} className="font-semibold">Come funzionerebbe l’approvazione da mobile</h4>
+      <p className="text-muted-foreground">Funzione proposta, in attesa di attivazione. Per la consegna, usa le modalità di firma richieste dalla Delegazione.</p>
+      <ol className="list-decimal space-y-1 pl-5">
+        <li>Chi compila salva il referto, indica gli accompagnatori e il dirigente arbitro, poi invia la richiesta.</li>
+        <li>Ogni incaricato riceve una notifica nell’app oppure, se è di un’altra società, un invito personale da aprire nel browser.</li>
+        <li>L’incaricato legge entrambe le pagine e sceglie <strong>Approva referto</strong> o <strong>Chiedi correzione</strong>, indicando il motivo.</li>
+        <li>Chi ha inviato il referto vede chi ha risposto e chi manca. Dopo tutte le approvazioni può scaricare il PDF definitivo. Ogni modifica richiede l’approvazione della nuova versione.</li>
+      </ol>
+      <p><strong>Traccia dell’approvazione.</strong> Il registro associa a ogni risposta l’identità verificata, il ruolo, la data e l’ora, l’esito e la versione esatta del PDF. Le risposte alle versioni precedenti restano nello storico.</p>
+    </aside>
     {!draft && <Button type="button" size="sm" variant="outline" disabled={pending}
       onClick={() => void run("open")}>Apri referto</Button>}
     {draft && <>
