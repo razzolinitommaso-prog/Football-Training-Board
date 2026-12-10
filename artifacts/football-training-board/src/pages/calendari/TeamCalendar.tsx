@@ -3776,7 +3776,7 @@ function MatchCard({
         {workspace && <h2 className="text-xl font-semibold">Resoconto</h2>}
         {/* Post-match notes */}
         {callupViewer.role === "coach" && canManageMatchPlan && refertoModel &&
-          <SchoolMatchReferto key={`${match.id}:${refertoModel}`} matchId={match.id} model={refertoModel} />}
+          <SchoolMatchReferto key={`${match.id}:${refertoModel}`} matchId={match.id} model={refertoModel} matchTitle={`${homeLabel} – ${awayLabel}`} />}
         {!logisticsOnly&&(canEditPostNotes || isPast || hasPostNotes) && (
           <div className="pt-2 border-t border-border/40">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">

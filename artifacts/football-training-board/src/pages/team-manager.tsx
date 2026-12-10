@@ -60,18 +60,21 @@ function MatchDocuments({ matches, team, model, view }: {
         : "Le distinte compariranno qui quando avrai partite con convocati salvati."}
     </p>}
     <ul className="divide-y border-y">
-      {recent.map(match => <li key={match.id} className="space-y-2 py-3 sm:px-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="break-words font-semibold">
-              {match.homeAway === "home" ? team?.name : match.opponent} – {match.homeAway === "home" ? match.opponent : team?.name}
-            </h3>
-            <p className="text-sm text-muted-foreground">{when(matchDate(match))}{match.competition && ` · ${match.competition}`}</p>
-          </div>
-          {!isReport && <LineupSheetDownload matchId={match.id} />}
-        </div>
-        {isReport && model && <SchoolMatchReferto key={`${match.id}:${model}`} matchId={match.id} model={model} />}
-      </li>)}
+      {recent.map(match => {
+        const matchTitle = match.homeAway === "home" ? `${team?.name ?? ""} – ${match.opponent}` : `${match.opponent} – ${team?.name ?? ""}`;
+        return <li key={match.id} className="py-3 sm:px-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="break-words font-semibold">
+                  {matchTitle}
+                </h3>
+                <p className="text-sm text-muted-foreground">{when(matchDate(match))}{match.competition && ` · ${match.competition}`}</p>
+              </div>
+              {isReport && model && <SchoolMatchReferto matchId={match.id} model={model} matchTitle={matchTitle} compact />}
+              {!isReport && <LineupSheetDownload matchId={match.id} />}
+            </div>
+          </li>;
+      })}
     </ul>
   </section>;
 }

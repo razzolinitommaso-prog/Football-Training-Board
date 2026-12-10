@@ -159,6 +159,12 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if (scenario === "manager-documents" && p === "/api/matches/901/match-referto" && init?.method === "PUT") {
+    const { fields } = JSON.parse(String(init.body));
+    return fields.Giorno === "13" && fields.Mese === "12" && fields.Anno === "2020"
+      ? Response.json({ version: 2 })
+      : Response.json({ error: "Data non aggiornata" }, { status: 400 });
+  }
   if(scenario==="callup-download" && p==="/api/match-callup-summary")return Response.json([{match:{id:901,teamId:11,teamName:team.name,opponent:"BARBERINO CALCIO 1927",date:"2026-11-21T15:30:00Z",homeAway:"home",competition:"Campionato"},callups:[{id:1,playerId:101,status:"confirmed",playerName:"Atleta collaudo"}]}]);
   if(scenario==='calendar-pilot'){
     if(p==='/api/matches/901'&&init?.method==='PATCH'){
@@ -455,7 +461,8 @@ export async function mockResponse(
         callups: [player], competition: "Campionato" }],
     };
   else if (initialScenario === "manager-documents" && p === "/api/matches/901/match-referto")
-    value = { fields: { "Società 1": "Club di collaudo", "Società 2": "Ospite di collaudo" }, version: 1, signatures: [] };
+    value = { fields: { "Società 1": "Club di collaudo", "Società 2": "Ospite di collaudo",
+      Giorno: "10", Mese: "12", Anno: "2020", "Ora inizio": "10:00", "Ora fine": "11:00" }, version: 1, signatures: [] };
   else if (p.includes("dirigenti/overview"))
     value = {
       teams: [team],

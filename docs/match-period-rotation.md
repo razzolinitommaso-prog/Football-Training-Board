@@ -186,3 +186,7 @@ La scheda salva i dati condivisi tra gli incaricati dell’annata. L’esportazi
 Le card **Referti gara** e **Distinte gara** aprono due elenchi per l’annata selezionata. I referti si riaprono dalla relativa partita. Le distinte si scaricano usando i convocati salvati per quella gara, con lo stesso PDF disponibile nella scheda partita.
 
 Su mobile **Firma referto** apre un pannello a tutta larghezza con il riquadro di firma. Nel referto i gruppi di campi e le righe dei firmatari sono divisi da linee, così i controlli occupano meno spazio.
+
+### Compilazione del referto su mobile
+
+**Apri referto** mostra la scheda della singola partita. Le sezioni **Gara**, **Squadre e note** e **Firme** si aprono dalla barra in alto. In **Gara** la data si seleziona in un campo unico e gli orari di inizio e fine sono affiancati. I dati federali e la modalità di gioco si espandono all’occorrenza. I comandi per salvare, scaricare il PDF o chiudere il referto sono in fondo alla scheda.
