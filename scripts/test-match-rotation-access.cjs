@@ -265,9 +265,35 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.equal((await put(coach, { ...first.data, fields: { ...fields, unexpected: true } })).status, 400);
       assert.equal((await put({ ...manager, "x-user": "2" }, { ...first.data, fields })).status, 403);
       assert.deepEqual(await put(manager, { version: 0, fields }), { status: 200, data: { version: 1 } });
-      assert.deepEqual(await call(path, coach), { status: 200, data: { fields, version: 1 } });
+      assert.deepEqual(await call(path, coach), { status: 200, data: { fields, version: 1, signatures: [] } });
+      const sign = async (headers, data) => {
+        const response = await fetch(base + path + "/signature", { method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+        return { status: response.status, data: await response.json() };
+      };
+      const signature = { version: 1, slot: 1, name: "Mario Rossi", registration: "0123",
+        club: "Club test", approved: true, strokes: [[[0.12, 0.62], [0.26, 0.2], [0.43, 0.68]]] };
+      assert.equal((await sign({ ...manager, "x-user": "2" }, signature)).status, 403);
+      assert.equal((await sign(manager, { ...signature, strokes: [[[0.1, 0.1]]] })).status, 400);
+      assert.equal((await sign(manager, { ...signature, club: "" })).status, 400);
+      assert.equal((await sign(manager, { ...signature, approved: false })).status, 400);
+      const captured = await sign(manager, signature);
+      assert.equal(captured.status, 201, JSON.stringify(captured.data));
+      assert.ok(Number.isFinite(Date.parse(captured.data.signedAt)));
+      const signedReport = (await call(path, coach)).data;
+      assert.deepEqual(signedReport.signatures.map(({signedAt, ...record}) => ({...record, signedAt: new Date(signedAt).toISOString()})),
+        [{ ...signature, signedAt: new Date(captured.data.signedAt).toISOString() }]);
+      assert.equal((await sign(coach, signature)).status, 409);
       assert.equal((await put(coach, { version: 0, fields })).status, 409);
-      assert.deepEqual(await put(coach, { version: 1, fields }), { status: 200, data: { version: 2 } });
+      const revised = { ...fields, nota_1: "Referto corretto" };
+      assert.equal((await put(coach, { version: 1, fields: revised })).status, 409);
+      assert.deepEqual(await put(coach, { version: 1, fields: revised, replaceSigned: true }), { status: 200, data: { version: 2 } });
+      assert.deepEqual((await call(path, manager)).data.signatures, []);
+      assert.equal((await sign(manager, signature)).status, 409);
+      const { rows: audit } = await pg.query("SELECT fields_snapshot, recorded_by FROM piccoli_amici_match_signatures WHERE version = 1");
+      assert.deepEqual(audit, [{ fields_snapshot: fields, recorded_by: 1 }]);
+      const neutral = await sign(coach, { ...signature, slot: 7, club: "", version: 2 });
+      assert.equal(neutral.status, 201);
       console.log("PASS Piccoli Amici report: team permissions, timezone defaults, validation, shared save and conflict");
       return;
     }

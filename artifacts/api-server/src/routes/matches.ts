@@ -1,4 +1,4 @@
-import { isPiccoliAmici, piccoliAmiciFieldsSchema, type PiccoliAmiciFields } from "@workspace/api-zod";
+import { isPiccoliAmici, piccoliAmiciFieldsSchema, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature } from "@workspace/api-zod";
 import { ensurePlayerLoans, matchLoanBlocks } from "../lib/player-loans";
 import { isArchivedPlayer, matchReportScore, matchReportScoreError } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
@@ -1267,6 +1267,19 @@ function ensurePiccoliAmiciStorage() {
       version integer NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
     )
+  `)).then(() => db.execute(sql`
+    ALTER TABLE piccoli_amici_match_reports ADD COLUMN IF NOT EXISTS has_signatures boolean NOT NULL DEFAULT false
+  `)).then(() => db.execute(sql`
+    CREATE TABLE IF NOT EXISTS piccoli_amici_match_signatures (
+      match_id integer NOT NULL REFERENCES piccoli_amici_match_reports(match_id) ON DELETE CASCADE,
+      version integer NOT NULL,
+      slot integer NOT NULL CHECK (slot BETWEEN 1 AND 7),
+      signature jsonb NOT NULL,
+      fields_snapshot jsonb NOT NULL,
+      recorded_by integer NOT NULL,
+      signed_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (match_id, version, slot)
+    )
   `)).catch(error => {
     piccoliAmiciStorage = undefined;
     throw error;
@@ -1304,9 +1317,36 @@ const piccoliAmiciReferto: import("express").RequestHandler = async (req, res): 
   }
   res.setHeader("Cache-Control", "private, no-store");
 
+  if (req.method === "POST") {
+    const signature = piccoliAmiciSignatureSchema.safeParse(req.body);
+    if (!signature.success) {
+      res.status(400).json({ error: "Controlla i dati del firmatario, la firma e la conferma." }); return;
+    }
+    const { version, slot } = signature.data;
+    await ensurePiccoliAmiciStorage();
+    const [saved] = sqlRows<{ signedAt: string }>(await db.execute(sql`
+      WITH current_report AS (
+        UPDATE piccoli_amici_match_reports SET has_signatures = true
+        WHERE match_id = ${matchId} AND version = ${version}
+        RETURNING match_id, version, fields
+      )
+      INSERT INTO piccoli_amici_match_signatures
+        (match_id, version, slot, signature, fields_snapshot, recorded_by)
+      SELECT match_id, version, ${slot}, ${JSON.stringify(signature.data)}::jsonb, fields, ${userId}
+        FROM current_report
+      ON CONFLICT (match_id, version, slot) DO NOTHING
+      RETURNING signed_at AS "signedAt"
+    `));
+    if (!saved) {
+      res.status(409).json({ error: "Il referto è cambiato o questa firma è già presente. Riapri la scheda prima di firmare." }); return;
+    }
+    res.status(201).json({ ...signature.data, signedAt: saved.signedAt }); return;
+  }
+
   if (req.method === "PUT") {
     const fields = piccoliAmiciFieldsSchema.safeParse(req.body?.fields);
     const version = req.body?.version;
+    const replaceSigned = req.body?.replaceSigned === true;
     if (!fields.success || !Number.isSafeInteger(version) || version < 0 || version >= 2147483647) {
       res.status(400).json({ error: "Controlla i campi del referto." }); return;
     }
@@ -1316,8 +1356,9 @@ const piccoliAmiciReferto: import("express").RequestHandler = async (req, res): 
       SELECT ${matchId}, ${JSON.stringify(fields.data)}::jsonb, 1
       WHERE ${version} = 0 OR EXISTS (SELECT 1 FROM piccoli_amici_match_reports WHERE match_id = ${matchId})
       ON CONFLICT (match_id) DO UPDATE SET fields = excluded.fields,
-        version = piccoli_amici_match_reports.version + 1, updated_at = now()
+        version = piccoli_amici_match_reports.version + 1, updated_at = now(), has_signatures = false
       WHERE piccoli_amici_match_reports.version = ${version}
+        AND (${replaceSigned} OR NOT piccoli_amici_match_reports.has_signatures)
       RETURNING version
     `));
     if (!saved) {
@@ -1327,8 +1368,13 @@ const piccoliAmiciReferto: import("express").RequestHandler = async (req, res): 
   }
 
   await ensurePiccoliAmiciStorage();
-  const [saved] = sqlRows<{ fields: PiccoliAmiciFields; version: number }>(await db.execute(sql`
-    SELECT fields, version FROM piccoli_amici_match_reports WHERE match_id = ${matchId}
+  const [saved] = sqlRows<{ fields: PiccoliAmiciFields; version: number; signatures: PiccoliAmiciSignature[] }>(await db.execute(sql`
+    SELECT report.fields, report.version, coalesce((
+      SELECT jsonb_agg(signature || jsonb_build_object('signedAt', signed_at) ORDER BY slot)
+      FROM piccoli_amici_match_signatures
+      WHERE match_id = report.match_id AND version = report.version
+    ), '[]'::jsonb) AS signatures
+    FROM piccoli_amici_match_reports report WHERE report.match_id = ${matchId}
   `));
   if (saved) { res.json(saved); return; }
   const { match, clubName } = entry;
@@ -1355,11 +1401,12 @@ const piccoliAmiciReferto: import("express").RequestHandler = async (req, res): 
     const first = report.data.periods[0].minutes;
     if (report.data.periods.every(period => period.minutes === first)) fields["Minuti per tempo"] = String(first);
   }
-  res.json({ fields, version: 0 });
+  res.json({ fields, version: 0, signatures: [] });
 };
 
 router.get("/matches/:id/piccoli-amici-referto", requireAuth, piccoliAmiciReferto);
 router.put("/matches/:id/piccoli-amici-referto", requireAuth, piccoliAmiciReferto);
+router.post("/matches/:id/piccoli-amici-referto/signature", requireAuth, piccoliAmiciReferto);
 
 router.post("/matches/:id/callups", requireAuth, async (req, res): Promise<void> => {
   const matchId = parseRouteIdParam(req.params.id);

@@ -1,7 +1,9 @@
+import { PiccoliAmiciSignaturePad } from "./PiccoliAmiciSignaturePad";
 import { useId, useState } from "react";
 import {
   isPiccoliAmiciCheck, piccoliAmiciCounts, piccoliAmiciLevels, piccoliAmiciMatchFields,
   piccoliAmiciNotes, piccoliAmiciSignatories, type PiccoliAmiciFields,
+  type PiccoliAmiciSignature, type PiccoliAmiciSignatureInput,
 } from "@workspace/api-zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,20 +12,20 @@ import { withApi } from "@/lib/api-base";
 import { authHeadersFor, getAuthToken } from "@/lib/auth-token";
 import { downloadExport, showDownloadError } from "@/lib/export-download";
 
-type Referto = { fields: PiccoliAmiciFields; version: number };
+type Referto = { fields: PiccoliAmiciFields; version: number; signatures: PiccoliAmiciSignature[] };
 const labels: Record<string, string> = {
   "terzo_tempo_fair_play": "Terzo tempo Fair Play",
   NC: "Club non classificato", A: "Qualifica non nota",
 };
 
-async function requestReferto(matchId: number, draft?: Referto) {
-  const url = withApi(`/api/matches/${matchId}/piccoli-amici-referto`);
-  const headers = draft ? { "Content-Type": "application/json" } : undefined;
+async function requestReferto<T>(matchId: number, method: "GET" | "PUT" | "POST" = "GET", data?: object): Promise<T> {
+  const url = withApi(`/api/matches/${matchId}/piccoli-amici-referto${method === "POST" ? "/signature" : ""}`);
+  const headers = data ? { "Content-Type": "application/json" } : undefined;
   const response = await fetch(url, {
-    method: draft ? "PUT" : "GET",
+    method,
     credentials: "include",
     headers: authHeadersFor(url, { headers }) ?? headers,
-    body: draft ? JSON.stringify(draft) : undefined,
+    body: data ? JSON.stringify(data) : undefined,
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error ?? "Impossibile accedere al referto.");
@@ -33,6 +35,7 @@ async function requestReferto(matchId: number, draft?: Referto) {
 export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
   const id = useId();
   const [draft, setDraft] = useState<Referto | null>(null);
+  const [signatureSlot, setSignatureSlot] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState("");
@@ -45,18 +48,37 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
     const token = getAuthToken();
     try {
       if (action === "open") {
-        const report = await requestReferto(matchId);
+        const report = await requestReferto<Referto>(matchId);
         if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
         setDraft(report);
       } else if (draft) {
         if (action === "save") {
-          const saved = await requestReferto(matchId, draft);
-          setDraft({ ...draft, version: saved.version });
+          if (draft.signatures.length && !window.confirm("Salvare una nuova versione? Le firme attuali resteranno nello storico e dovranno essere raccolte di nuovo.")) return;
+          const saved = await requestReferto<{ version: number }>(matchId, "PUT", { version: draft.version, fields: draft.fields, replaceSigned: draft.signatures.length > 0 });
+          setDraft({ ...draft, version: saved.version, signatures: [] });
+          setSignatureSlot(null);
           setDirty(false);
           setMessage("Referto salvato.");
         } else {
-          const { buildPiccoliAmiciPdf } = await import("@/lib/piccoli-amici-pdf");
-          const pdf = await buildPiccoliAmiciPdf(draft.fields);
+          let report = draft;
+          if (draft.version > 0) {
+            const latest = await requestReferto<Referto>(matchId);
+            if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
+            if (latest.version !== draft.version) throw new Error("Il referto è cambiato. Riapri la scheda prima di scaricarlo.");
+            if (dirty && latest.signatures.length) throw new Error("Salva la nuova versione prima di esportare il referto modificato.");
+            if (!dirty) {
+              setDraft(latest);
+              report = latest;
+            }
+          }
+          let pdf: Blob;
+          if (report.signatures.length && !dirty) {
+            const { buildSignedPiccoliAmiciPdf } = await import("@/lib/signed-piccoli-amici-pdf");
+            pdf = await buildSignedPiccoliAmiciPdf(matchId, report.version, report.fields, report.signatures);
+          } else {
+            const { buildPiccoliAmiciPdf } = await import("@/lib/piccoli-amici-pdf");
+            pdf = await buildPiccoliAmiciPdf(report.fields);
+          }
           if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
           await downloadExport(pdf, `referto-piccoli-amici-${matchId}.pdf`);
         }
@@ -69,12 +91,32 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
     }
   }
 
+  async function sign(signature: PiccoliAmiciSignatureInput) {
+    if (!draft || dirty || pending) return;
+    setPending(true);
+    setError("");
+    setMessage("");
+    const token = getAuthToken();
+    try {
+      const signed = await requestReferto<PiccoliAmiciSignature>(matchId, "POST", signature);
+      if (token !== getAuthToken()) throw new Error("Il profilo è cambiato. Riapri il referto.");
+      setDraft({ ...draft, signatures: [...draft.signatures, signed] });
+      setSignatureSlot(null);
+      setMessage("Firma e approvazione registrate.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Impossibile registrare la firma.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   function field(name: string, label = labels[name] ?? name) {
     const value = draft?.fields[name];
     const inputId = id + "-" + name.replace(/\s+/g, "-");
     function change(next: string | boolean) {
       setDraft(current => current && ({ ...current, fields: { ...current.fields, [name]: next } }));
       setDirty(true);
+      setSignatureSlot(null);
       setMessage("");
     }
     return isPiccoliAmiciCheck(name)
@@ -90,15 +132,13 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
   return <section className="my-3 min-w-0 space-y-3 rounded-lg border bg-card p-3" aria-labelledby={id}>
     <h3 id={id} className="font-semibold">Referto gara · Piccoli Amici</h3>
     <aside className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm" aria-labelledby={id + "-approvazione"}>
-      <h4 id={id + "-approvazione"} className="font-semibold">Come funzionerebbe l’approvazione da mobile</h4>
-      <p className="text-muted-foreground">Funzione proposta, in attesa di attivazione. Per la consegna, usa le modalità di firma richieste dalla Delegazione.</p>
+      <h4 id={id + "-approvazione"} className="font-semibold">Come firmare da mobile</h4>
       <ol className="list-decimal space-y-1 pl-5">
-        <li>Chi compila salva il referto, indica gli accompagnatori e il dirigente arbitro, poi invia la richiesta.</li>
-        <li>Ogni incaricato riceve una notifica nell’app oppure, se è di un’altra società, un invito personale da aprire nel browser.</li>
-        <li>L’incaricato legge entrambe le pagine e sceglie <strong>Approva referto</strong> o <strong>Chiedi correzione</strong>, indicando il motivo.</li>
-        <li>Chi ha inviato il referto vede chi ha risposto e chi manca. Dopo tutte le approvazioni può scaricare il PDF definitivo. Ogni modifica richiede l’approvazione della nuova versione.</li>
+        <li>Salva il referto e fai leggere al firmatario entrambe le pagine.</li>
+        <li>Apri <strong>Firme e approvazioni</strong> e consegna il dispositivo al firmatario per inserire i dati e tracciare la firma.</li>
+        <li>Il firmatario spunta la conferma di lettura e tocca <strong>Conferma e firma</strong>. Nel PDF compaiono il tratto e il registro delle approvazioni.</li>
       </ol>
-      <p><strong>Traccia dell’approvazione.</strong> Il registro associa a ogni risposta l’identità verificata, il ruolo, la data e l’ora, l’esito e la versione esatta del PDF. Le risposte alle versioni precedenti restano nello storico.</p>
+      <p className="text-muted-foreground">Una modifica salvata crea una nuova versione da firmare. Per la consegna, usa le modalità di firma richieste dalla Delegazione.</p>
     </aside>
     {!draft && <Button type="button" size="sm" variant="outline" disabled={pending}
       onClick={() => void run("open")}>Apri referto</Button>}
@@ -126,17 +166,42 @@ export function PiccoliAmiciReferto({ matchId }: { matchId: number }) {
           </div>
         </details>
         <details className="rounded-md border p-2">
-          <DisclosureSummary className="text-sm font-medium">Accompagnatori e dirigente arbitro</DisclosureSummary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">{piccoliAmiciSignatories.map((name, index) =>
-            field(name, index === 6 ? "Dirigente arbitro" : `Dirigente società ${index + 1}`))}</div>
+          <DisclosureSummary className="text-sm font-medium">Firme e approvazioni · {draft.signatures.length} registrate</DisclosureSummary>
+          <div className="mt-2 space-y-2">
+            {(dirty || draft.version === 0) && <p className="text-sm text-muted-foreground">Salva il referto prima di raccogliere le firme.</p>}
+            {piccoliAmiciSignatories.map((name, index) => {
+              const slot = index + 1;
+              const signed = draft.signatures.find(item => item.slot === slot);
+              const label = slot === 7 ? "Dirigente arbitro" : `Dirigente società ${slot}`;
+              const clubs = [...new Set([1, 2, 3, 4].map(number => String(draft.fields[`Società ${number}`] ?? "").trim()).filter(Boolean))];
+              return <div key={name} className="space-y-2 rounded-md border p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm">
+                    <p className="font-medium">{label}</p>
+                    {signed ? <>
+                      <p className="font-medium text-primary">Firmato e approvato · {signed.name}</p>
+                      <p className="text-muted-foreground">{signed.registration}{signed.club && ` · ${signed.club}`} · {new Date(signed.signedAt).toLocaleString("it-IT", { timeZone: "Europe/Rome" })}</p>
+                    </> : draft.fields[name] && <p>{draft.fields[name]}</p>}
+                  </div>
+                  {!signed && signatureSlot !== slot && <Button type="button" size="sm" variant="outline"
+                    disabled={dirty || draft.version === 0 || signatureSlot !== null}
+                    onClick={() => setSignatureSlot(slot)}>Firma referto</Button>}
+                </div>
+                {signatureSlot === slot && <PiccoliAmiciSignaturePad slot={slot} version={draft.version}
+                  defaultName={String(draft.fields[name] ?? "")} defaultClub={String(draft.fields[`Società ${slot}`] ?? "")}
+                  clubs={clubs} pending={pending} onSign={value => void sign(value)} onCancel={() => setSignatureSlot(null)} />}
+              </div>;
+            })}
+          </div>
         </details>
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" disabled={pending} onClick={() => void run("save")}>Salva referto</Button>
-        <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void run("download")}>Scarica referto PDF</Button>
+        <Button type="button" size="sm" disabled={pending || signatureSlot !== null || (!dirty && draft.version > 0)} onClick={() => void run("save")}>Salva referto</Button>
+        <Button type="button" size="sm" variant="outline" disabled={pending || (dirty && draft.signatures.length > 0)} onClick={() => void run("download")}>Scarica referto PDF</Button>
         <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => {
           if (dirty && !window.confirm("Chiudere il referto senza salvare le modifiche?")) return;
           setDraft(null);
+          setSignatureSlot(null);
           setDirty(false);
           setError("");
           setMessage("");

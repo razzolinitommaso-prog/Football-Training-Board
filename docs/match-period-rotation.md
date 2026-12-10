@@ -168,3 +168,9 @@ Il dirigente accompagnatore assegnato trova la stessa scheda in **Area Dirigenti
 Il modulo propone data, ora prevista, luogo e società dalla partita. Se è già presente un resoconto, propone anche il numero dei tempi e la durata quando è uniforme. Si possono rettificare questi campi e compilare modalità di gioco, qualifica delle società, partecipanti, Fair Play, note disciplinari e accompagnatori. **Salva referto** condivide i dati tra gli incaricati dell’annata. **Scarica referto PDF** esporta i valori mostrati nella scheda in entrambe le pagine del modello ricevuto. Su mobile il download usa il pannello condiviso per aprire o scaricare il file.
 
 Il referto usa un salvataggio proprio, con controllo di versione per evitare sovrascritture tra allenatore e dirigente. La partita e il suo resoconto tecnico mantengono i propri salvataggi.
+
+### Firma e approvazione in presenza
+
+Dopo aver salvato, lo staff assegnato apre **Firme e approvazioni** e passa il dispositivo al firmatario. L’accompagnatore indica nome, numero di tessera o matricola e società rappresentata. Il dirigente arbitro può lasciare vuota la società. Dopo aver letto il referto, il firmatario traccia la firma con dito o mouse e conferma l’approvazione della versione mostrata.
+
+Il PDF riporta il tratto nei riquadri originali e aggiunge il registro con ruolo, nome, tessera, società, data e ora. Il server conserva il tratto, i dati dichiarati dal firmatario, l’utenza che ha raccolto la firma e una copia dei campi della versione approvata. Il salvataggio di una nuova versione lascia le firme precedenti nello storico. La raccolta è in presenza sul dispositivo di una persona autorizzata.

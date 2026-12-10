@@ -28,3 +28,32 @@ export type PiccoliAmiciFields = Record<string, string | boolean>;
 export const piccoliAmiciFieldsSchema = z.strictObject(Object.fromEntries(piccoliAmiciFields.map(field => [
   field, (checks.has(field) ? z.boolean() : z.string().max(250)).optional(),
 ])));
+
+const signaturePoint = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
+export const piccoliAmiciSignatureSchema = z.strictObject({
+  version: z.number().int().min(1).max(2147483647),
+  slot: z.number().int().min(1).max(7),
+  name: z.string().trim().min(2).max(90),
+  registration: z.string().trim().min(1).max(35),
+  club: z.string().trim().max(100),
+  approved: z.literal(true),
+  strokes: z.array(z.array(signaturePoint).min(1).max(480)).min(1).max(32),
+}).refine(value => value.slot === 7 || value.club.length > 0, {
+  message: "Indica la società rappresentata.",
+}).refine(({ strokes }) => {
+  let distance = 0;
+  let points = 0;
+  for (const stroke of strokes) {
+    points += stroke.length;
+    for (let i = 1; i < stroke.length; i++) {
+      distance += Math.hypot(stroke[i][0] - stroke[i - 1][0], stroke[i][1] - stroke[i - 1][1]);
+    }
+  }
+  return points <= 1500 && distance >= 0.045;
+}, { message: "Traccia una firma nel riquadro." });
+
+export type PiccoliAmiciSignatureInput = z.infer<typeof piccoliAmiciSignatureSchema>;
+export type PiccoliAmiciSignature = PiccoliAmiciSignatureInput & { signedAt: string };
+export function piccoliAmiciSignerRole(slot: number) {
+  return slot === 7 ? "Dirigente arbitro" : "Dirigente accompagnatore";
+}
