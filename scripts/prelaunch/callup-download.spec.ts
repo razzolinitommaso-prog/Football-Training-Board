@@ -40,6 +40,8 @@ test('Mobile lineup sheet is downloaded from pre-match notes', async ({ page }) 
   await page.addInitScript(() => localStorage.setItem('ftb-auth-token', 'synthetic-lineup-token'));
   await page.route('**/api/matches/901/lineup-sheet/pdf', route => {
     expect(route.request().headers().authorization).toBe('Bearer synthetic-lineup-token');
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON().logo).toMatch(/^ffd8[0-9a-f]+ffd9$/);
     return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n% synthetic lineup sheet\n%%EOF' });
   });
   await page.goto('/scuola-calcio/calendari/11?role=coach&scenario=callup-download&openMatchId=901&matchView=gara');

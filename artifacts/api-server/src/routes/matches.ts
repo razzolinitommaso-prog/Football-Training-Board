@@ -231,7 +231,7 @@ function buildCallupPdfBuffer(match: CallupPdfMatch, playersInput: CallupPdfPlay
   return buildMatchPdfBuffer(state.pages);
 }
 
-function buildMatchPdfBuffer(pages: PdfPage[], graphics: string[] = [], escape = pdfEscape): Buffer {
+function buildMatchPdfBuffer(pages: PdfPage[], graphics: string[] = [], escape = pdfEscape, logo?: string): Buffer {
   const buildContentStream = (lines: PdfLine[]) => {
     const out = ["BT"];
     for (const line of lines) {
@@ -248,7 +248,8 @@ function buildMatchPdfBuffer(pages: PdfPage[], graphics: string[] = [], escape =
   const contentStartObject = 5 + pages.length;
   const pageObjects = pages.map((_, index) => {
     const contentObject = contentStartObject + index;
-    return `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font1Object} 0 R /F2 ${font2Object} 0 R >> >> /Contents ${contentObject} 0 R >>`;
+    const image = logo ? `/XObject << /ClubLogo ${contentStartObject + pages.length} 0 R >>` : "";
+    return `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font1Object} 0 R /F2 ${font2Object} 0 R >> ${image} >> /Contents ${contentObject} 0 R >>`;
   });
   const contentObjects = pages.map((page, index) => {
     const content = [graphics[index], buildContentStream(page)].filter(Boolean).join("\n");
@@ -261,6 +262,7 @@ function buildMatchPdfBuffer(pages: PdfPage[], graphics: string[] = [], escape =
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
     ...contentObjects,
+    ...(logo ? [`<< /Type /XObject /Subtype /Image /Width 144 /Height 144 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${logo.length + 1} >>\nstream\n${logo}>\nendstream`] : []),
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
@@ -298,13 +300,13 @@ function lineupPdfEscape(value: string) {
     .replace(/[\\()]/g, "\\$&").replace(/[\xa0-\xff]/g, char => `\\${char.charCodeAt(0).toString(8)}`);
 }
 
-function buildLineupPdf(match: CallupPdfMatch, players: LineupPlayer[], staff: LineupStaff[]) {
+function buildLineupPdf(match: CallupPdfMatch, players: LineupPlayer[], staff: LineupStaff[], logo?: string) {
   const pages: PdfPage[] = [], graphics: string[] = [];
   let page: PdfPage = [], drawing: string[] = [], y = 0;
   const width = 531;
   function newPage() {
     page = [];
-    drawing = [];
+    drawing = logo ? ["q 62 0 0 62 500 738 cm /ClubLogo Do Q"] : [];
     pages.push(page);
     const away = match.homeAway === "away" || match.homeAway === "trasferta";
     y = 795;
@@ -315,7 +317,7 @@ function buildLineupPdf(match: CallupPdfMatch, players: LineupPlayer[], staff: L
       [`Competizione: ${match.competition || match.teamName || ""}`, 10, false],
       [`Gara: ${formatPdfDateTime(match.date) || "Data da definire"}${match.location ? `  |  Campo: ${match.location}` : ""}`, 10, false],
     ] as const) {
-      for (const text of wrapLineupText(label, 78)) {
+      for (const text of wrapLineupText(label, logo ? 64 : 78)) {
         page.push({ text, size, bold, x: 32, y });
         y -= size + 5;
       }
@@ -368,7 +370,7 @@ function buildLineupPdf(match: CallupPdfMatch, players: LineupPlayer[], staff: L
   group(staffRows, staffColumns, ["Ruolo", "Cognome e nome", "Tipo doc.", "Numero", "Firma"]);
   graphics[graphics.length - 1] = drawing.join("\n");
   pages.forEach((lines, index) => lines.push({ text: `Pagina ${index + 1} / ${pages.length}`, size: 9, x: 32, y: 30 }));
-  return buildMatchPdfBuffer(pages, graphics, lineupPdfEscape);
+  return buildMatchPdfBuffer(pages, graphics, lineupPdfEscape, logo);
 }
 
 function normalizeMatchSection(value: unknown): string | undefined {
@@ -1203,7 +1205,7 @@ router.get("/matches/:id/callups/pdf", requireAuth, async (req, res): Promise<vo
   res.end(buffer);
 });
 
-router.get("/matches/:id/lineup-sheet/pdf", requireAuth, async (req, res): Promise<void> => {
+const sendLineupPdf: import("express").RequestHandler = async (req, res): Promise<void> => {
   const { clubId, userId } = req.session;
   const role = normalizeSessionRole(req.session.role);
   const matchId = Number(req.params.id);
@@ -1243,14 +1245,17 @@ router.get("/matches/:id/lineup-sheet/pdf", requireAuth, async (req, res): Promi
   const staff = [...new Map(assignments.map(person => [`${person.id}:${person.role}`, person])).values()]
     .map(person => ({ ...person, role: person.role === "team_manager" ? "Dirigente accompagnatore" : "Allenatore" }));
   const date = matchKickoff(match);
+  const image = req.method === "POST" ? req.body?.logo : undefined;
+  const logo = typeof image === "string" && image.length <= 90_000 && image.length % 2 === 0 && /^ffd8[0-9a-f]+ffd9$/.test(image) ? image : undefined;
   const buffer = buildLineupPdf({ clubName: club?.name ?? "Societa", teamName: team.name,
-    opponent: match.opponent, homeAway: match.homeAway, date, competition: match.competition, location: match.location }, players, staff);
+    opponent: match.opponent, homeAway: match.homeAway, date, competition: match.competition, location: match.location }, players, staff, logo);
   const filename = `${fileSafe(team.name)}-${date ? trainingLocalDate(date) : "data-da-definire"}-distinta.pdf`;
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("Cache-Control", "private, no-store");
   res.end(buffer);
-});
+};
+router.route("/matches/:id/lineup-sheet/pdf").get(requireAuth, sendLineupPdf).post(requireAuth, sendLineupPdf);
 
 router.post("/matches/:id/callups", requireAuth, async (req, res): Promise<void> => {
   const matchId = parseRouteIdParam(req.params.id);

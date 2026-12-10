@@ -319,7 +319,7 @@ export async function mockResponse(
   else if (p === "/api/teams") value = [team];
   else if (p === "/api/seasons") value = scenario==="season-invalid"?[{...season,startDate:"2027-09-01",endDate:"2026-11-12"}]:[season];
   else if (p === "/api/clubs/me")
-    value = { id: 999, name: "Società di collaudo", logoUrl: scenario === "tournament-role-layout" ?
+    value = { id: 999, name: "Società di collaudo", logoUrl: ["tournament-role-layout", "callup-download"].includes(scenario ?? "") ?
       `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><path fill="#176544" d="M8 3h48v36L32 62 8 39z"/><circle cx="32" cy="26" r="11" fill="white"/></svg>')}` : null };
   else if (p.includes("society-management"))
     value = p.endsWith("/choices")
