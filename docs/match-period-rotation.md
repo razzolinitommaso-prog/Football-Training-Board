@@ -180,3 +180,9 @@ Il PDF riporta il tratto nei riquadri originali e aggiunge il registro con ruolo
 I tre modelli SGS Toscana sono disponibili nei medesimi percorsi di Piccoli Amici. Nel dettaglio convocazione dell’Area Dirigenti si trovano sotto **Note post-partita**. La categoria dell’annata determina il modello e i campi disponibili. I referti Primi Calci prevedono la terza società nel caso futsal. I modelli Pulcini ed Esordienti includono le valutazioni per squadra, le note Green Card e gli spazi di firma dei due tecnici da usare in caso di Green Card.
 
 La scheda salva i dati condivisi tra gli incaricati dell’annata. L’esportazione compila le due pagine originali della categoria e, quando sono presenti firme, aggiunge il registro di approvazione. La firma usa il medesimo riquadro touch, con nome, tessera, società e ruolo associati alla versione firmata.
+
+### Documenti nel cruscotto dirigenti
+
+Le card **Referti gara** e **Distinte gara** aprono due elenchi per l’annata selezionata. I referti si riaprono dalla relativa partita. Le distinte si scaricano usando i convocati salvati per quella gara, con lo stesso PDF disponibile nella scheda partita.
+
+Su mobile **Firma referto** apre un pannello a tutta larghezza con il riquadro di firma. Nel referto i gruppi di campi e le righe dei firmatari sono divisi da linee, così i controlli occupano meno spazio.

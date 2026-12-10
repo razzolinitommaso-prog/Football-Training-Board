@@ -73,6 +73,8 @@ import TeamCalendar from "@/pages/calendari/TeamCalendar";
 import TechnicalChampionshipsPage from "@/pages/championships/TechnicalChampionshipsPage";
 import { useAuth } from "@/hooks/use-auth";
 
+const teamManagerPaths = ["/dirigenti", "/dirigenti/calendario", "/dirigenti/convocazioni", "/dirigenti/squadra",
+  "/dirigenti/presenze", "/dirigenti/referti", "/dirigenti/distinte"];
 const coachingRoles = ["admin", "coach", "technical_director", "director", "fitness_coach", "athletic_director"];
 const secretaryRoles = ["admin", "secretary", "sporting_director"];
 const shuttleRoles = ["admin", "presidente", "director", "secretary", "sporting_director"];
@@ -90,7 +92,7 @@ function ProtectedAppRoutes() {
   const {role,isLoading}=useAuth();
   const [location]=useLocation();
   if(["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other","collaborator"].includes(role??"")&&location!=="/profilo"&&!(role==="warehouse_keeper"&&location==="/magazzino-ordini")) return <AppLayout><div className="p-6 space-y-3"><h1 className="text-2xl font-semibold">Area incarico societario</h1>{role === "warehouse_keeper" && <Link className="text-sm font-medium text-primary underline" href="/magazzino-ordini">Apri ordini Kit dalle famiglie</Link>}<p>Il tuo incarico è registrato nella società. Per lavorare in altre aree esci ed effettua un nuovo accesso con un profilo abilitato.</p></div></AppLayout>;
-  if (!isLoading && role === "team_manager" && !["/profilo","/dirigenti","/dirigenti/calendario","/dirigenti/convocazioni","/dirigenti/squadra","/dirigenti/presenze"].includes(location)) return <Redirect to="/dirigenti" />;
+  if (!isLoading && role === "team_manager" && location !== "/profilo" && !teamManagerPaths.includes(location)) return <Redirect to="/dirigenti" />;
   return (
     <AppLayout>
       <Switch>
@@ -100,7 +102,7 @@ function ProtectedAppRoutes() {
         <Route path="/partite"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
         <Route path="/programmazione-gare"><ProtectedRoute allowedRoles={["admin","director","secretary","sporting_director","technical_director"]}><TechnicalChampionshipsPage programming /></ProtectedRoute></Route>
         <Route path="/campionati"><ProtectedRoute allowedRoles={unifiedStaffRoles}><TechnicalChampionshipsPage /></ProtectedRoute></Route>
-        {["/dirigenti","/dirigenti/calendario","/dirigenti/convocazioni","/dirigenti/squadra","/dirigenti/presenze"].map(path=><Route key={path} path={path}><ProtectedRoute allowedRoles={["team_manager"]}><TeamManagerArea/></ProtectedRoute></Route>)}
+        {teamManagerPaths.map(path=><Route key={path} path={path}><ProtectedRoute allowedRoles={["team_manager"]}><TeamManagerArea/></ProtectedRoute></Route>)}
         <Route path="/scuola-calcio/dashboard">
           <ProtectedRoute allowedRoles={unifiedStaffRoles}><Dashboard sectionOverride="scuola_calcio" /></ProtectedRoute>
         </Route>

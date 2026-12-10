@@ -16,8 +16,8 @@ import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { TeamManagerPlayers } from "@/components/calendar/TeamManagerPlayers";
 import type { ManagerPlayer } from "@/lib/team-manager-player-status";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useLocation, useSearch } from "wouter";
-import { CalendarDays, Users, ClipboardList } from "lucide-react";
+import { Link, useLocation, useSearch } from "wouter";
+import { CalendarDays, Users, ClipboardList, FilePenLine, ListChecks } from "lucide-react";
 import { managerTrainingEvents, type ManagerTrainingCalendar } from "@/lib/team-manager-training-calendar";
 import { TeamManagerComparison } from "@/components/calendar/TeamManagerComparison";
 import { TeamManagerCalendar } from "@/components/calendar/TeamManagerCalendar";
@@ -34,7 +34,47 @@ type Training = {id:number;title:string;scheduledAt:string;location:string|null;
 type Overview = {teams:Team[];selectedTeamId:number|null;players:Player[];rosterTeams?:{ id:number; name:string }[];matches:Match[];training:Training[];trainingCalendar?:ManagerTrainingCalendar|null};
 const when = (value:string|null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("it-IT",{weekday:"short",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}) : "Da definire";
 const matchDate = (match:Match) => match.isPostponed ? match.rescheduleTbd ? null : match.rescheduleDate : match.date;
-const paths = [{path:"squadra",label:"Squadra",Icon:Users},{path:"convocazioni",label:"Convocazioni",Icon:ClipboardList},{path:"presenze",label:"Presenze",Icon:ClipboardList},{path:"calendario",label:"Calendario generale",Icon:CalendarDays}];
+const paths = [
+  { path: "squadra", label: "Squadra", Icon: Users, summary: "" },
+  { path: "convocazioni", label: "Convocazioni", Icon: ClipboardList, summary: "Convocati e ritrovi" },
+  { path: "presenze", label: "Presenze", Icon: ClipboardList, summary: "Riepilogo e totali della stagione" },
+  { path: "calendario", label: "Calendario generale", Icon: CalendarDays, summary: "Allenamenti, partite e presenze" },
+  { path: "referti", label: "Referti gara", Icon: FilePenLine, summary: "Compila, firma e scarica" },
+  { path: "distinte", label: "Distinte gara", Icon: ListChecks, summary: "Ritrova le distinte per partita" },
+];
+
+function MatchDocuments({ matches, team, model, view }: {
+  matches: Match[];
+  team?: Team;
+  model: MatchRefertoModel | null;
+  view: "referti" | "distinte";
+}) {
+  const isReport = view === "referti";
+  const list = isReport ? model ? matches : [] : matches.filter(match => match.callups.length > 0);
+  const recent = [...list].sort((a, b) => Date.parse(matchDate(b) ?? b.date) - Date.parse(matchDate(a) ?? a.date));
+  return <section className="min-w-0 space-y-3">
+    <h2 className="text-xl font-semibold">{isReport ? "Referti gara" : "Distinte gara"}</h2>
+    {!recent.length && <p className="text-sm text-muted-foreground">
+      {isReport
+        ? model ? "Non ci sono ancora partite con un referto disponibile." : "Per questa annata non è disponibile un modello di referto."
+        : "Le distinte compariranno qui quando avrai partite con convocati salvati."}
+    </p>}
+    <ul className="divide-y border-y">
+      {recent.map(match => <li key={match.id} className="space-y-2 py-3 sm:px-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="break-words font-semibold">
+              {match.homeAway === "home" ? team?.name : match.opponent} – {match.homeAway === "home" ? match.opponent : team?.name}
+            </h3>
+            <p className="text-sm text-muted-foreground">{when(matchDate(match))}{match.competition && ` · ${match.competition}`}</p>
+          </div>
+          {!isReport && <LineupSheetDownload matchId={match.id} />}
+        </div>
+        {isReport && model && <SchoolMatchReferto key={`${match.id}:${model}`} matchId={match.id} model={model} />}
+      </li>)}
+    </ul>
+  </section>;
+}
 function ReportConfirmation(props: { match: Match; onConfirmed: () => void; refertoModel: MatchRefertoModel | null }) {
   return <>
     {props.match.callups.length > 0 && <LineupSheetDownload matchId={props.match.id} />}
@@ -138,7 +178,8 @@ export default function TeamManagerArea() {
   const teamId=params.get("teamId") ?? ""; const view=location.split("/")[2] ?? "";
   const {data,error,isLoading,refetch}=useQuery<Overview>({queryKey:["/api/dirigenti/overview",club?.id,user?.id,section,teamId],queryFn:async()=>{const response=await fetch(withApi(`/api/dirigenti/overview${teamId?`?teamId=${encodeURIComponent(teamId)}`:""}`),{credentials:"include"});if(!response.ok)throw new Error("Impossibile caricare le squadre assegnate. Riprova o verifica l'assegnazione con la società.");return response.json();}});
   const team=data?.teams.find(item=>item.id===data.selectedTeamId);
-  const href=(path:string)=>`/dirigenti/${path}${data?.selectedTeamId?`?teamId=${data.selectedTeamId}`:""}`;
+  const href = (path = "") => `/dirigenti${path ? `/${path}` : ""}${data?.selectedTeamId ? `?teamId=${data.selectedTeamId}` : ""}`;
+  const documentsView = view === "referti" || view === "distinte";
   if(isLoading)return <p role="status" className="py-12 text-center text-muted-foreground">Caricamento area dirigenti...</p>;
   if(error)return <div role="alert" className="mx-auto max-w-2xl space-y-3 rounded-xl border bg-card p-5"><p>{error.message}</p><button type="button" className="rounded-lg border px-4 py-2" onClick={()=>void refetch()}>Riprova</button></div>;
   if (!data) return null;
@@ -151,15 +192,16 @@ export default function TeamManagerArea() {
   const nextTraining = !view ? managerTrainingEvents(data.trainingCalendar, data.training, now, end)
     .find(event => event.date && new Date(event.date) >= now && !["cancelled", "relocated"].includes(event.status ?? "")) : undefined;
   const nextMatch = !view ? events.find(event => event.date && new Date(event.date) >= now) : undefined;
-  return <div className={"mx-auto space-y-5 "+(["convocazioni","presenze"].includes(view)?"max-w-6xl":view==="calendario"?"max-w-3xl":"max-w-2xl")}>
+  return <div className={"mx-auto space-y-5 "+(["convocazioni","presenze","referti","distinte"].includes(view)?"max-w-6xl":view==="calendario"?"max-w-3xl":"max-w-2xl")}>
     {view !== "calendario" && <div><h1 className="text-2xl font-bold">Area Dirigenti</h1><p className="mt-1 text-sm text-muted-foreground">{club?.name} · Dirigente accompagnatore</p></div>}
     {Boolean(data?.teams.length)&&<label className="block space-y-2 text-sm font-medium">Squadra<ScrollableSelect aria-label="Squadra assegnata" value={data?.selectedTeamId??""} onValueChange={event=>{const next=new URLSearchParams(search);next.set("teamId",event);setLocation(`${location}?${next}`);}} className="block min-h-11 w-full rounded-xl border bg-background px-3">{data?.teams.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</ScrollableSelect></label>}
-    {view !== "calendario" && <nav aria-label="Scorciatoie area dirigenti" className="grid auto-rows-fr grid-cols-2 gap-3">
-      {paths.map(({path,label,Icon}) => <DashboardShortcut key={path} href={href(path)} icon={Icon} title={label}
-        summary={path === "squadra" ? `${data.players.length} atleti` : path === "convocazioni" ? "Convocati e ritrovi" : path === "presenze" ? "Riepilogo e totali della stagione" : "Allenamenti, partite e presenze"} />)}
+    {!documentsView && view !== "calendario" && <nav aria-label="Scorciatoie area dirigenti" className="grid auto-rows-fr grid-cols-2 gap-3">
+      {paths.map(({path,label,Icon,summary}) => <DashboardShortcut key={path} href={href(path)} icon={Icon} title={label}
+        summary={path === "squadra" ? `${data.players.length} atleti` : summary} />)}
     </nav>}
+    {documentsView && <Link href={href()} className="inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline">Torna al cruscotto</Link>}
     {(!view || view === "convocazioni") && data?.selectedTeamId && <CallupRulesCard teamId={data.selectedTeamId} />}
     {!data?.teams.length && view!=="calendario"?<div className="rounded-2xl border bg-card p-5 text-sm text-muted-foreground">Nessuna squadra assegnata in questa sezione. Chiedi alla società di associarti alla squadra dalla sezione Membri.</div>:!view?<>{nextTraining?.date && <DashboardNextEvent kind="training" title={nextTraining.title} team={team?.name} date={nextTraining.date} href={href("calendario")}/>}
-      {nextMatch?.date && <DashboardNextEvent kind="match" title={nextMatch.title.replace(/^Partita /, "")} team={team?.name} date={nextMatch.date} href={href("calendario")}/>}</>:view==="presenze"?<AttendanceRegister lockTeam compactOverview key={data.selectedTeamId} initialTeamId={String(data.selectedTeamId)} />:view==="calendario"?<TeamManagerCalendar key={data.selectedTeamId} events={events} training={data.training} trainingCalendar={data.trainingCalendar}/>:view==="convocazioni"?<section className="space-y-3"><h2 className="text-lg font-semibold">Convocazioni</h2>{upcomingFirst(matchReports).map((match,index)=><article key={match.id} className="compact-match-card border bg-card"><CompactMatchHeading preparationStatus={match.preparationStatus} nextMatch={index===0&&isUpcomingMatch(match)} date={matchDate(match)} home={match.homeAway==="home"?team?.name:match.opponent} away={match.homeAway==="home"?match.opponent:team?.name} result={match.result} metadata={<><span className="match-location-tag rounded border">{match.homeAway==="home"?"Casa":"Trasferta"}</span>{match.competition&&<span>{match.competition}</span>}{match.isPostponed&&<span className="text-amber-700">Rinviata</span>}{match.location&&<span>{match.location}</span>}</>} indicators={<span>{match.callups.length} convocati</span>}/><CompactMatchDetails label="Convocazione, ritrovo e minutaggi"><div className="space-y-3 border-t p-4 text-sm"><p>Campo: {match.location||"Da definire"}</p><p>Ritrovo: {when(match.convocationAt)}</p><p className="break-words">Luogo convocazione: {match.convocationPlace||"Da definire"}</p><ul className="divide-y rounded-xl border px-3">{match.callups.map(player=><li key={player.id} className="py-2">{player.lastName} {player.firstName}</li>)}</ul><ReportConfirmation key={match.id} refertoModel={refertoModel} match={match} onConfirmed={() => void refetch()}/>{match.rotation&&<details className="rounded-lg border p-2"><DisclosureSummary className="font-medium">Minutaggio e lavagne del piano</DisclosureSummary><div className="mt-3"><MatchRotationComparison summary={match.rotation} showActual={false}/></div></details>}<TeamManagerComparison teamId={data.selectedTeamId!} matchId={match.id} date={matchDate(match)}/></div></CompactMatchDetails></article>)}{!matchReports.length&&<p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Nessuna convocazione disponibile.</p>}</section>:<section className="space-y-3"><h2 className="text-lg font-semibold">{team?.name}</h2><p className="text-sm text-muted-foreground">{data.rosterTeams && data.rosterTeams.length > 1 ? "Rosa congiunta · " + data.rosterTeams.map(item => item.name).join(" e ") : "Rosa principale"} · {data.players.length} giocatori</p><TeamManagerPlayers key={data.selectedTeamId} players={data.players}/></section>}
+      {nextMatch?.date && <DashboardNextEvent kind="match" title={nextMatch.title.replace(/^Partita /, "")} team={team?.name} date={nextMatch.date} href={href("calendario")}/>}</>:documentsView ? <MatchDocuments matches={matchReports} team={team} model={refertoModel} view={view} /> :view==="presenze"?<AttendanceRegister lockTeam compactOverview key={data.selectedTeamId} initialTeamId={String(data.selectedTeamId)} />:view==="calendario"?<TeamManagerCalendar key={data.selectedTeamId} events={events} training={data.training} trainingCalendar={data.trainingCalendar}/>:view==="convocazioni"?<section className="space-y-3"><h2 className="text-lg font-semibold">Convocazioni</h2>{upcomingFirst(matchReports).map((match,index)=><article key={match.id} className="compact-match-card border bg-card"><CompactMatchHeading preparationStatus={match.preparationStatus} nextMatch={index===0&&isUpcomingMatch(match)} date={matchDate(match)} home={match.homeAway==="home"?team?.name:match.opponent} away={match.homeAway==="home"?match.opponent:team?.name} result={match.result} metadata={<><span className="match-location-tag rounded border">{match.homeAway==="home"?"Casa":"Trasferta"}</span>{match.competition&&<span>{match.competition}</span>}{match.isPostponed&&<span className="text-amber-700">Rinviata</span>}{match.location&&<span>{match.location}</span>}</>} indicators={<span>{match.callups.length} convocati</span>}/><CompactMatchDetails label="Convocazione, ritrovo e minutaggi"><div className="space-y-3 border-t p-4 text-sm"><p>Campo: {match.location||"Da definire"}</p><p>Ritrovo: {when(match.convocationAt)}</p><p className="break-words">Luogo convocazione: {match.convocationPlace||"Da definire"}</p><ul className="divide-y rounded-xl border px-3">{match.callups.map(player=><li key={player.id} className="py-2">{player.lastName} {player.firstName}</li>)}</ul><ReportConfirmation key={match.id} refertoModel={refertoModel} match={match} onConfirmed={() => void refetch()}/>{match.rotation&&<details className="rounded-lg border p-2"><DisclosureSummary className="font-medium">Minutaggio e lavagne del piano</DisclosureSummary><div className="mt-3"><MatchRotationComparison summary={match.rotation} showActual={false}/></div></details>}<TeamManagerComparison teamId={data.selectedTeamId!} matchId={match.id} date={matchDate(match)}/></div></CompactMatchDetails></article>)}{!matchReports.length&&<p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Nessuna convocazione disponibile.</p>}</section>:<section className="space-y-3"><h2 className="text-lg font-semibold">{team?.name}</h2><p className="text-sm text-muted-foreground">{data.rosterTeams && data.rosterTeams.length > 1 ? "Rosa congiunta · " + data.rosterTeams.map(item => item.name).join(" e ") : "Rosa principale"} · {data.players.length} giocatori</p><TeamManagerPlayers key={data.selectedTeamId} players={data.players}/></section>}
   </div>;
 }

@@ -60,7 +60,7 @@ export function PiccoliAmiciSignaturePad({ slot, version, defaultName, defaultCl
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
-  return <section className="space-y-3 rounded-lg border p-3" aria-labelledby={id}>
+  return <section className="min-w-0 space-y-3" aria-labelledby={id}>
     <h4 id={id} className="font-semibold">{role} · Versione {version}</h4>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-1 text-sm"><span>Nome e cognome</span><Input value={name} maxLength={90} onChange={event => setName(event.target.value)} /></label>
@@ -72,7 +72,7 @@ export function PiccoliAmiciSignaturePad({ slot, version, defaultName, defaultCl
     </div>
     <p className="text-sm font-medium">Firma qui con il dito o con il mouse</p>
     <svg role="img" aria-label="Riquadro firma" viewBox="0 0 500 200"
-      className="aspect-[5/2] w-full touch-none select-none rounded-lg border bg-white"
+      className="block aspect-[5/2] w-full touch-none select-none rounded-lg border bg-white"
       onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       <line x1="20" y1="167" x2="480" y2="167" stroke="#cbd5e1" />
       {strokes.map((stroke, index) => <polyline key={index}

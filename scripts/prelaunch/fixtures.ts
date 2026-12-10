@@ -448,6 +448,14 @@ export async function mockResponse(
       sessions: [],
       matches: [],
     };
+  else if (initialScenario === "manager-documents" && p === "/api/dirigenti/overview")
+    value = {
+      teams: [team], selectedTeamId: team.id, players: [player], training: [],
+      matches: [{ id: 901, opponent: "Ospite di collaudo", homeAway: "home", date: "2020-12-10T10:00:00Z",
+        callups: [player], competition: "Campionato" }],
+    };
+  else if (initialScenario === "manager-documents" && p === "/api/matches/901/match-referto")
+    value = { fields: { "Società 1": "Club di collaudo", "Società 2": "Ospite di collaudo" }, version: 1, signatures: [] };
   else if (p.includes("dirigenti/overview"))
     value = {
       teams: [team],

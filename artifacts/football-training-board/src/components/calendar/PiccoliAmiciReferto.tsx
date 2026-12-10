@@ -1,5 +1,6 @@
 import { PiccoliAmiciSignaturePad } from "./PiccoliAmiciSignaturePad";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   matchRefertoInputKind, matchRefertoGroups, matchRefertoLabels, refertoSignerSlots, refertoTeamCount,
   piccoliAmiciCounts, piccoliAmiciLevels, piccoliAmiciMatchFields,
@@ -37,6 +38,7 @@ export function SchoolMatchReferto({ matchId, model }: { matchId: number; model:
   const id = useId();
   const [draft, setDraft] = useState<Referto | null>(null);
   const [signatureSlot, setSignatureSlot] = useState<number | null>(null);
+  const signatureTrigger = useRef<HTMLButtonElement | null>(null);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState("");
@@ -139,29 +141,32 @@ export function SchoolMatchReferto({ matchId, model }: { matchId: number; model:
         </label>;
   }
 
-  return <section className="my-3 min-w-0 space-y-3 rounded-lg border bg-card p-3" aria-labelledby={id}>
+  const signingClubs = draft ? [...new Set(Array.from({ length: refertoTeamCount(model) }, (_, index) =>
+    String(draft.fields[`Società ${index + 1}`] ?? "").trim()).filter(Boolean))] : [];
+
+  return <section className="min-w-0 space-y-3" aria-labelledby={id}>
     <h3 id={id} className="font-semibold">Referto gara · {matchRefertoLabels[model]}</h3>
-    <aside className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm" aria-labelledby={id + "-approvazione"}>
-      <h4 id={id + "-approvazione"} className="font-semibold">Come firmare da mobile</h4>
+    <details className="space-y-2 border-b pb-2 text-sm">
+      <DisclosureSummary className="font-medium">Come firmare da mobile</DisclosureSummary>
       <ol className="list-decimal space-y-1 pl-5">
         <li>Salva il referto e fai leggere al firmatario entrambe le pagine.</li>
         <li>Apri <strong>Firme e approvazioni</strong> e consegna il dispositivo al firmatario per inserire i dati e tracciare la firma.</li>
         <li>Il firmatario spunta la conferma di lettura e tocca <strong>Conferma e firma</strong>. Nel PDF compaiono il tratto e il registro delle approvazioni.</li>
       </ol>
       <p className="text-muted-foreground">Una modifica salvata crea una nuova versione da firmare. Per la consegna, usa le modalità di firma richieste dalla Delegazione.</p>
-    </aside>
+    </details>
     {!draft && <Button type="button" size="sm" variant="outline" disabled={pending}
       onClick={() => void run("open")}>Apri referto</Button>}
     {draft && <>
       <fieldset disabled={pending} className="min-w-0 space-y-3">
         {model === "piccoli-amici" ? <>
-        <details open className="rounded-md border p-2">
+        <details open className="border-b pb-3">
           <DisclosureSummary className="text-sm font-medium">Dati della gara</DisclosureSummary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{piccoliAmiciMatchFields.map(name => field(name))}</div>
         </details>
         {[1, 2, 3, 4].map(number => {
           const name = `Società ${number}`;
-          return <details key={name} className="rounded-md border p-2">
+          return <details key={name} className="border-b pb-3">
             <DisclosureSummary className="text-sm font-medium">{name}{draft.fields[name] ? ` · ${draft.fields[name]}` : ""}</DisclosureSummary>
             <div className="mt-2 space-y-2">
               {field(name)}
@@ -170,13 +175,13 @@ export function SchoolMatchReferto({ matchId, model }: { matchId: number; model:
             </div>
           </details>;
         })}
-        <details className="rounded-md border p-2">
+        <details className="border-b pb-3">
           <DisclosureSummary className="text-sm font-medium">Fair Play e note disciplinari</DisclosureSummary>
           <div className="mt-2 space-y-2">{field("terzo_tempo_fair_play")}
             {piccoliAmiciNotes.map((name, index) => field(name, `Nota ${index + 1}`))}
           </div>
         </details>
-        </> : matchRefertoGroups(model).map((group, index) => <details key={group.label} open={index === 0} className="rounded-md border p-2">
+        </> : matchRefertoGroups(model).map((group, index) => <details key={group.label} open={index === 0} className="border-b pb-3">
           <DisclosureSummary className="text-sm font-medium">{group.label}</DisclosureSummary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {group.fields.map(name => field(name,
@@ -186,16 +191,15 @@ export function SchoolMatchReferto({ matchId, model }: { matchId: number; model:
                 undefined))}
           </div>
         </details>)}
-        <details className="rounded-md border p-2">
+        <details className="border-b pb-3">
           <DisclosureSummary className="text-sm font-medium">Firme e approvazioni · {draft.signatures.length} registrate</DisclosureSummary>
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 divide-y">
             {(dirty || draft.version === 0) && <p className="text-sm text-muted-foreground">Salva il referto prima di raccogliere le firme.</p>}
             {refertoSignerSlots(model).map(slot => {
               const name = `dirigente_${slot}`;
               const signed = draft.signatures.find(item => item.slot === slot);
               const label = slot === 7 ? "Dirigente arbitro" : slot >= 8 ? `Tecnico squadra ${slot - 7} · solo Green Card` : `Dirigente società ${slot}`;
-              const clubs = [...new Set(Array.from({ length: refertoTeamCount(model) }, (_, index) => String(draft.fields[`Società ${index + 1}`] ?? "").trim()).filter(Boolean))];
-              return <div key={name} className="space-y-2 rounded-md border p-2">
+              return <div key={name} className="py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm">
                     <p className="font-medium">{label}</p>
@@ -204,18 +208,41 @@ export function SchoolMatchReferto({ matchId, model }: { matchId: number; model:
                       <p className="text-muted-foreground">{signed.registration}{signed.club && ` · ${signed.club}`} · {new Date(signed.signedAt).toLocaleString("it-IT", { timeZone: "Europe/Rome" })}</p>
                     </> : draft.fields[name] && <p>{draft.fields[name]}</p>}
                   </div>
-                  {!signed && signatureSlot !== slot && <Button type="button" size="sm" variant="outline"
+                  {!signed && <Button type="button" size="sm" variant="outline"
                     disabled={dirty || draft.version === 0 || signatureSlot !== null}
-                    onClick={() => setSignatureSlot(slot)}>Firma referto</Button>}
+                    onClick={event => {
+                      signatureTrigger.current = event.currentTarget;
+                      setError("");
+                      setSignatureSlot(slot);
+                    }}>Firma referto</Button>}
                 </div>
-                {signatureSlot === slot && <PiccoliAmiciSignaturePad slot={slot} version={draft.version}
-                  defaultName={String(draft.fields[name] ?? "")} defaultClub={String(draft.fields[`Società ${slot >= 8 ? slot - 7 : slot}`] ?? "")}
-                  clubs={clubs} pending={pending} onSign={value => void sign(value)} onCancel={() => setSignatureSlot(null)} />}
+
               </div>;
             })}
           </div>
         </details>
       </fieldset>
+      <Dialog open={signatureSlot !== null} onOpenChange={open => { if (!open && !pending) setSignatureSlot(null); }}>
+        {signatureSlot !== null && <DialogContent
+          className="block p-3 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:max-w-3xl"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+          }}
+          onCloseAutoFocus={event => {
+            if (!signatureTrigger.current || !signatureTrigger.current.isConnected) return;
+            event.preventDefault();
+            signatureTrigger.current.focus();
+          }}>
+          <DialogTitle className="pr-10">Firma referto</DialogTitle>
+          <DialogDescription className="mt-1 mb-4">{matchRefertoLabels[model]}</DialogDescription>
+          <PiccoliAmiciSignaturePad key={signatureSlot} slot={signatureSlot} version={draft.version}
+            defaultName={String(draft.fields[`dirigente_${signatureSlot}`] ?? "")}
+            defaultClub={String(draft.fields[`Società ${signatureSlot >= 8 ? signatureSlot - 7 : signatureSlot}`] ?? "")}
+            clubs={signingClubs} pending={pending} onSign={value => void sign(value)} onCancel={() => setSignatureSlot(null)} />
+          {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+        </DialogContent>}
+      </Dialog>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" disabled={pending || signatureSlot !== null || (!dirty && draft.version > 0)} onClick={() => void run("save")}>Salva referto</Button>
         <Button type="button" size="sm" variant="outline" disabled={pending || (dirty && draft.signatures.length > 0)} onClick={() => void run("download")}>Scarica referto PDF</Button>
@@ -229,7 +256,7 @@ export function SchoolMatchReferto({ matchId, model }: { matchId: number; model:
         }}>Chiudi</Button>
       </div>
     </>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && signatureSlot === null && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {message && <p role="status" className="text-sm">{message}</p>}
   </section>;
 }
