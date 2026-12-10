@@ -232,6 +232,46 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
 
+    if (process.argv.includes("--piccoli-amici-referto")) {
+      await pg.exec(`
+        INSERT INTO teams(id,club_id,name,club_section,category) VALUES(13,1,'Piccoli Amici','scuola_calcio','Piccoli Amici');
+        INSERT INTO matches(id,club_id,team_id,opponent,date,location,home_away) VALUES
+          (701,1,13,'Ospite test','2026-12-10T09:30:00Z','Campo test','home'),
+          (702,1,11,'Ospite test','2026-12-10T09:30:00Z','Campo test','home');
+        INSERT INTO users(id,first_name,last_name) VALUES(3,'Assigned','Coach');
+        INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(3,1,3,'coach','{scuola_calcio}');
+        INSERT INTO team_staff_assignments(id,club_id,user_id,team_id,role) VALUES
+          (2,1,1,13,'team_manager'),(3,1,3,13,'coach');
+      `);
+      const path = "/matches/701/piccoli-amici-referto";
+      const coach = { "x-role": "coach", "x-user": "3" };
+      const manager = { "x-role": "team_manager" };
+      const put = async (headers, data) => {
+        const response = await fetch(base + path, { method: "PUT",
+          headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+        return { status: response.status, data: await response.json() };
+      };
+      const first = await call(path, coach);
+      assert.equal(first.status, 200, JSON.stringify(first.data));
+      assert.equal(first.data.fields["Ora inizio"], "10:30");
+      assert.equal(first.data.fields["Società 1"], "Club test");
+      assert.equal(first.data.fields.Luogo, "Campo test");
+      assert.deepEqual(await call(path, manager), first);
+      assert.equal((await call(path, { ...manager, "x-user": "2" })).status, 403);
+      assert.equal((await call(path, { ...coach, "x-club": "2" })).status, 404);
+      assert.equal((await call(path)).status, 403);
+      assert.equal((await call(path.replace("701", "702"), manager)).status, 404);
+      const fields = { ...first.data.fields, nota_1: "Referto di collaudo", terzo_tempo_fair_play: true };
+      assert.equal((await put(coach, { ...first.data, fields: { ...fields, unexpected: true } })).status, 400);
+      assert.equal((await put({ ...manager, "x-user": "2" }, { ...first.data, fields })).status, 403);
+      assert.deepEqual(await put(manager, { version: 0, fields }), { status: 200, data: { version: 1 } });
+      assert.deepEqual(await call(path, coach), { status: 200, data: { fields, version: 1 } });
+      assert.equal((await put(coach, { version: 0, fields })).status, 409);
+      assert.deepEqual(await put(coach, { version: 1, fields }), { status: 200, data: { version: 2 } });
+      console.log("PASS Piccoli Amici report: team permissions, timezone defaults, validation, shared save and conflict");
+      return;
+    }
+
     if (process.argv.includes("--family-actions")) {
       await require("./test-family-actions.cjs")({ pg, base, call });
       return;

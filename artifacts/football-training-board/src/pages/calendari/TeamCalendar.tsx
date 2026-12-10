@@ -1,3 +1,5 @@
+import { PiccoliAmiciReferto } from "@/components/calendar/PiccoliAmiciReferto";
+import { isPiccoliAmici } from "@workspace/api-zod";
 import { PlayerEventRequests, useMatchPlayerEventContext } from "@/components/calendar/PlayerEventRequests";
 import { downloadDocument, readDocumentFile, type DocumentFileData } from "@/lib/document-files";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
@@ -3772,6 +3774,8 @@ function MatchCard({
         </section>}
         {workspace && <h2 className="text-xl font-semibold">Resoconto</h2>}
         {/* Post-match notes */}
+        {callupViewer.role === "coach" && canManageMatchPlan && isPiccoliAmici(teamName, teamCategory) &&
+          <PiccoliAmiciReferto key={match.id} matchId={match.id} />}
         {!logisticsOnly&&(canEditPostNotes || isPast || hasPostNotes) && (
           <div className="pt-2 border-t border-border/40">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">

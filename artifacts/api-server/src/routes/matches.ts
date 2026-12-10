@@ -1,3 +1,4 @@
+import { isPiccoliAmici, piccoliAmiciFieldsSchema, type PiccoliAmiciFields } from "@workspace/api-zod";
 import { ensurePlayerLoans, matchLoanBlocks } from "../lib/player-loans";
 import { isArchivedPlayer, matchReportScore, matchReportScoreError } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
@@ -1256,6 +1257,109 @@ const sendLineupPdf: import("express").RequestHandler = async (req, res): Promis
   res.end(buffer);
 };
 router.route("/matches/:id/lineup-sheet/pdf").get(requireAuth, sendLineupPdf).post(requireAuth, sendLineupPdf);
+
+let piccoliAmiciStorage: Promise<unknown> | undefined;
+function ensurePiccoliAmiciStorage() {
+  piccoliAmiciStorage ??= Promise.resolve(db.execute(sql`
+    CREATE TABLE IF NOT EXISTS piccoli_amici_match_reports (
+      match_id integer PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+      fields jsonb NOT NULL,
+      version integer NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)).catch(error => {
+    piccoliAmiciStorage = undefined;
+    throw error;
+  });
+  return piccoliAmiciStorage;
+}
+
+const piccoliAmiciReferto: import("express").RequestHandler = async (req, res): Promise<void> => {
+  const matchId = parseRouteIdParam(req.params.id);
+  const { clubId, userId } = req.session;
+  const role = normalizeSessionRole(req.session.role);
+  if (!clubId || !userId || (role !== "coach" && role !== "team_manager")) {
+    res.status(403).json({ error: "Referto riservato ad allenatori e dirigenti dell’annata." }); return;
+  }
+  if (!Number.isSafeInteger(matchId) || matchId <= 0) {
+    res.status(400).json({ error: "Partita non valida." }); return;
+  }
+  const [entry] = await db.select({ match: matchesTable, team: teamsTable, clubName: clubsTable.name })
+    .from(matchesTable)
+    .innerJoin(teamsTable, and(eq(teamsTable.id, matchesTable.teamId), eq(teamsTable.clubId, clubId)))
+    .innerJoin(clubsTable, eq(clubsTable.id, matchesTable.clubId))
+    .where(and(eq(matchesTable.id, matchId), eq(matchesTable.clubId, clubId)));
+  if (!entry || !isPiccoliAmici(entry.team.name, entry.team.category)) {
+    res.status(404).json({ error: "Referto Piccoli Amici non disponibile per questa partita." }); return;
+  }
+  const sections = await resolveAllowedClubSections(req, undefined);
+  const [membership] = await db.select({ sections: clubMembershipsTable.clubSection })
+    .from(clubMembershipsTable).where(and(eq(clubMembershipsTable.clubId, clubId),
+      eq(clubMembershipsTable.userId, userId), eq(clubMembershipsTable.role, role))).limit(1);
+  if (!membership?.sections.some(section => section.replace(/-/g, "_") === entry.team.clubSection)
+    || (sections && !sections.includes(entry.team.clubSection))
+    || (req.session.section && req.session.section.replace(/-/g, "_") !== entry.team.clubSection)
+    || !await userIsAssignedToMatchTeam(userId, clubId, entry.team.id)) {
+    res.status(403).json({ error: "Referto riservato allo staff assegnato all’annata." }); return;
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+
+  if (req.method === "PUT") {
+    const fields = piccoliAmiciFieldsSchema.safeParse(req.body?.fields);
+    const version = req.body?.version;
+    if (!fields.success || !Number.isSafeInteger(version) || version < 0 || version >= 2147483647) {
+      res.status(400).json({ error: "Controlla i campi del referto." }); return;
+    }
+    await ensurePiccoliAmiciStorage();
+    const [saved] = sqlRows<{ version: number }>(await db.execute(sql`
+      INSERT INTO piccoli_amici_match_reports (match_id, fields, version)
+      SELECT ${matchId}, ${JSON.stringify(fields.data)}::jsonb, 1
+      WHERE ${version} = 0 OR EXISTS (SELECT 1 FROM piccoli_amici_match_reports WHERE match_id = ${matchId})
+      ON CONFLICT (match_id) DO UPDATE SET fields = excluded.fields,
+        version = piccoli_amici_match_reports.version + 1, updated_at = now()
+      WHERE piccoli_amici_match_reports.version = ${version}
+      RETURNING version
+    `));
+    if (!saved) {
+      res.status(409).json({ error: "Il referto è stato aggiornato da un altro utente. Riaprilo per vedere la versione salvata." }); return;
+    }
+    res.json(saved); return;
+  }
+
+  await ensurePiccoliAmiciStorage();
+  const [saved] = sqlRows<{ fields: PiccoliAmiciFields; version: number }>(await db.execute(sql`
+    SELECT fields, version FROM piccoli_amici_match_reports WHERE match_id = ${matchId}
+  `));
+  if (saved) { res.json(saved); return; }
+  const { match, clubName } = entry;
+  const home = match.homeAway === "home";
+  const fields: PiccoliAmiciFields = {
+    Luogo: match.location ?? "",
+    "Società 1": home ? clubName : match.opponent,
+    "Società 2": home ? match.opponent : clubName,
+  };
+  if (home) fields["Società responsabile"] = clubName;
+  const kickoff = matchKickoff(match);
+  if (kickoff) {
+    const [year, month, day] = trainingLocalDate(kickoff).split("-");
+    Object.assign(fields, {
+      Anno: year, Mese: month, Giorno: day,
+      "Ora inizio": new Intl.DateTimeFormat("it-IT", {
+        timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit",
+      }).format(kickoff),
+    });
+  }
+  const report = matchReportSchema.safeParse(normalizeMatchPlan(match.matchPlan ?? splitPublicNotesAndPlan(match.notes).plan)?.postMatchReport);
+  if (report.success && report.data.periods.length) {
+    fields["Numero tempi"] = String(report.data.periods.length);
+    const first = report.data.periods[0].minutes;
+    if (report.data.periods.every(period => period.minutes === first)) fields["Minuti per tempo"] = String(first);
+  }
+  res.json({ fields, version: 0 });
+};
+
+router.get("/matches/:id/piccoli-amici-referto", requireAuth, piccoliAmiciReferto);
+router.put("/matches/:id/piccoli-amici-referto", requireAuth, piccoliAmiciReferto);
 
 router.post("/matches/:id/callups", requireAuth, async (req, res): Promise<void> => {
   const matchId = parseRouteIdParam(req.params.id);

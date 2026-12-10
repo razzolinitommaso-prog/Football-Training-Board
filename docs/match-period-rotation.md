@@ -159,3 +159,12 @@ Rimossi soltanto su mobile i tre involucri attorno alla preparazione: pannello d
 La verifica locale comprende la scheda partita completa a 320/390 px senza padding/bordi intermedi e senza overflow della tabella nei programmi a tre/quattro tempi; inoltre il confronto con otto giocatori e fino a otto frazioni a 320/390/767 px, clic delle celle, consultazione e vista desktop. Nessuna modifica a calcoli, selezioni, resoconti o salvataggi.
 
 Esito finale: 13 test Chromium superati (40,1 secondi), build e controlli tipi superati.
+
+## Referto gara Piccoli Amici U6/U7
+
+L’allenatore assegnato apre **Partite → Resoconto → Note post-partita → Referto gara**.
+Il dirigente accompagnatore assegnato trova la stessa scheda in **Area Dirigenti → Convocazioni**, nel dettaglio della gara.
+
+Il modulo propone data, ora prevista, luogo e società dalla partita. Se è già presente un resoconto, propone anche il numero dei tempi e la durata quando è uniforme. Si possono rettificare questi campi e compilare modalità di gioco, qualifica delle società, partecipanti, Fair Play, note disciplinari e accompagnatori. **Salva referto** condivide i dati tra gli incaricati dell’annata. **Scarica referto PDF** esporta i valori mostrati nella scheda in entrambe le pagine del modello ricevuto. Su mobile il download usa il pannello condiviso per aprire o scaricare il file.
+
+Il referto usa un salvataggio proprio, con controllo di versione per evitare sovrascritture tra allenatore e dirigente. La partita e il suo resoconto tecnico mantengono i propri salvataggi.

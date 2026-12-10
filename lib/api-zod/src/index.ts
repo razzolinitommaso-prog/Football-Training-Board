@@ -49,3 +49,4 @@ export * from "./season-dates";
 export * from "./unavailable-alert-access";
 export * from "./training-guidelines";
 export * from "./team-display-order";
+export * from "./piccoli-amici-referto";
