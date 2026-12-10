@@ -162,7 +162,7 @@ export async function mockResponse(
   if (scenario === "secretary-match-documents" && p.startsWith("/api/secretary/match-documents")) {
     if (p.endsWith("/templates") && init?.method === "POST") {
       const body = JSON.parse(String(init.body));
-      if (body.teamIds.join(",") !== "11,12" || body.marks.map((mark: { field: string }) => mark.field).join(",") !== "Delegazione,dirigente_1" || !body.pdf.startsWith("JVBERi0"))
+      if (body.teamIds.join(",") !== "11,12" || !body.marks.some((mark: { field: string; page: number }) => mark.field === "Delegazione" && mark.page === 0) || !body.marks.some((mark: { field: string; page: number }) => mark.field === "dirigente_1" && mark.page === 1) || !body.pdf.startsWith("JVBERi0"))
         return Response.json({ error: "Modello di collaudo incompleto" }, { status: 400 });
       sessionStorage.setItem("fixture-referto-template", body.name);
       return Response.json({ id: 1 }, { status: 201 });

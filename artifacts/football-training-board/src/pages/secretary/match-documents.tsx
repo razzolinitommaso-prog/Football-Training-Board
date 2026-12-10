@@ -54,6 +54,10 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
   const [marks, setMarks] = useState<RefertoTemplateMark[]>([]);
   const [rectangle, setRectangle] = useState<Omit<RefertoTemplateMark, "field" | "page"> | null>(null);
   const [problem, setProblem] = useState("");
+  const [detecting, setDetecting] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const [suggestion, setSuggestion] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
   const start = useRef<Point | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -70,7 +74,18 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
       if (!active || !document) return;
       if (document.numPages > 20) throw new Error("Il modello deve avere al massimo 20 pagine.");
       setPdf(document);
-    }).catch(error => { if (active) setProblem(error instanceof Error ? error.message : "PDF illeggibile."); });
+      void import("@/lib/detect-referto-template").then(({ detectRefertoTemplate }) =>
+        detectRefertoTemplate(document, file, () => active),
+      ).then(result => {
+        if (!active) return;
+        setMarks(result.marks);
+        setSuggestion(result.exact ? "Modello già riconosciuto. Controlla i riquadri proposti prima di confermare." :
+          result.marks.length ? "Controlla i riquadri proposti e completa gli eventuali campi mancanti." :
+          "Il PDF non ha prodotto riquadri affidabili. Puoi indicare i campi sull’anteprima.");
+        if (result.scanFailed) setSuggestion(previous => previous + " La lettura della scansione non è riuscita su tutte le pagine.");
+      }).catch(() => { if (active) setSuggestion("Riconoscimento non disponibile. Puoi indicare i campi sull’anteprima."); })
+        .finally(() => { if (active) setDetecting(false); });
+    }).catch(error => { if (active) { setProblem(error instanceof Error ? error.message : "PDF illeggibile."); setDetecting(false); } });
     return () => { active = false; void load?.destroy().catch(() => undefined); };
   }, [file]);
 
@@ -125,7 +140,7 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
       style={{ left: `${mark.x * 100}%`, top: `${mark.y * 100}%`, width: `${mark.width * 100}%`, height: `${mark.height * 100}%` }}>{label}</span>;
   }
 
-  return <section className="space-y-4 rounded-lg border p-3 sm:p-5" aria-label="Carica modello per annata">
+  return <section className="space-y-4 rounded-lg border bg-card p-3 text-card-foreground sm:p-5" aria-label="Carica modello per annata">
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-1 text-sm">PDF vuoto
         <Input type="file" accept="application/pdf,.pdf" onChange={event => {
@@ -134,6 +149,7 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
           setProblem("");
           if (selected.size > 5_000_000) { setProblem("Il PDF deve essere al massimo di 5 MB."); return; }
           setPdf(null); setReadyPage(-1); setPage(0); setMarks([]);
+          setDetecting(true); setReviewed(false); setSuggestion(""); setEditing(null);
           setName(selected.name.replace(/\.pdf$/i, "").slice(0, 150));
           setFile(selected);
         }} />
@@ -154,8 +170,10 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
       {teams.map(team => <label key={team.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={teamIds.includes(team.id)}
         onChange={event => setTeamIds(previous => event.target.checked ? [...previous, team.id] : previous.filter(id => id !== team.id))} />{team.name}</label>)}
     </fieldset>
+    {detecting && <p role="status" className="text-sm">Riconoscimento di campi e riquadri firma…</p>}
     {pdf && <div className="space-y-3">
-      <p className="text-sm">Scegli un campo e trascina un riquadro sulla pagina. Ripeti per i campi e le firme da compilare.</p>
+      {suggestion && <p role="status" className="text-sm">{suggestion} {marks.length > 0 && `${marks.length} riquadri.`}</p>}
+      <p className="text-sm">Per correggere un riquadro, seleziona Modifica. Per aggiungerne uno, scegli il campo e trascina sull’anteprima.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="space-y-1 text-sm">Campo<select className={optionsClass} value={field} onChange={event => setField(event.target.value)}>
           {[...refertoTemplateFields, ...signerFields].map(item => <option key={item} value={item}>{fieldLabel(item)}</option>)}
@@ -170,7 +188,7 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
       </div>
       <div className="relative w-full max-w-3xl touch-none border bg-white"
         onPointerDown={event => {
-          if (readyPage !== page || event.button !== 0) return;
+          if (detecting || readyPage !== page || event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           start.current = position(event);
         }}
@@ -181,7 +199,8 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
           start.current = null; setRectangle(null);
           if (area.width < .005 || area.height < .005) return;
           const rating = matchRefertoInputKind(field) === "rating" ? choice : undefined;
-          setMarks(previous => [...previous.filter(mark => mark.field !== field || mark.choice !== rating), { field, page, choice: rating, ...area }]);
+          setMarks(previous => [...previous.filter((mark, index) => index !== editing && (mark.field !== field || mark.choice !== rating)), { field, page, choice: rating, ...area }]);
+          setReviewed(false); setEditing(null);
         }}
         onPointerCancel={() => { start.current = null; setRectangle(null); }}>
         <canvas aria-label="Anteprima del PDF da mappare" ref={canvas} className="block h-auto w-full" />
@@ -191,11 +210,23 @@ function TemplateEditor({ teams, seasons, onSaved }: { teams: Team[]; seasons: D
       {!!marks.length && <ul className="divide-y border-y">{marks.map((mark, index) =>
         <li key={index} className="flex items-center justify-between gap-2 py-1 text-sm">
           <span>{fieldLabel(mark.field)}{mark.choice && ` · ${mark.choice}`} · pag. {mark.page + 1}</span>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setMarks(previous => previous.filter((_, i) => i !== index))}>Rimuovi</Button>
+          <div className="flex flex-wrap gap-1">
+            <Button type="button" size="sm" variant="outline" aria-pressed={editing === index} onClick={() => {
+              setEditing(index); setField(mark.field); setChoice(mark.choice ?? "1"); setPage(mark.page);
+              canvas.current?.scrollIntoView({ block: "nearest" });
+            }}>Modifica</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => {
+              setEditing(null); setReviewed(false); setMarks(previous => previous.filter((_, i) => i !== index));
+            }}>Rimuovi</Button>
+          </div>
         </li>)}</ul>}
+      {marks.length > 0 && <label className="flex items-start gap-2 text-sm font-medium">
+        <input type="checkbox" className="mt-1" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />
+        Confermo i campi e i riquadri firma del modello
+      </label>}
     </div>}
     {(problem || save.error) && <p role="alert" className="text-sm text-destructive">{problem || save.error?.message}</p>}
-    <Button type="button" disabled={save.isPending || !pdf || !name.trim() || !/^\d{4}\/\d{4}$/.test(season) || !region ||
+    <Button type="button" disabled={save.isPending || detecting || !reviewed || !pdf || !name.trim() || !/^\d{4}\/\d{4}$/.test(season) || !region ||
       !delegation.trim() || !teamIds.length || !marks.some(mark => signerFields.includes(mark.field)) ||
       !marks.some(mark => !signerFields.includes(mark.field))} onClick={() => save.mutate()}>Attiva modello</Button>
   </section>;
@@ -233,7 +264,7 @@ export default function MatchDocumentsPage() {
     finally { setBusy(false); }
   }
   const list = view === "reports" ? data?.reports : data?.lineups;
-  return <main className="mx-auto max-w-5xl space-y-4">
+  return <main className="mx-auto max-w-5xl space-y-4 rounded-xl bg-background p-3 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="flex items-center gap-2 text-xl font-semibold"><FileText className="size-5" />Distinte e referti</h1>
       <Button type="button" onClick={() => { setView("templates"); setUploading(true); }}><Upload className="mr-1 size-4" />Carica modello per annata</Button>
