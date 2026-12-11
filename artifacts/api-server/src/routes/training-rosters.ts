@@ -1,3 +1,4 @@
+import { canManageTrainingWorkGroups } from "@workspace/api-zod";
 import { Router, type Request } from "express";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db, teamsTable, playersTable, teamStaffAssignmentsTable, trainingRosterGroupsTable as groups, trainingRosterGroupTeamsTable as links, trainingRosterGroupPlayersTable as members } from "@workspace/db";
@@ -44,7 +45,8 @@ async function context(req: Request) {
 }
 async function configuration(req: Request) {
   const ctx = await context(req);
-  const rows = await db.select().from(groups).where(and(eq(groups.clubId, ctx.clubId), eq(groups.archived, false)));
+  const rows = await db.select().from(groups).where(and(eq(groups.clubId, ctx.clubId), eq(groups.archived, false),
+    canManageTrainingWorkGroups(ctx.role) ? undefined : eq(groups.kind, "shared")));
   const ids = rows.map(row => row.id);
   const teamLinks = ids.length ? await db.select().from(links).where(inArray(links.groupId, ids)) : [];
   const playerLinks = ids.length ? await db.select().from(members).where(inArray(members.groupId, ids)) : [];
@@ -82,6 +84,7 @@ async function saveGroup(req: Request, res: import("express").Response) {
   if (id && !current) { res.status(403).json({ error: "Gruppo non autorizzato" }); return; }
   const name = String(req.body.name ?? "").trim();
   const kind = req.body.kind;
+  if (kind === "work" && !canManageTrainingWorkGroups(config.role)) { res.status(403).json({ error: "Gruppo di lavoro riservato allo staff tecnico" }); return; }
   if (!name || name.length > 100 || !["shared", "work"].includes(kind) || (current && current.kind !== kind)) { res.status(400).json({ error: "Nome o tipo non valido" }); return; }
   const teamIds = Array.from(new Set<number>(Array.isArray(req.body.teamIds) ? req.body.teamIds : []));
   const anchorTeamId = kind === "work" ? Number(req.body.anchorTeamId) : null;

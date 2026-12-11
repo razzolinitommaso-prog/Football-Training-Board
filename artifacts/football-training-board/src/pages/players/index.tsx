@@ -1,4 +1,4 @@
-import { compareTeamCategories } from "@workspace/api-zod";
+import { canManageTrainingWorkGroups, compareTeamCategories } from "@workspace/api-zod";
 import { PlayerOperations } from "@/components/player-operations";
 import { isArchivedPlayer,playerArchiveLabels } from "@workspace/api-zod";
 import { MotorTestResults } from "@/components/training/MotorTestResults";
@@ -5774,7 +5774,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       </Dialog>
 
       {/* Filter bar */}
-      <TrainingRosterManager kind="work" />
+      {canManageTrainingWorkGroups(nr) && <TrainingRosterManager kind="work" />}
       <div className="max-w-full space-y-2">
         <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-2 shadow-sm sm:flex-row">
           <div className="relative min-w-0 flex-1">

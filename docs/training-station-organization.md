@@ -39,3 +39,7 @@ Se cambiano i giocatori identificati rispetto a un'immagine salvata, l'immagine 
 - La lavagna mostra la selezione del passaggio già schierata, mantiene attrezzi/animazioni e offre la rosa effettivamente disponibile secondo l’appello. Il salvataggio aggiorna il passaggio e la pianificazione con la versione corrente; non riscrive la stazione condivisa in libreria. Se si aggiunge un bambino da un’altra stazione contemporanea, viene spostato. Lo snapshot salvato nella libreria lavagne contiene anche il contesto trainingRotation (seduta, link, fase, passaggio, riferimento sequenziale); non costituisce un’autorizzazione di accesso.
 - La lettura con assenti esclude i loro marker da scene e fotogrammi e rimuove anteprime superate. L’API rifiuta scene con attori estranei alla selezione del passaggio. Il totale materiali comprende anche le scene dei passaggi, mantenendo le richieste manuali e il massimo per materiale riutilizzato.
 - Resta un unico formato JSON compatibile, senza migrazione o interventi sui dati reali. Permessi e perimetro società/annate restano quelli del piano della seduta. Limiti validati per passaggi, immagini e scene. Controlli ottimistici preservati.
+
+## Gruppi di lavoro della rosa
+
+In Giocatori il pannello è riservato a direttore tecnico, allenatori, preparatori e direttore atletico, secondo il perimetro di squadre autorizzato. L’API riserva agli stessi ruoli la lettura, la creazione, la modifica e la disattivazione dei gruppi di lavoro. Le squadre unite per gli allenamenti conservano i permessi esistenti.

@@ -35,7 +35,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     );
     fs.writeFileSync(
       path.join(dir, "entry.ts"),
-      `export {default as exportDownloads} from '../../artifacts/api-server/src/routes/export-downloads';export {default as rules} from '../../artifacts/api-server/src/routes/callup-rules';export {default as teams} from '../../artifacts/api-server/src/routes/teams';export {default as championships} from '../../artifacts/api-server/src/routes/championships';export {default as auth} from '../../artifacts/api-server/src/routes/auth';export {default as training} from '../../artifacts/api-server/src/routes/training';export {default as attendance} from '../../artifacts/api-server/src/routes/attendance';export {default as exercises} from '../../artifacts/api-server/src/routes/exercises';export {default as players} from '../../artifacts/api-server/src/routes/players';export {default as parent} from '../../artifacts/api-server/src/routes/parent';export {default as manager} from '../../artifacts/api-server/src/routes/team-manager';export {default as matches} from '../../artifacts/api-server/src/routes/matches';export {restrictTeamManagerApi} from '../../artifacts/api-server/src/lib/team-manager-access';export {attachBearerSession} from '../../artifacts/api-server/src/lib/auth.ts';export {requireCurrentParentAccess} from '../../artifacts/api-server/src/lib/parent-delegate-access';export {readSessionEligibility} from '../../artifacts/api-server/src/lib/training-session-attendance';export * as schema from '../../lib/db/src/schema';export {getTableConfig,PgTable} from 'drizzle-orm/pg-core';`,
+      `export {default as exportDownloads} from '../../artifacts/api-server/src/routes/export-downloads';export {default as trainingRosters} from '../../artifacts/api-server/src/routes/training-rosters';export {default as rules} from '../../artifacts/api-server/src/routes/callup-rules';export {default as teams} from '../../artifacts/api-server/src/routes/teams';export {default as championships} from '../../artifacts/api-server/src/routes/championships';export {default as auth} from '../../artifacts/api-server/src/routes/auth';export {default as training} from '../../artifacts/api-server/src/routes/training';export {default as attendance} from '../../artifacts/api-server/src/routes/attendance';export {default as exercises} from '../../artifacts/api-server/src/routes/exercises';export {default as players} from '../../artifacts/api-server/src/routes/players';export {default as parent} from '../../artifacts/api-server/src/routes/parent';export {default as manager} from '../../artifacts/api-server/src/routes/team-manager';export {default as matches} from '../../artifacts/api-server/src/routes/matches';export {restrictTeamManagerApi} from '../../artifacts/api-server/src/lib/team-manager-access';export {attachBearerSession} from '../../artifacts/api-server/src/lib/auth.ts';export {requireCurrentParentAccess} from '../../artifacts/api-server/src/lib/parent-delegate-access';export {readSessionEligibility} from '../../artifacts/api-server/src/lib/training-session-attendance';export * as schema from '../../lib/db/src/schema';export {getTableConfig,PgTable} from 'drizzle-orm/pg-core';`,
     );
     fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as clubsRouter} from '../../artifacts/api-server/src/routes/clubs';export {ensureSocietyStorage} from '../../artifacts/api-server/src/lib/society-storage';export {enforceSocietyAccess} from '../../artifacts/api-server/src/lib/society-access';export {default as societies} from '../../artifacts/api-server/src/routes/society-management';export {default as playerFinance} from '../../artifacts/api-server/src/routes/player-finance';");
     fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as accountProfile} from '../../artifacts/api-server/src/routes/account-profile';");
@@ -211,7 +211,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       next();
     });
     app.use("/api", routes.enforceSocietyAccess,routes.societies,routes.playerFinance,routes.clubsRouter);
-    app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.auth, routes.championships, routes.teams);
+    app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.trainingRosters, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
     app.use("/api",routes.accountProfile);
     if (routes.eventRequests) app.use("/api", routes.eventRequests);
@@ -231,6 +231,38 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         const response = await fetch(base + url, { headers });
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
+
+    if (process.argv.includes("--training-work-group-access")) {
+      await pg.exec("INSERT INTO training_roster_groups(id,club_id,name,kind,anchor_team_id,criterion,birth_year,archived) VALUES(801,1,'Gruppo prova','work',11,'year',2019,false)");
+      const secretary = { "x-role": "secretary" };
+      const director = { "x-role": "technical_director" };
+      const config = "/training-rosters/config";
+      const roster = "/training-rosters/11?scope=shared";
+      for (const path of [config, roster]) {
+        const denied = await call(path, secretary);
+        assert.equal(denied.status, 200);
+        assert.deepEqual(denied.data.workGroups, []);
+        const allowed = await call(path, director);
+        assert.equal(allowed.status, 200);
+        assert.ok(allowed.data.workGroups.some(group => group.id === 801));
+      }
+      await pg.exec("INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,status,session_kind) VALUES(801,1,11,'Seduta prova','2026-12-10T16:30:00Z','scheduled','regular')");
+      const sessionRoster = "/training-sessions/801/roster?groups=1";
+      assert.equal((await call(sessionRoster, secretary)).status, 403);
+      const sessionGroups = await call(sessionRoster, director);
+      assert.equal(sessionGroups.status, 200);
+      assert.ok(sessionGroups.data.workGroups.some(group => group.id === 801));
+      const groups = "/training-rosters/groups";
+      const body = JSON.stringify({ kind: "work", name: "Gruppo prova", anchorTeamId: 11, criterion: "year", birthYear: 2019 });
+      for (const [method, path] of [["POST", groups], ["PUT", groups + "/801"], ["DELETE", groups + "/801"]]) {
+        const response = await fetch(base + path, { method, headers: { ...secretary, "content-type": "application/json" }, body: method === "DELETE" ? undefined : body });
+        assert.equal(response.status, 403, method + " " + path);
+      }
+      const removed = await fetch(base + groups + "/801", { method: "DELETE", headers: director });
+      assert.equal(removed.status, 200);
+      console.log("Training work groups: secretary blocked, technical director allowed");
+      return;
+    }
 
     if (process.argv.includes("--piccoli-amici-referto")) {
       await pg.exec(`

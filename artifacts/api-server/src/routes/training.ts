@@ -1,6 +1,6 @@
 import { canReadUniversalGuide } from "../lib/training-guideline-access";
 import { guidelineSchema, readGuideline, writeGuideline, GUIDELINE_MARKER, DIRECTIVE_TYPES, directivePeriodSchema, directiveDate } from "@workspace/api-zod";
-import { isArchivedPlayer } from "@workspace/api-zod";
+import { canManageTrainingWorkGroups, isArchivedPlayer } from "@workspace/api-zod";
 import { stationSources, TRAINING_METHOD_GUIDES } from "@workspace/api-zod";
 import { programParticipants, PROGRAM_MARKER } from "../lib/joint-training-program";
 import { trainingLocalDate, trainingProgramLeader, WITHDRAWN_PLAYER_STATUS } from "@workspace/api-zod";
@@ -761,6 +761,7 @@ router.get("/training-sessions/:id/roster",requireAuth,async(req,res):Promise<vo
    roster.push(...players.filter(player => isArchivedPlayer(player) && recorded.has(player.id)));
  }
  if(req.query.groups==="1"){
+   if (!canManageTrainingWorkGroups(normalizeSessionRole(req.session.role))) { res.status(403).json({ error: "Gruppi di lavoro riservati allo staff tecnico" }); return; }
    const ids=sessionTeamIds(session.teamId,session.notes);
    const exists=resultRows<{present:boolean}>(await db.execute(sql`SELECT to_regclass('training_roster_groups') IS NOT NULL AND to_regclass('training_roster_group_players') IS NOT NULL AS present`))[0]?.present;
    const groups=exists&&ids.length?resultRows<{id:number;name:string;criterion:string;birthYear:number|null;playerIds:number[]}>(await db.execute(sql`SELECT g.id,g.name,g.criterion,g.birth_year AS "birthYear",coalesce(array_agg(m.player_id) FILTER (WHERE m.player_id IS NOT NULL),'{}'::int[]) AS "playerIds" FROM training_roster_groups g LEFT JOIN training_roster_group_players m ON m.group_id=g.id WHERE g.club_id=${session.clubId} AND g.kind='work' AND NOT g.archived AND g.anchor_team_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) GROUP BY g.id,g.name,g.criterion,g.birth_year`)):[];
