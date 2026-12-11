@@ -43,3 +43,5 @@ Se cambiano i giocatori identificati rispetto a un'immagine salvata, l'immagine 
 ## Gruppi di lavoro della rosa
 
 In Giocatori il pannello è riservato a direttore tecnico, allenatori, preparatori e direttore atletico, secondo il perimetro di squadre autorizzato. L’API riserva agli stessi ruoli la lettura, la creazione, la modifica e la disattivazione dei gruppi di lavoro. Le squadre unite per gli allenamenti conservano i permessi esistenti.
+
+Nel dettaglio delle esercitazioni e delle stazioni della seduta, Materiali della stazione mostra le quantità per attrezzo accanto alla lavagna. Il riepilogo usa le quantità già previste dalla stazione e gli attrezzi della lavagna con la regola di conteggio esistente. Per le esercitazioni interne sono mostrati i materiali della singola voce.

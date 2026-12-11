@@ -975,8 +975,13 @@ export default function ExercisesPage() {
                 {formatTrainingDay(viewingEx.trainingDay) && <div><span className="text-muted-foreground">Giorno: </span>{formatTrainingDay(viewingEx.trainingDay)}</div>}
                 {formatTrainingSession(viewingEx.trainingSession ?? viewingEx.trainingDay) && <div><span className="text-muted-foreground">Seduta: </span>{formatTrainingSession(viewingEx.trainingSession ?? viewingEx.trainingDay)}</div>}
                 {viewingEx.teamId && <div><span className="text-muted-foreground">Squadra: </span>{myTeams.find((tm) => tm.id === viewingEx.teamId)?.name ?? `Team #${viewingEx.teamId}`}</div>}
-                {formatEquipmentLabel(viewingEx.equipment) && <div><span className="text-muted-foreground">Materiale: </span>{formatEquipmentLabel(viewingEx.equipment)}</div>}
               </div>
+              <section className="space-y-1">
+                <h3 className="text-sm font-semibold">Materiali della stazione</h3>
+                <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                  {formatEquipmentLabel(mergeBoardMaterials(viewingEx.equipment, viewingEx.statoLavagnaJson ?? "")) ?? "Nessun materiale indicato."}
+                </p>
+              </section>
               {stationBoardPreview(viewingEx.statoLavagnaJson, viewingEx.drawingData) && (
                 <div className="space-y-1">
                   <Label>Lavagna</Label>

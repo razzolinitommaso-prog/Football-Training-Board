@@ -2269,7 +2269,7 @@ function SessionDetailsDialog({
                       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{content.description || "Descrizione non inserita."}</p>
                       {!!content.stations.length && <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Esercitazioni · {content.stations.length}</summary><div className="mt-3 space-y-3">{content.stations.map(item => <div key={item.id}><strong>{item.title}</strong><p className="whitespace-pre-wrap">{item.exercise}</p>{item.objective && <p>Obiettivo: {item.objective}</p>}{item.equipment && <p>Materiali: {formatEquipmentLabel(item.equipment)}</p>}</div>)}</div></details>}
                       <StationVariantsView value={content.variants} />
-                      {ex.equipment && <p className="whitespace-pre-wrap text-sm text-muted-foreground">Materiali: {formatEquipmentLabel(ex.equipment)}</p>}
+                      <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">Materiali della stazione: {formatEquipmentLabel(mergeBoardMaterials(ex.equipment, ex.statoLavagnaJson ?? "")) ?? "Nessun materiale indicato."}</p>
                       <Button type="button" className="w-full sm:w-auto" onClick={() => reuseExercise(ex)}>Usa una copia</Button>
                     </div>
                   </article>;
@@ -2412,11 +2412,9 @@ function SessionDetailsDialog({
                             ))}
                           </div>
                         )}
-                        {station.equipment && (
-                          <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
-                            <span className="font-medium text-foreground">Materiali: </span>{formatEquipmentLabel(station.equipment)}
-                          </p>
-                        )}
+                        <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
+                          <span className="font-medium text-foreground">Materiali: </span>{formatEquipmentLabel(station.equipment) ?? "Nessun materiale indicato."}
+                        </p>
                         {station.notes && (
                           <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
                             <span className="font-medium text-foreground">Indicazioni: </span>{station.notes}
@@ -2431,8 +2429,13 @@ function SessionDetailsDialog({
                 {trainingDayLabel(viewingLink.exercise.trainingDay) && <div><span className="text-muted-foreground">Giorno: </span>{trainingDayLabel(viewingLink.exercise.trainingDay)}</div>}
                 {trainingSessionLabel(viewingLink.exercise.trainingSession ?? viewingLink.exercise.trainingDay, t) && <div><span className="text-muted-foreground">{t.trainingSessionField}: </span>{trainingSessionLabel(viewingLink.exercise.trainingSession ?? viewingLink.exercise.trainingDay, t)}</div>}
                 {viewingLink.exercise.playersRequired && <div><span className="text-muted-foreground">Giocatori: </span>{viewingLink.exercise.playersRequired}</div>}
-                {formatEquipmentLabel(viewingLink.exercise.equipment) && <div><span className="text-muted-foreground">Materiale: </span>{formatEquipmentLabel(viewingLink.exercise.equipment)}</div>}
               </div>
+              <section className="space-y-1">
+                <h3 className="text-sm font-semibold">Materiali della stazione</h3>
+                <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                  {formatEquipmentLabel(mergeBoardMaterials(viewingLink.exercise.equipment, viewingLink.exercise.statoLavagnaJson ?? "")) ?? "Nessun materiale indicato."}
+                </p>
+              </section>
               {viewingLink.notes && (
                 <div className="space-y-1">
                   <Label>Note seduta</Label>
