@@ -256,3 +256,5 @@ La sincronizzazione usa anche il nome federale registrato dal PDF quando abbina 
 Regressione: Sestese squadra C contro Borgo San Lorenzo, PDF alle 15:00 e LND alle 11:30, piano partita conservato e gara manuale omonima invariata.
 
 In Programmazione gare della Scuola Calcio il riquadro Gestione dati del girone è nascosto. Calendario, risultati e classifica del girone sono consultabili in Campionati e classifiche.
+
+Sotto Sincronizza LND, Programmazione gare mostra il girone collegato, l’ultima sincronizzazione riuscita e il suo esito, salvati con la fonte. La card rimanda direttamente al girone e, per i collegamenti associati a un’annata, al suo calendario. Per le fonti salvate prima di questa modifica, data ed esito appariranno alla prossima sincronizzazione.

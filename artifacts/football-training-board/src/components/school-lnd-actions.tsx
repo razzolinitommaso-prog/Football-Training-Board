@@ -11,6 +11,17 @@ type Source = {
   teamId?: number | null;
   sourceProvider?: string | null;
   sourceUrl?: string | null;
+  sourceParams?: { lastSync?: {
+    at: string;
+    groupId: number;
+    created: number;
+    updated: number;
+    kickoffsUpdated: number;
+    kickoffReview: number;
+    resultsUpdated: number;
+    resultReview: number;
+  } } | null;
+  groups?: { id: number; name: string; fixtures: { date?: string | null }[] }[];
 };
 export function SchoolLndActions({
   teams,
@@ -19,7 +30,7 @@ export function SchoolLndActions({
 }) {
   const { club, user, role } = useAuth(),
     [open, setOpen] = useState(false),
-    [team, setTeam] = useState(""),
+    [teamOverride, setTeam] = useState<string>(),
     [source, setSource] = useState("");
   const canManage = [
     "admin",
@@ -51,12 +62,26 @@ export function SchoolLndActions({
     },
     enabled: canManage,
   });
+  const team = teamOverride ?? (teams.length === 1 ? String(teams[0].id) : "");
   const sources = (query.data ?? []).filter(
     (s) =>
       s.sourceProvider === "lnd" &&
       (!team || s.teamId == null || s.teamId === Number(team)),
   );
   const selected = sources.find((s) => String(s.id) === source);
+  const summary = selected ?? sources
+    .slice()
+    .sort((a, b) => Number(b.teamId === Number(team)) - Number(a.teamId === Number(team)) ||
+      (b.sourceParams?.lastSync?.at ?? "").localeCompare(a.sourceParams?.lastSync?.at ?? ""))[0];
+  const lastSync = summary?.sourceParams?.lastSync;
+  const group = summary?.groups?.find((item) => item.id === lastSync?.groupId) ?? summary?.groups?.[0];
+  const summaryTeam = teams.find((item) => item.id === summary?.teamId);
+  const fixtureDates = (group?.fixtures ?? []).flatMap((fixture) => fixture.date ? [fixture.date] : []).sort();
+  const calendarDate = fixtureDates.find((date) => date >= new Date().toISOString()) ?? fixtureDates.at(-1);
+  const calendarMonth = calendarDate
+    ? Number(new Intl.DateTimeFormat("en-US", { month: "numeric", timeZone: "Europe/Rome" }).format(new Date(calendarDate)))
+    : 7;
+  const calendarPhase = calendarMonth >= 7 ? "autunnale" : "primaverile";
   const url =
     selected?.sourceUrl &&
     /^https:\/\/gare\.lnd\.it\//i.test(selected.sourceUrl)
@@ -142,6 +167,26 @@ export function SchoolLndActions({
           </Button>
         )}
       </div>
+      {canManage && summary && <div aria-label="Riepilogo sincronizzazione LND" className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3 sm:p-4">
+        <h3 className="text-sm font-semibold">Girone LND collegato</h3>
+        <p className="text-sm font-medium">{summary.title}</p>
+        <p className="text-sm text-muted-foreground">{summaryTeam?.name ?? (summary.teamId == null ? "Collegamento di settore" : "Annata collegata")}</p>
+        {lastSync ? <>
+          <p className="text-sm text-muted-foreground">Ultima sincronizzazione · {new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" }).format(new Date(lastSync.at))}</p>
+          <p className="text-sm">{lastSync.created} gare LND aggiunte · {lastSync.updated} aggiornate · {lastSync.kickoffsUpdated} orari aggiornati nel calendario · {lastSync.resultsUpdated} risultati acquisiti</p>
+          {(lastSync.kickoffReview > 0 || lastSync.resultReview > 0) && <p className="text-sm font-medium text-amber-800 dark:text-amber-300">
+            Da verificare · {lastSync.kickoffReview} orari · {lastSync.resultReview} risultati
+          </p>}
+        </> : <p className="text-sm text-muted-foreground">Data ed esito disponibili dalla prossima sincronizzazione.</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline"><Link
+            href={`/scuola-calcio/campionati?view=classifiche&championshipId=${summary.id}${group ? `&groupId=${group.id}` : ""}&teamId=${summary.teamId ?? "all"}`}
+          >Apri girone e classifica</Link></Button>
+          {summaryTeam && <Button asChild size="sm" variant="outline"><Link
+            href={`/scuola-calcio/calendari/${summaryTeam.id}?phase=${calendarPhase}`}
+          >Apri calendario dell’annata</Link></Button>}
+        </div>
+      </div>}
       {canManage && (
         <LndSyncDialog
           key={`${source}:${team}`}

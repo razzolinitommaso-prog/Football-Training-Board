@@ -153,6 +153,12 @@ module.exports = async ({ pg, base, call, recent }) => {
     assert.equal(updatedTime.status, 200, JSON.stringify(updatedTime));
     assert.equal(updatedTime.data.kickoffsUpdated, 1);
     assert.equal(updatedTime.data.linkedKickoffs, 1);
+    const saved = (await call("/championships?section=scuola_calcio", { "x-role": "secretary" }))
+      .data.find(championship => championship.id === updatedTime.data.championship.id);
+    assert.deepEqual(saved.sourceParams.lastSync, updatedTime.data.championship.sourceParams.lastSync);
+    assert.equal(saved.sourceParams.lastSync.groupId, saved.groups[0].id);
+    assert.equal(saved.sourceParams.lastSync.kickoffsUpdated, 1);
+    assert.ok(Number.isFinite(Date.parse(saved.sourceParams.lastSync.at)));
     const readKickoff = () => pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time, match_plan FROM matches WHERE id=801");
     assert.deepEqual((await readKickoff()).rows, [{ time:"11:30", match_plan:plan }]);
     assert.equal((await pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time FROM matches WHERE id=803")).rows[0].time, "16:00");

@@ -1036,7 +1036,6 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
       UPDATE championships
       SET source_provider = 'lnd',
           source_url = ${parsed.sourceUrl},
-          source_params = ${JSON.stringify(parsed.sourceParams)}::jsonb,
           updated_at = NOW()
       WHERE id = ${championship.id} AND club_id = ${clubId}
     `);
@@ -1184,11 +1183,26 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
       if (changed.rows.length) resultsUpdated++;
       else resultReview++;
     }
+    const lastSync = {
+      at: new Date().toISOString(),
+      groupId: group.id,
+      created,
+      updated,
+      kickoffsUpdated,
+      kickoffReview,
+      resultsUpdated,
+      resultReview,
+    };
+    const sourceParams = { ...parsed.sourceParams, lastSync };
+    await db.update(championshipsTable).set({ sourceParams }).where(and(
+      eq(championshipsTable.id, championship.id),
+      eq(championshipsTable.clubId, clubId),
+    ));
     const refreshed = resultsUpdated
       ? (await enrichedChampionships({ clubId, section, teamId })).find(item => item.id === championship.id)
       : fresh;
     res.json({
-      championship: refreshed ?? championship,
+      championship: { ...(refreshed ?? championship), sourceParams },
       preview: parsed,
       resultsUpdated,
       resultReview,

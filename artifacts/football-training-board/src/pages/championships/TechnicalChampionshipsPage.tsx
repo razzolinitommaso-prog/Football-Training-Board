@@ -14,19 +14,21 @@ export default function TechnicalChampionshipsPage({ programming = false }: { pr
   const params = new URLSearchParams(search);
   const view = params.get("view");
   const showProgramming = view === "programmazione" || (view !== "classifiche" && (programming || role === "secretary"));
+  const allTeamsRequested = params.get("teamId") === "all";
   const directTeamId = Number(params.get("teamId"));
   const directTeam = scope.teams.find(team => team.id === directTeamId && team.clubSection === scope.section);
 
   useEffect(() => {
-    if (!directTeam || scope.loading) return;
-    if (scope.teamId !== directTeam.id) {
-      scope.setTeam(String(directTeam.id));
+    if ((!directTeam && !allTeamsRequested) || scope.loading) return;
+    const targetTeamId = directTeam?.id ?? null;
+    if ((scope.teamId ?? null) !== targetTeamId) {
+      scope.setTeam(targetTeamId == null ? "all" : String(targetTeamId));
       return;
     }
     const next = new URLSearchParams(search);
     next.delete("teamId");
     navigate(path + (next.size ? "?" + next : ""), { replace: true });
-  }, [directTeam, scope, search, path, navigate]);
+  }, [directTeam, allTeamsRequested, scope, search, path, navigate]);
 
   if (scope.loading) return <p role="status">Caricamento annate…</p>;
   if (scope.error) return <p role="alert">Impossibile caricare le annate. Ricarica la pagina.</p>;
@@ -35,7 +37,7 @@ export default function TechnicalChampionshipsPage({ programming = false }: { pr
   const sectionPrefix = path.match(/^\/(scuola-calcio|settore-giovanile|prima-squadra)\//)?.[0] ?? "/";
   const basePath = sectionPrefix + "campionati";
   const canProgram = ["admin", "director", "secretary", "sporting_director", "technical_director"].includes(role ?? "");
-  const selectedTeamId = directTeam?.id ?? scope.teamId ?? null;
+  const selectedTeamId = allTeamsRequested ? null : directTeam?.id ?? scope.teamId ?? null;
 
   function viewLink(nextView: "classifiche" | "programmazione") {
     const next = new URLSearchParams(search);
