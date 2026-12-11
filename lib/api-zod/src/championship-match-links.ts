@@ -55,10 +55,13 @@ export function resolveChampionshipMatch(fixture: LinkedFixture, championship: L
   const aliases = championshipClubNameKeys(clubNames);
   const firstLegRounds = Math.max(0, ...championship.groups.flatMap(group => group.fixtures.filter(row => row.leg === "andata").map(row => row.round ?? 0)));
   const matchesFixture = (row: LinkedFixture, match: InternalChampionshipMatch) => {
-    const home = aliases.has(key(row.homeTeam)), away = aliases.has(key(row.awayTeam));
+    // The federation can list the club under the name selected in the PDF import.
+    const federalName = String(match.notes ?? "").match(/^\s*PDF federale\s*[—–-]\s*([^\r\n]+)/im)?.[1]?.trim();
+    const isOwnTeam = (name: string) => aliases.has(key(name)) || (!!federalName && key(name) === key(federalName));
+    const home = isOwnTeam(row.homeTeam), away = isOwnTeam(row.awayTeam);
     if (home === away || !row.date || season(row.date) !== season(match.date)) return false;
     const competition = key(match.competition ?? "");
-    const federalImportWithoutCompetition = !competition && /^PDF federale\s*[—–-]/i.test(String(match.notes ?? "").trim());
+    const federalImportWithoutCompetition = !competition && !!federalName;
     if ((!competition.includes("campionato") && !federalImportWithoutCompetition) || key(match.opponent) !== key(home ? row.awayTeam : row.homeTeam)) return false;
     if (![home ? "home" : "away", home ? "casa" : "trasferta"].includes(String(match.homeAway).toLowerCase())) return false;
     if (federalImportWithoutCompetition) return day(match.date) !== "" && day(match.date) === day(row.date);

@@ -36,7 +36,9 @@ module.exports = async ({ pg, base, call, recent }) => {
     empty = false,
     fixtureDay = "2026-11-21",
     kickoff = "15:00",
-    calls = 0;
+    calls = 0,
+    home = "Club test",
+    away = "Ospiti Test";
   const payload = () => ({
     component: "QuadroGare",
     props: {
@@ -48,8 +50,8 @@ module.exports = async ({ pg, base, call, recent }) => {
         : [
             {
               id: "school-lnd-fixture",
-              home: "Club test",
-              away: "Ospiti Test",
+              home,
+              away,
               date: fixtureDay,
               time: kickoff,
               homeGoals: goal,
@@ -139,15 +141,18 @@ module.exports = async ({ pg, base, call, recent }) => {
     assert.equal(youth.status,200,JSON.stringify(youth));
     assert.equal(youth.data.championship.groups[0].standings.length,2,'existing youth standings calculation remains available');
     fixtureDay = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10);
+    home = "SESTESE CALCIO SSD.ARsq.C";
+    away = "BORGO SAN LORENZO";
     const plan = { periods:[{ key:"t1", minutes:12 }] };
     await pg.query(
-      "INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,match_plan,notes) VALUES(801,1,11,'Ospiti Test',($1::date + time '15:00') AT TIME ZONE 'Europe/Rome','home',NULL,$2::jsonb,'PDF federale — Club test'), (803,1,11,'Ospiti Test',($1::date + time '16:00') AT TIME ZONE 'Europe/Rome','home',NULL,NULL,'Partita inserita a mano')",
+      "INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,match_plan,notes) VALUES(801,1,11,'SESTESE CALCIO SSD.ARsq.C',($1::date + time '15:00') AT TIME ZONE 'Europe/Rome','away',NULL,$2::jsonb,'PDF federale — Borgo San Lorenzo'), (803,1,11,'SESTESE CALCIO SSD.ARsq.C',($1::date + time '16:00') AT TIME ZONE 'Europe/Rome','away',NULL,NULL,'Partita inserita a mano')",
       [fixtureDay, JSON.stringify(plan)],
     );
-    kickoff = "11:30";
+    kickoff = "11:30:00";
     const updatedTime = await sync();
     assert.equal(updatedTime.status, 200, JSON.stringify(updatedTime));
     assert.equal(updatedTime.data.kickoffsUpdated, 1);
+    assert.equal(updatedTime.data.linkedKickoffs, 1);
     const readKickoff = () => pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time, match_plan FROM matches WHERE id=801");
     assert.deepEqual((await readKickoff()).rows, [{ time:"11:30", match_plan:plan }]);
     assert.equal((await pg.query("SELECT to_char(date AT TIME ZONE 'Europe/Rome','HH24:MI') AS time FROM matches WHERE id=803")).rows[0].time, "16:00");

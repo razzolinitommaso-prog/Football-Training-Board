@@ -248,3 +248,9 @@ Letture vuote, parziali o incerte attivano l'endpoint AI già presente. Richiest
 Collaudo: immagine originale 1060x1486 e foto 582x1280, entrambe con PDF scansionato alle dimensioni effettive: 28 gare, 8 società, tutte e 7 le gare del Borgo con orari/avversari/lati corretti; scelta società e annullamento mobile/desktop. Nel PDF originale tre indicazioni del campo restano da verificare e sono segnalate. Sei PDF nativi invariati: 92 gare, 30 della società. Diciotto varianti sintetiche di intestazione/scala/posizione con nomi diversi; date impossibili o assenti, duplicati, conteggi incoerenti e recupero AI simulato, inclusi errori 503/502. Otto test Chromium per comando unico e calendario comune Segreteria/DT a 390/1280 px superati. Typecheck e build frontend/API superati, avvisi build preesistenti.
 
 Limite esplicito: OPENAI_API_KEY non disponibile nell'ambiente locale; non effettuata una chiamata reale al modello. Il recupero AI richiede la configurazione backend e non è attestato su Render. La lettura non garantisce qualsiasi documento: le incertezze sono esposte per verifica. Nessun telefono fisico, record reale modificato o attesa deploy.
+
+## Allineamento orari Gare LND e PDF federale
+
+La sincronizzazione usa anche il nome federale registrato dal PDF quando abbina una gara della stessa annata, con avversario, lato e data compatibili. Il collegamento già risolto viene usato per aggiornare l’orario esplicito di Gare LND nella partita operativa. La conferma distingue gare collegate, orari aggiornati e orari da verificare. In Segreteria una gara collegata viene indicata come tale anche senza accesso alla scheda tecnica.
+
+Regressione: Sestese squadra C contro Borgo San Lorenzo, PDF alle 15:00 e LND alle 11:30, piano partita conservato e gara manuale omonima invariata.

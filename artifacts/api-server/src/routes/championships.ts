@@ -1114,9 +1114,13 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
     const ownNames = championshipClubNameKeys([club?.name ?? "", club?.legalName ?? ""]);
     const updates = new Map<number, Date[]>();
     let kickoffReview = 0;
+    let linkedKickoffs = 0;
     for (const fixture of fresh?.groups.flatMap(item => item.fixtures) ?? []) {
       const source = syncedTimes.get(fixture.id);
-      if (!source || ownNames.has(championshipNameKey(fixture.homeTeam)) === ownNames.has(championshipNameKey(fixture.awayTeam))) continue;
+      if (!source) continue;
+      const isClubFixture = ownNames.has(championshipNameKey(fixture.homeTeam)) !== ownNames.has(championshipNameKey(fixture.awayTeam));
+      if (!fixture.linkedMatchId && !isClubFixture) continue;
+      if (fixture.linkedMatchId) linkedKickoffs++;
       if (!source.date || !source.explicitTime || !fixture.linkedMatchId) {
         if (!source.date || new Date(source.date) >= new Date()) kickoffReview++;
         continue;
@@ -1189,6 +1193,7 @@ router.post("/championships/lnd/sync", requireAuth, async (req, res): Promise<vo
       resultsUpdated,
       resultReview,
       kickoffsUpdated,
+      linkedKickoffs,
       kickoffReview,
       created,
       updated,

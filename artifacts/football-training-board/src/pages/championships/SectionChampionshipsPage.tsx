@@ -306,7 +306,7 @@ function FixtureRow({ fixture }: { fixture: ChampionshipFixture }) {
             {fixture.awayTeam}
           </span>
         </div>
-        {clubInvolved && <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">{fixture.matchHref ? "Apri scheda partita · convocazioni e preparazione" : "Squadra del club · scheda non collegata"}</p>}
+        {clubInvolved && <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">{fixture.matchHref ? "Apri scheda partita · convocazioni e preparazione" : fixture.linkedMatchId ? "Partita collegata al calendario FTB" : "Squadra del club · scheda non collegata"}</p>}
       </div>
       <div className="text-left font-semibold tabular-nums sm:text-right">{scoreLabel(fixture)}</div>
     </div>
@@ -638,7 +638,7 @@ export function LndSyncDialog({
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => apiFetch<{ created: number; updated: number; kickoffsUpdated?: number; kickoffReview?: number; resultsUpdated?: number; resultReview?: number }>("/api/championships/lnd/sync", {
+    mutationFn: () => apiFetch<{ created: number; updated: number; kickoffsUpdated?: number; linkedKickoffs?: number; kickoffReview?: number; resultsUpdated?: number; resultReview?: number }>("/api/championships/lnd/sync", {
       method: "POST",
       body: JSON.stringify({ section, url, teamId }),
     }),
@@ -649,7 +649,7 @@ export function LndSyncDialog({
       onOpenChange(false);
       toast({
         title: "Sync LND completata",
-        description: `${data.created} gare LND create, ${data.updated} aggiornate. Orari aggiornati in Partite: ${data.kickoffsUpdated ?? 0}. Risultati acquisiti in FTB: ${data.resultsUpdated ?? 0}.${data.kickoffReview ? ` Orari da verificare: ${data.kickoffReview}.` : ""}${data.resultReview ? ` Risultati da verificare: ${data.resultReview}.` : ""}`,
+        description: `${data.created} gare LND create, ${data.updated} aggiornate. Orari aggiornati in Partite: ${data.kickoffsUpdated ?? 0}. Risultati acquisiti in FTB: ${data.resultsUpdated ?? 0}.${data.linkedKickoffs != null ? ` Gare collegate a FTB: ${data.linkedKickoffs}.` : ""}${data.kickoffReview ? ` Orari da verificare: ${data.kickoffReview}.` : ""}${data.resultReview ? ` Risultati da verificare: ${data.resultReview}.` : ""}`,
       });
     },
     onError: (e: Error) => toast({ title: e.message || "Errore sync LND", variant: "destructive" }),
