@@ -104,15 +104,19 @@ export async function buildSchoolRefertoPdf(
       Math.min(...points.map(point => point[0])), Math.min(...points.map(point => point[1])),
       Math.max(...points.map(point => point[0])), Math.max(...points.map(point => point[1])),
     ];
-    // The signing pad uses a fixed 5:2 aspect ratio.
-    const scale = Math.min((custom ? width * .94 : width - 8) / Math.max(2.5 * (right - left), 0.001), (custom ? height * .9 : height - 2) / Math.max(bottom - top, 0.001));
+    // Fit the ink bounds instead of the signing pad's fixed aspect ratio.
+    const insetX = Math.min(1.5, width * .05);
+    const insetY = Math.min(1.5, height * .05);
+    const inkWidth = width - 2 * insetX;
+    const inkHeight = height - 2 * insetY;
+    const toPage = ([px, py]: [number, number]) => ({
+      x: x + insetX + inkWidth * (right > left ? (px - left) / (right - left) : .5),
+      y: y + insetY + inkHeight * (bottom > top ? (bottom - py) / (bottom - top) : .5),
+    });
+    const thickness = Math.min(1.15, insetX, insetY);
     for (const stroke of signature.strokes) {
       for (let i = 1; i < stroke.length; i++) {
-        const toPage = ([px, py]: [number, number]) => ({
-          x: x + (custom ? width * .02 : 3) + (px - left) * scale * 2.5,
-          y: y + (custom ? height * .96 : height - 1) - (py - top) * scale,
-        });
-        target.drawLine({ start: toPage(stroke[i - 1]), end: toPage(stroke[i]), thickness: 1, color: ink });
+        target.drawLine({ start: toPage(stroke[i - 1]), end: toPage(stroke[i]), thickness, color: ink });
       }
     }
     const name = printable(signature.name);

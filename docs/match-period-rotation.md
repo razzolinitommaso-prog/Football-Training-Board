@@ -204,3 +204,9 @@ In **Segreteria → Distinte e referti** si scaricano i referti salvati dagli in
 In **Carica modello per annata** si sceglie il PDF vuoto, si indicano stagione, regione e delegazione e si selezionano una o più annate. Nell’anteprima si associa ciascun campo o firma a un riquadro del PDF. **Attiva modello** condivide il modello con gli incaricati delle annate selezionate. Un referto salvato conserva il modello assegnato alla prima compilazione, anche quando viene attivata una nuova versione del PDF.
 
 Al caricamento, FTB propone i riquadri a partire da un modello già riconosciuto, dai campi compilabili del PDF o dalle etichette lette nel documento. Per le scansioni prova il riconoscimento del testo. La segreteria controlla e conferma i riquadri prima di mettere il modello a disposizione. La firma viene raccolta sul referto della singola gara con il flusso già in uso.
+
+## Firma nel PDF del referto e ricerca nella rosa Dirigenti
+
+La firma usa i limiti del tratto per adattarsi alla larghezza e all’altezza del riquadro, con un margine interno. L’adattamento si applica ai PDF generati di nuovo anche con firme già salvate. Verificata la resa su due riquadri di proporzioni diverse.
+
+In Giocatori, i dirigenti possono cercare per nome, cognome, matricola o maglia e combinare la ricerca con i filtri per tesseramento, certificato medico, annata nelle rose congiunte e situazioni da verificare.
