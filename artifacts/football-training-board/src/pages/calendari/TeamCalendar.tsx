@@ -2823,9 +2823,9 @@ function MatchCard({
     const unavailable = Boolean(unavailability) || p.available === false;
     const otherEvent = eventContextByPlayer.get(p.id);
     const state = otherEvent?.blocked || (rule && unavailable) ? "blocked" : row?.state;
-    const evidence = row && rule ? [row.present + "/" + rule.sessions + " presenze", row.conduct && "Condotta " + row.conduct, ...row.reasons] : [];
+    const evidence = row && rule ? [row.present + "/" + rule.sessions + " presenze", row.conduct && "Condotta " + row.conduct, ...(row.alerts ?? []), ...row.reasons] : [];
     return { id: p.id, name: (p.jerseyNumber ? p.jerseyNumber + " · " : "") + p.lastName + " " + p.firstName,
-      called: selectedPlayerIds.has(p.id), disabled: unavailable || state === "blocked" || state === "pending", state,
+      called: selectedPlayerIds.has(p.id), disabled: unavailable || state === "blocked" || state === "pending", state, conductAlert: row?.conductBlocked ? "blocked" as const : row?.alerts?.length ? "warning" as const : undefined,
       note: [...evidence, unavailability, ...otherEvent?.notes ?? []].filter(Boolean).join(" · "), highlighted: Boolean(otherEvent?.notes.length && !otherEvent.blocked) };
   });
   const changeCallup = (id: number, called: boolean)=>setSelectedPlayerIds(previous=>{const next=new Set(previous);if(called)next.add(id);else next.delete(id);return next;});
@@ -3034,7 +3034,7 @@ function MatchCard({
             {workspace && <>
               {eligibility.data && <details className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
                 <summary className="cursor-pointer font-medium">Regole convocazioni · {eligibility.data.rule.minimum} su {eligibility.data.rule.sessions}</summary>
-                <p className="mt-2 text-xs text-muted-foreground">Presenze minime sugli allenamenti settimanali a partire da lunedì {eligibility.data.weekStart.split("-").reverse().join("/")}. Vale l’ultima condotta registrata. Discreta, Buona o Ottima consentono la convocazione; Insufficiente la blocca. {eligibility.data.rule.allowUnratedConduct ? "La regola ammette anche la condotta ancora da registrare." : "La condotta ancora da registrare richiede verifica."} La riga di ciascun giocatore spiega gli eventuali blocchi.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Presenze minime sugli allenamenti settimanali a partire da lunedì {eligibility.data.weekStart.split("-").reverse().join("/")}. Soglia di blocco per insufficienze settimanali: {eligibility.data.rule.insufficientConductLimit ?? 2}. Assenze e insufficienze sotto soglia sono segnalate nella lista. {eligibility.data.rule.allowUnratedConduct ? "La regola ammette anche la condotta ancora da registrare." : "La condotta ancora da registrare richiede verifica."} La riga di ciascun giocatore spiega gli eventuali blocchi.</p>
               </details>}
               {eligibility.isError && <p role="alert" className="text-sm text-destructive">Impossibile caricare la verifica delle regole di convocazione.</p>}
               {!logisticsOnly && <PlayerEventRequests kind="match" eventId={match.id} teamId={match.teamId}

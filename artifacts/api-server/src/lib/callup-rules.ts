@@ -11,13 +11,14 @@ export const RULE_EDIT_ROLES = ["technical_director", "director", "sporting_dire
 export const RULE_READ_ROLES = [...RULE_EDIT_ROLES, "coach", "fitness_coach", "athletic_director", "team_manager"];
 export const conductLabels = { ottima: "Ottima", buona: "Buona", discreta: "Discreta", insufficiente: "Insufficiente" } as const;
 export type Conduct = keyof typeof conductLabels;
-export type CallupRule = { sessions: number; minimum: number; allowUnratedConduct?: boolean };
+export type CallupRule = { sessions: number; minimum: number; allowUnratedConduct?: boolean; insufficientConductLimit?: number };
 
 export function validCallupRule(value: unknown): value is CallupRule {
   if (!value || typeof value !== "object") return false;
-  const { sessions, minimum, allowUnratedConduct } = value as CallupRule;
+  const { sessions, minimum, allowUnratedConduct, insufficientConductLimit } = value as CallupRule;
   return Number.isInteger(sessions) && sessions >= 1 && sessions <= 5 &&
     Number.isInteger(minimum) && minimum >= 1 && minimum <= sessions &&
+    (insufficientConductLimit === undefined || (Number.isInteger(insufficientConductLimit) && insufficientConductLimit >= 1 && insufficientConductLimit <= 7)) &&
     (allowUnratedConduct === undefined || typeof allowUnratedConduct === "boolean");
 }
 
@@ -33,7 +34,7 @@ export function legacyConduct(notes?: string | null): Conduct | null {
 export async function readCallupRule(clubId: number, teamId: number) {
   await ensureCallupRulesStorage();
   return sqlRows<CallupRule & { updatedAt: string }>(await db.execute(sql`
-    SELECT sessions, minimum, allow_unrated_conduct AS "allowUnratedConduct", updated_at AS "updatedAt" FROM match_callup_rules
+    SELECT sessions, minimum, allow_unrated_conduct AS "allowUnratedConduct", insufficient_conduct_limit AS "insufficientConductLimit", updated_at AS "updatedAt" FROM match_callup_rules
     WHERE club_id = ${clubId} AND team_id = ${teamId}
   `))[0] ?? null;
 }
@@ -63,8 +64,10 @@ export async function evaluateCallupRule(clubId: number, teamId: number, kickoff
   ]);
   const roster = rosterMembers(clubPlayers, [teamId]).filter(player => !isArchivedPlayer(player) && player.status !== "training_trial");
   const sessionIds = training.map(session => session.id);
-  const weekly = [...new Map(training.filter(session => trainingLocalDate(session.scheduledAt) >= weekStart)
-    .reverse().map(session => [session.scheduledAt.toISOString(), session])).values()].reverse().slice(0, rule.sessions);
+  const weeklySessions = [...new Map(training.filter(session => trainingLocalDate(session.scheduledAt) >= weekStart)
+    .reverse().map(session => [session.scheduledAt.toISOString(), session])).values()].reverse();
+  const weekly = weeklySessions.slice(0, rule.sessions);
+  const conductLimit = rule.insufficientConductLimit ?? 2;
   const [attendance, reviews] = sessionIds.length ? await Promise.all([
     db.select().from(trainingAttendancesTable).where(and(eq(trainingAttendancesTable.clubId, clubId),
       inArray(trainingAttendancesTable.trainingSessionId, sessionIds), staffAttendance)).orderBy(asc(trainingAttendancesTable.id)),
@@ -78,12 +81,19 @@ export async function evaluateCallupRule(clubId: number, teamId: number, kickoff
     const statuses = weekly.map(session => records.get(session.id + ":" + player.id)?.status);
     const present = statuses.filter(status => status === "present").length;
     const recorded = statuses.filter(status => status === "present" || status === "absent" || status === "injured").length;
-    const lastConduct = training.map(session => {
+    const conductForSession = (session: (typeof training)[number]) => {
       const key = session.id + ":" + player.id;
       return conduct.get(key) ?? legacyConduct(records.get(key)?.notes);
-    }).find(Boolean) ?? null;
+    };
+    const lastConduct = training.map(conductForSession).find(Boolean) ?? null;
+    const absences = weeklySessions.filter(session => records.get(session.id + ":" + player.id)?.status === "absent").length;
+    const insufficient = weeklySessions.filter(session => conductForSession(session) === "insufficiente").length;
+    const conductBlocked = insufficient >= conductLimit;
+    const insufficientLabel = insufficient === 1 ? "1 insufficienza" : `${insufficient} insufficienze`;
+    const alerts = [absences ? (absences === 1 ? "1 assenza" : `${absences} assenze`) : "",
+      insufficient && !conductBlocked ? insufficientLabel : ""].filter(Boolean);
     const reasons: string[] = [];
-    if (lastConduct === "insufficiente") reasons.push("Ultima condotta insufficiente");
+    if (conductBlocked) reasons.push(`Condotta: ${insufficientLabel} nella settimana (soglia ${conductLimit})`);
     const incomplete = recorded < rule.sessions;
     const attendanceMet = present >= rule.minimum;
     if (!incomplete && present < rule.minimum) reasons.push(`Presenze insufficienti: ${present}/${rule.sessions}, minimo ${rule.minimum}`);
@@ -95,9 +105,9 @@ export async function evaluateCallupRule(clubId: number, teamId: number, kickoff
     if (!lastConduct) reasons.push(rule.allowUnratedConduct
       ? "Condotta da registrare: ammessa dalla regola" : "Condotta da registrare");
     return { id: player.id, name: player.lastName + " " + player.firstName,
-      present, recorded, conduct: lastConduct, state, reasons };
+      present, recorded, conduct: lastConduct, state, reasons, alerts, conductBlocked };
   });
-  return { rule, weekStart, rows };
+  return { rule: { ...rule, insufficientConductLimit: conductLimit }, weekStart, rows };
 }
 
 export async function activeMatchEligibility(match: { teamId: number | null; clubId: number; date: Date; isPostponed?: boolean | null; rescheduleTbd?: boolean | null; rescheduleDate?: Date | null }) {

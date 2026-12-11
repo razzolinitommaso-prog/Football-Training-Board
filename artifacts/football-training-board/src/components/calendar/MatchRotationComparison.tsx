@@ -21,6 +21,7 @@ import { isGoalkeeperPlayer } from "@/pages/tactical-board/player-mapping";
 import { lineupKeeper } from "@/lib/match-lineup";
 type RosterPlayer = {
   highlighted?: boolean;
+  conductAlert?: "blocked" | "warning";
   id: number;
   name: string;
   called: boolean;
@@ -121,7 +122,7 @@ export function MatchCallupRoster({ roster, onCallup }: {
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
   const called = roster.filter((p) => p.called);
-  const showChecks = roster.some(p => p.state || p.highlighted);
+  const showChecks = roster.some(p => p.state || p.highlighted || p.conductAlert);
   const rosterVisible = roster.filter(
     (p) =>
       (showChecks || all || p.called || !called.length) &&
@@ -166,8 +167,8 @@ export function MatchCallupRoster({ roster, onCallup }: {
       >
         {rosterVisible?.map((p) => showChecks ? (
           <label key={p.id} title={p.disabled && !p.called ? p.note || "Giocatore non convocabile: verifica la disponibilità e le regole." : undefined} className={"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_8rem_6rem]" + (p.highlighted ? " rounded-md bg-amber-50 px-2 dark:bg-amber-950/30" : "")}>
-            <span className="min-w-0 break-words"><strong>{p.name}</strong>{p.note && <span id={`callup-reason-${p.id}`} className="block text-xs text-muted-foreground">{p.note}</span>}</span>
-            <span className={"justify-self-start rounded-full px-2 py-1 text-xs " + (p.state === "eligible" ? "bg-emerald-100 text-emerald-800" : p.state === "blocked" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900")}>{p.state && eligibilityLabels[p.state]}</span>
+            <span className="min-w-0 break-words"><strong className={p.conductAlert === "blocked" ? "text-red-700 dark:text-red-400" : p.conductAlert === "warning" ? "text-orange-700 dark:text-orange-400" : undefined}>{p.name}</strong>{p.note && <span id={`callup-reason-${p.id}`} className="block text-xs text-muted-foreground">{p.note}</span>}</span>
+            <span className={"justify-self-start rounded-full px-2 py-1 text-xs " + (p.state === "eligible" ? "bg-emerald-100 text-emerald-800" : p.state === "blocked" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900")}>{p.conductAlert === "blocked" ? "Non convocabile" : p.state && eligibilityLabels[p.state]}</span>
             <span className="col-start-2 flex items-center gap-2 justify-self-end text-xs sm:col-start-auto"><Checkbox checked={p.called} disabled={(p.disabled && !p.called) || !onCallup} aria-label={"Convoca " + p.name} aria-describedby={p.note ? `callup-reason-${p.id}` : undefined} onCheckedChange={value => onCallup?.(p.id, value === true)} />Convoca</span>
           </label>
         ) : (
