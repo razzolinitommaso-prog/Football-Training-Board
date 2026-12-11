@@ -25,6 +25,20 @@ test("Dirigente finds both match document libraries and a wide signature pad", a
   await editor.getByRole("button", { name: "Salva referto" }).click();
   await expect(editor.getByRole("status")).toHaveText("Referto salvato.");
   await editor.getByRole("button", { name: "Firme", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.evaluate(() => {
+    const url = URL.createObjectURL(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+    window.dispatchEvent(new CustomEvent("ftb-export-download", {
+      detail: { artifact: { url, previewUrl: url, filename: "referto-prova.pdf", local: true } },
+    }));
+  });
+  const downloadPanel = editor.getByRole("status", { name: "Download esportazione" });
+  await expect(downloadPanel.getByRole("link", { name: "Scarica PDF" })).toBeInViewport({ ratio: 1 });
+  await expect(downloadPanel.getByRole("link", { name: "Apri PDF" })).toBeInViewport({ ratio: 1 });
+  await downloadPanel.getByRole("link", { name: "Scarica PDF" }).click({ trial: true });
+  await downloadPanel.getByRole("link", { name: "Apri PDF" }).click({ trial: true });
+  await downloadPanel.getByRole("button", { name: "Chiudi" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Firma referto", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Firma referto" });
   await expect(dialog).toBeVisible();

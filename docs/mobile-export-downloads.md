@@ -9,3 +9,5 @@ Il POST restituisce ora anche `downloadUrl`, con un ticket casuale di 256 bit, d
 Il frontend invia esplicitamente il Bearer durante la preparazione, controlla che il profilo non sia cambiato e usa il collegamento temporaneo per Scarica e Apri PDF. La credenziale dell'account non viene aggiunta all'URL. PDF mantiene attachment/inline; Excel rimane attachment. Le risposte sono no-store e no-referrer. I download desktop tramite Blob non cambiano.
 
 Il collaudo HTTP verifica PDF/Excel byte per byte, autentica il POST e prova il GET senza cookie né intestazioni di login. La precedente simulazione browser autenticava automaticamente anche ogni GET: ora autentica soltanto la preparazione e richiede davvero il ticket nella navigazione. Le prove coprono finestra modale, larghezze 390/767 px, errori visibili e assenza del token account nell'indirizzo. Nessun test su telefono fisico viene dato per eseguito.
+
+Nel referto, il pannello File pronto ha uno spazio dedicato sopra i comandi del documento. Il contenuto del referto scorre separatamente e i pulsanti Scarica PDF, Apri PDF e Chiudi restano raggiungibili. Verificato con Chromium a 390 × 600 px.

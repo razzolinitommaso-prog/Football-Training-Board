@@ -311,7 +311,7 @@ export function SchoolMatchReferto({
       >
         {draft && (
           <DialogContent
-            className="flex flex-col gap-0 p-0 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:max-w-3xl"
+            className="flex flex-col gap-0 overflow-hidden p-0 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:max-w-3xl"
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
@@ -340,7 +340,7 @@ export function SchoolMatchReferto({
                 ))}
               </nav>
             </header>
-            <fieldset disabled={pending} className="min-w-0 flex-1 px-3 py-4 sm:px-5">
+            <fieldset disabled={pending} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5">
               <div hidden={tab !== "gara"} className="space-y-4">
                 <label htmlFor={id + "-date"} className="block min-w-0 space-y-1 text-sm font-medium">
                   <span>Data della gara</span>
@@ -612,7 +612,8 @@ export function SchoolMatchReferto({
                 </DialogContent>
               )}
             </Dialog>
-            <footer className="sticky bottom-0 z-10 shrink-0 border-t bg-background px-3 py-2 sm:px-5">
+            <div data-export-download-dock className="z-20 min-w-0 shrink-0 empty:hidden" />
+            <footer className="z-10 shrink-0 border-t bg-background px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
               {error && signatureSlot === null && (
                 <p role="alert" className="mb-2 text-sm text-destructive">
                   {error}
