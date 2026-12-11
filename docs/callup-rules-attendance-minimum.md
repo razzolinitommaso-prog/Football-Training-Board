@@ -17,3 +17,5 @@ Regressione: `node scripts/test-match-rotation-access.cjs @electric-sql/pglite -
 ## Eliminazione e assenza di regole
 
 DT, DS e DG, entro l'ambito già autorizzato, possono usare Elimina regola nella card o Nessuna regola nella finestra. Le due scelte eliminano la regola di quell'annata tramite DELETE /api/callup-rules/:teamId. Richiesta conferma quando è presente una regola, messaggio di esito e aggiornamento delle verifiche in cache. Senza record la regola risulta assente e non impone limiti di presenze/condotta; restano validi disponibilità amministrativa, risposte dei genitori e gli altri controlli. Nessun allargamento dei ruoli abilitati. Una regola può essere reinserita in seguito.
+
+La scala della condotta va da Insufficiente a Discreta, Buona e Ottima. Fra le condotte registrate, solo Insufficiente blocca la convocazione. Per la condotta ancora da registrare si applica l’opzione della regola.

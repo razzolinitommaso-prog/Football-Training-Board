@@ -543,7 +543,7 @@ export default function ParentAttendance() {
           {item.trainingType && <p>Principio · {item.trainingType}</p>}
           <p>Disponibilità comunicata: {item.availability === "available" ? "Disponibile" : item.availability === "unavailable" ? "Non disponibile" : "Non comunicata"}{item.availabilityReason && ` · ${item.availabilityReason}`}</p>
           <p>Presenza effettiva: {item.attendance === "present" ? "Presente" : item.attendance === "absent" ? "Assente" : item.attendance === "injured" ? "Assente per infortunio" : item.attendance === "requested" ? "Richiesto da altra squadra" : "Non ancora registrata dallo staff"}</p>
-          <p>Condotta: {item.conduct === "ottima" ? "Ottima" : item.conduct === "buona" ? "Buona" : item.conduct === "insufficiente" ? "Insufficiente" : "Non registrata"}</p>
+          <p>Condotta: {item.conduct === "ottima" ? "Ottima" : item.conduct === "buona" ? "Buona" : item.conduct === "discreta" ? "Discreta" : item.conduct === "insufficiente" ? "Insufficiente" : "Non registrata"}</p>
         </div>)}
         {historyError && <p role="alert" className="text-sm text-destructive">Lo storico degli allenamenti non è disponibile. Riprova aggiornando la pagina.</p>}
         {selectedTraining.length === 0 && selectedHistory.length === 0 ? (

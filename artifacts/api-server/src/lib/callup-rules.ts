@@ -9,7 +9,7 @@ import { staffAttendance } from "./attendance-notifications";
 
 export const RULE_EDIT_ROLES = ["technical_director", "director", "sporting_director"];
 export const RULE_READ_ROLES = [...RULE_EDIT_ROLES, "coach", "fitness_coach", "athletic_director", "team_manager"];
-export const conductLabels = { ottima: "Ottima", buona: "Buona", insufficiente: "Insufficiente" } as const;
+export const conductLabels = { ottima: "Ottima", buona: "Buona", discreta: "Discreta", insufficiente: "Insufficiente" } as const;
 export type Conduct = keyof typeof conductLabels;
 export type CallupRule = { sessions: number; minimum: number; allowUnratedConduct?: boolean };
 

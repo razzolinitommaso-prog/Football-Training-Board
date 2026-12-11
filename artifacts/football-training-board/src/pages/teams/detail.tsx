@@ -277,6 +277,7 @@ function PlayerActivitySummaryPanel({ playerId, isYouthSection }: { playerId: nu
             <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
               <span className="rounded border bg-background px-2 py-0.5">Ottima: {data.conduct.training?.ottima ?? 0}</span>
               <span className="rounded border bg-background px-2 py-0.5">Buona: {data.conduct.training?.buona ?? 0}</span>
+              <span className="rounded border bg-background px-2 py-0.5">Discreta: {data.conduct.training?.discreta ?? 0}</span>
               <span className="rounded border bg-background px-2 py-0.5">Insufficiente: {data.conduct.training?.insufficiente ?? 0}</span>
             </div>
           </div>

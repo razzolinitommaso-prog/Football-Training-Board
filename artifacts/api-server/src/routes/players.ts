@@ -495,13 +495,13 @@ function parsePlayerNotesThread(raw?: string | null): PlayerNoteThreadItem[] {
   }
 }
 
-function parseAttendanceConduct(raw?: string | null): "ottima" | "buona" | "insufficiente" | null {
+function parseAttendanceConduct(raw?: string | null): "ottima" | "buona" | "discreta" | "insufficiente" | null {
   const line = String(raw ?? "").split(/\r?\n/).find((item) => item.startsWith(ATTENDANCE_META_PREFIX));
   if (!line) return null;
   try {
     const parsed = JSON.parse(line.slice(ATTENDANCE_META_PREFIX.length).trim()) as { conduct?: unknown };
     const conduct = parsed?.conduct;
-    return conduct === "ottima" || conduct === "buona" || conduct === "insufficiente" ? conduct : null;
+    return conduct === "ottima" || conduct === "buona" || conduct === "discreta" || conduct === "insufficiente" ? conduct : null;
   } catch {
     return null;
   }

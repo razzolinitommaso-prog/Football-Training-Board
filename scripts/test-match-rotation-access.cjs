@@ -599,7 +599,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.equal(checked.data.rows.find(row => row.id === 101).state, "blocked");
       assert.equal(checked.data.rows.find(row => row.id === 102).state, "pending");
       assert.equal((await write("/matches/501/callups/publish", "POST", coach, { convocationAt: now.toISOString(), convocationPlace: "Campo" })).status, 409);
-      const corrected = await write(conduct, "PUT", coach, { playerId: 101, conduct: "buona" });
+      const corrected = await write(conduct, "PUT", coach, { playerId: 101, conduct: "discreta" });
       assert.equal(corrected.status, 200, await corrected.text());
       assert.equal((await call("/matches/501/callup-eligibility", coach)).data.rows.find(row => row.id === 101).state, "eligible");
       await pg.exec("DELETE FROM call_ups WHERE match_id=501 AND player_id=102;");

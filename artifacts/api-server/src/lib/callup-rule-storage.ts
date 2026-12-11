@@ -18,10 +18,18 @@ export function ensureCallupRulesStorage() {
       club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
       session_id integer NOT NULL REFERENCES training_sessions(id) ON DELETE CASCADE,
       player_id integer NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-      conduct text NOT NULL CHECK (conduct IN ('ottima','buona','insufficiente')),
+      conduct text NOT NULL CONSTRAINT training_conduct_reviews_conduct_levels_check CHECK (conduct IN ('ottima','buona','discreta','insufficiente')),
       note text NOT NULL DEFAULT '',
       PRIMARY KEY (session_id, player_id)
     )`);
+    await tx.execute(sql`DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'training_conduct_reviews'::regclass
+          AND conname = 'training_conduct_reviews_conduct_levels_check') THEN
+          ALTER TABLE training_conduct_reviews DROP CONSTRAINT IF EXISTS training_conduct_reviews_conduct_check,
+            ADD CONSTRAINT training_conduct_reviews_conduct_levels_check CHECK (conduct IN ('ottima','buona','discreta','insufficiente'));
+        END IF;
+      END $$`);
     await tx.execute(sql`CREATE TABLE IF NOT EXISTS scoped_parent_notifications (
       notification_id integer PRIMARY KEY REFERENCES parent_notifications(id) ON DELETE CASCADE,
       player_id integer NOT NULL

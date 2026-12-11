@@ -4,7 +4,7 @@ import { analyseMatchReport, matchReportSchema } from "./match-report";
 
 export type ParentTrainingActivity = {
   id: string; scheduledAt: string; teamName: string; trainingType: string | null;
-  attendance: string | null; conduct: "ottima" | "buona" | "insufficiente" | null;
+  attendance: string | null; conduct: "ottima" | "buona" | "discreta" | "insufficiente" | null;
   availability: string | null; availabilityReason: string | null;
 };
 export type ParentMatchActivity = { id: number; date: string; opponent: string; rotation?: MatchRotationSummary; minutes: number | null };

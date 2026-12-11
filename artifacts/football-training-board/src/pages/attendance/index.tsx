@@ -60,7 +60,7 @@ interface AttendanceSummary {
   recorded: number;
   percentage: number;
 }
-type TrainingConduct = "ottima" | "buona" | "insufficiente";
+type TrainingConduct = "ottima" | "buona" | "discreta" | "insufficiente";
 type ClubSection = "scuola_calcio" | "settore_giovanile" | "prima_squadra";
 type Team = {
   id: number;
@@ -90,9 +90,10 @@ const statusColors = {
   injured: "text-amber-500",
 };
 const conductLabels: Record<TrainingConduct, string> = {
-  ottima: "Ottima",
-  buona: "Buona",
   insufficiente: "Insufficiente",
+  discreta: "Discreta",
+  buona: "Buona",
+  ottima: "Ottima",
 };
 const ATTENDANCE_META_PREFIX = "[FTB_ATTENDANCE_META]";
 
@@ -103,7 +104,7 @@ function parseAttendanceMeta(notes?: string | null): { conduct?: TrainingConduct
   try {
     const parsed = JSON.parse(line.slice(ATTENDANCE_META_PREFIX.length).trim());
     const conduct = parsed?.conduct;
-    return conduct === "ottima" || conduct === "buona" || conduct === "insufficiente" ? { conduct } : {};
+    return conduct === "ottima" || conduct === "buona" || conduct === "discreta" || conduct === "insufficiente" ? { conduct } : {};
   } catch {
     return {};
   }

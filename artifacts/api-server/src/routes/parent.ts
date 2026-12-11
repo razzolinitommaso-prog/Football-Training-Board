@@ -382,13 +382,13 @@ function stripMetaFromNotes(raw?: string | null): string {
   return nextNewLineIdx >= 0 ? full.slice(nextNewLineIdx + 1).trim() : "";
 }
 
-function parseAttendanceConduct(raw?: string | null): "ottima" | "buona" | "insufficiente" | null {
+function parseAttendanceConduct(raw?: string | null): "ottima" | "buona" | "discreta" | "insufficiente" | null {
   const line = String(raw ?? "").split(/\r?\n/).find((item) => item.startsWith(ATTENDANCE_META_PREFIX));
   if (!line) return null;
   try {
     const parsed = JSON.parse(line.slice(ATTENDANCE_META_PREFIX.length).trim()) as { conduct?: unknown };
     const conduct = parsed?.conduct;
-    return conduct === "ottima" || conduct === "buona" || conduct === "insufficiente" ? conduct : null;
+    return conduct === "ottima" || conduct === "buona" || conduct === "discreta" || conduct === "insufficiente" ? conduct : null;
   } catch {
     return null;
   }
@@ -1143,7 +1143,7 @@ router.get("/parent/player-card", requireParentSession, async (req, res): Promis
       AND player_id = ${player.id} AND session_id IN (${sql.join(trainingSessionIds.map(id => sql`${id}`), sql`,`)})
   `)) : [];
   const conductBySession = new Map(trainingAttendanceRows.map(row => [row.trainingSessionId, parseAttendanceConduct(row.notes)]));
-  for (const review of reviews) conductBySession.set(review.sessionId, review.conduct as "ottima" | "buona" | "insufficiente");
+  for (const review of reviews) conductBySession.set(review.sessionId, review.conduct as "ottima" | "buona" | "discreta" | "insufficiente");
   const conductCounts: Record<string, number> = {};
   for (const conduct of conductBySession.values()) if (conduct) conductCounts[conduct] = (conductCounts[conduct] ?? 0) + 1;
   const trainingTotal = trainingSessions.length;
