@@ -1570,7 +1570,7 @@ export default function SectionMatchCalendars({ section, programming = false, ca
               onSelectAll={checked=>setSelectedMatchIds(checked?new Set(visibleSectionMatches.map(match=>match.id)):new Set())}/>
           )
         )}
-        {programming && isManagement && <details className="rounded-xl border bg-card p-3"><DisclosureSummary className="text-sm font-medium">Gestione dati del girone</DisclosureSummary><div className="mt-3"><ChampionshipSectionPanel section={section} teams={visibleTeams} /></div></details>}
+        {programming && isManagement && section !== "scuola_calcio" && <details className="rounded-xl border bg-card p-3"><DisclosureSummary className="text-sm font-medium">Gestione dati del girone</DisclosureSummary><div className="mt-3"><ChampionshipSectionPanel section={section} teams={visibleTeams} /></div></details>}
 
         {visibleTeams.length === 0 ? (
           <Card>

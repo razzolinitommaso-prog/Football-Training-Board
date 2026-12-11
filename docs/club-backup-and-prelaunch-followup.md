@@ -254,3 +254,5 @@ Limite esplicito: OPENAI_API_KEY non disponibile nell'ambiente locale; non effet
 La sincronizzazione usa anche il nome federale registrato dal PDF quando abbina una gara della stessa annata, con avversario, lato e data compatibili. Il collegamento già risolto viene usato per aggiornare l’orario esplicito di Gare LND nella partita operativa. La conferma distingue gare collegate, orari aggiornati e orari da verificare. In Segreteria una gara collegata viene indicata come tale anche senza accesso alla scheda tecnica.
 
 Regressione: Sestese squadra C contro Borgo San Lorenzo, PDF alle 15:00 e LND alle 11:30, piano partita conservato e gara manuale omonima invariata.
+
+In Programmazione gare della Scuola Calcio il riquadro Gestione dati del girone è nascosto. Calendario, risultati e classifica del girone sono consultabili in Campionati e classifiche.
