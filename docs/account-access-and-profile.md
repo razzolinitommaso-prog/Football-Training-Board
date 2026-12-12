@@ -58,3 +58,5 @@ Le liste e i selettori delle annate usano la categoria prima dell'anno: Piccoli 
 Nella scheda giocatore la foto è visibile in formato più grande. In modifica, Scatta una foto apre la fotocamera sui dispositivi compatibili. Salva foto conferma il ritaglio e registra subito solo l’immagine sulla scheda.
 
 Per foto giocatore e allegati, Scatta foto usa l’anteprima della fotocamera dentro FTB e restituisce il JPEG alla scheda aperta. Per la foto giocatore si conferma con Salva foto, per i documenti si usa il pulsante di invio o salvataggio del modulo. Rimane disponibile il caricamento da dispositivo.
+
+La scheda giocatore mostra il ritratto a tutta larghezza su schermi piccoli. Nel ritaglio, Sfondo società e Sfondo società 3D compongono il pannello con lo stemma del club. Il rilievo e l’ombra danno profondità alla variante 3D. L’anteprima usa lo stesso ritaglio del JPEG salvato. Lo scontorno è adatto a fondali uniformi.

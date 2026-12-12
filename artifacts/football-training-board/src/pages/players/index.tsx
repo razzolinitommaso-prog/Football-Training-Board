@@ -256,7 +256,7 @@ const emptyParentDelegate = (): ParentDelegate => ({
 });
 
 type PlayerNameOrder = "surname_first" | "name_first";
-type PlayerImageBackground = "white" | "club_logo";
+type PlayerImageBackground = "white" | "club_logo" | "club_relief";
 type SeasonOption = { id: number; name: string; startDate?: string; endDate?: string; isActive?: boolean };
 type PlayerDocument = {
   id: number;
@@ -1659,6 +1659,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [imageCropZoom, setImageCropZoom] = useState(1);
   const [imageCropOffset, setImageCropOffset] = useState({ x: 0, y: 0 });
   const [imageCropDrag, setImageCropDrag] = useState<null | { x: number; y: number; startX: number; startY: number }>(null);
+  const [photoPreview, setPhotoPreview] = useState("");
   const [imageBackground, setImageBackground] = useState<PlayerImageBackground>("white");
   const [imageRemoveBackground, setImageRemoveBackground] = useState(false);
   const [nameOrder, setNameOrder] = useState<PlayerNameOrder>("surname_first");
@@ -1730,6 +1731,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const canEditSupplementalTeam = canManagePlayers && playerDialogMode === "edit";
   const canExport = nr === "admin" || nr === "secretary" || nr === "director" || nr === "technical_director";
   const isStaffRole = nr === "coach" || nr === "fitness_coach" || nr === "technical_director" || nr === "athletic_director";
+  const clubPhotoColor = (club as { primaryColor?: string } | null)?.primaryColor || "#075240";
   const clubLogoUrl = String((club as { logoUrl?: string | null } | null)?.logoUrl ?? "");
   const editingPlayerDocuments = editingPlayer
     ? playerDocuments.filter((doc) => doc.playerId === editingPlayer.id)
@@ -2978,6 +2980,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       const value = typeof reader.result === "string" ? reader.result : "";
       if (!value) return;
       setCameraPlayerId(cameraPlayerId);
+      setPhotoPreview("");
       setImageCropSource(value);
       setImageCropSize(null);
       setImageCropZoom(1);
@@ -2996,8 +2999,8 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     setImageCropDrag(null);
   };
 
-  const applyImageCrop = async () => {
-    if (!imageCropSource) return;
+  const renderPlayerPhoto = async () => {
+    if (!imageCropSource) throw new Error("Seleziona una foto.");
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
       image.crossOrigin = "anonymous";
@@ -3012,21 +3015,32 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) throw new Error("Impossibile elaborare la foto.");
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, size, size);
-    if (imageBackground === "club_logo" && clubLogoUrl) {
-      try {
-        const logo = await loadImage(clubLogoUrl);
-        ctx.globalAlpha = 0.12;
-        const logoScale = Math.min(size * 0.62 / logo.width, size * 0.62 / logo.height);
-        const logoWidth = logo.width * logoScale;
-        const logoHeight = logo.height * logoScale;
-        ctx.drawImage(logo, (size - logoWidth) / 2, (size - logoHeight) / 2, logoWidth, logoHeight);
-        ctx.globalAlpha = 1;
-      } catch {
-        ctx.globalAlpha = 1;
+    if (imageBackground !== "white" && clubLogoUrl) {
+      const logo = await loadImage(clubLogoUrl);
+      const relief = imageBackground === "club_relief";
+      const color = clubPhotoColor;
+      const tile = size / 5;
+      for (let row = 0; row < 5; row++) {
+        for (let column = 0; column < 5; column++) {
+          const x = column * tile;
+          const y = row * tile;
+          ctx.fillStyle = (row + column) % 2 ? color : "#f4f3ee";
+          ctx.fillRect(x, y, tile, tile);
+          if (relief) {
+            ctx.strokeStyle = "rgba(255,255,255,.28)";
+            ctx.strokeRect(x + 2, y + 2, tile - 4, tile - 4);
+            ctx.fillStyle = "rgba(0,0,0,.2)";
+            ctx.fillRect(x, y + tile - 3, tile, 3);
+          }
+          const logoScale = tile * .63 / Math.max(logo.width, logo.height);
+          const w = logo.width * logoScale;
+          const h = logo.height * logoScale;
+          ctx.drawImage(logo, x + (tile - w) / 2, y + (tile - h) / 2, w, h);
+        }
       }
     }
 
@@ -3040,7 +3054,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     personCanvas.width = size;
     personCanvas.height = size;
     const personCtx = personCanvas.getContext("2d");
-    if (!personCtx) return;
+    if (!personCtx) throw new Error("Impossibile elaborare la foto.");
     personCtx.drawImage(
       image,
       (size - width) / 2 + imageCropOffset.x * previewToOutput,
@@ -3052,9 +3066,29 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       const data = personCtx.getImageData(0, 0, size, size);
       personCtx.putImageData(removeUniformImageBackground(data), 0, 0);
     }
+    if (imageBackground === "club_relief" && imageRemoveBackground) {
+      ctx.shadowColor = "rgba(0,0,0,.5)";
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 7;
+    }
     ctx.drawImage(personCanvas, 0, 0);
+    return canvas.toDataURL("image/jpeg", 0.88);
+  };
 
-    const imageUrl = canvas.toDataURL("image/jpeg", 0.88);
+  useEffect(() => {
+    if (!imageCropSource || (!imageRemoveBackground && imageBackground === "white")) {
+      setPhotoPreview("");
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void renderPlayerPhoto().then(result => { if (active) setPhotoPreview(result); }).catch(() => {});
+    }, 100);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [imageCropSource, imageRemoveBackground, imageBackground, imageCropZoom, imageCropOffset, clubLogoUrl, clubPhotoColor]);
+
+  const applyImageCrop = async () => {
+    const imageUrl = await renderPlayerPhoto();
     if (cameraPlayerId !== null) {
       if (!canUploadPlayerImage || editingPlayer?.id !== cameraPlayerId) throw new Error("Riapri la scheda del giocatore e riprova.");
       const photo = { imageUrl };
@@ -3936,15 +3970,15 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
           {editingPlayer && (
             playerDialogMode === "view" ? (
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
-              <div className="flex items-center gap-3 rounded-lg border bg-muted/20 p-3">
+              <div className="flex flex-col items-center gap-4 rounded-lg sm:flex-row border bg-muted/20 p-3">
                 {editForm.watch("imageUrl") ? (
-                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="h-32 w-32 shrink-0 rounded-lg border bg-background object-cover sm:h-44 sm:w-44" />
+                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="aspect-square w-full max-w-[22rem] shrink-0 rounded-lg border bg-background object-cover sm:w-64" />
                 ) : (
                   <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-44 sm:w-44">
                     <User className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 )}
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 w-full flex-1">
                   <h3 className="text-xl font-semibold leading-tight sm:text-2xl">{playerName(editingPlayer, nameOrder)}</h3>
                   <div className="mt-3 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
                     <Badge variant="secondary">{editingPlayer.teamName || t.unassigned}</Badge>
@@ -5686,7 +5720,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
           {imageCropSource && (
             <div className="space-y-4">
               <div
-                className="relative mx-auto h-80 w-80 max-w-full overflow-hidden rounded-xl border bg-white"
+                className="relative mx-auto aspect-square w-80 max-w-full touch-none overflow-hidden rounded-xl border bg-white"
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
                   setImageCropDrag({
@@ -5699,20 +5733,13 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                 onPointerMove={(event) => {
                   if (!imageCropDrag) return;
                   setImageCropOffset({
-                    x: imageCropDrag.startX + event.clientX - imageCropDrag.x,
-                    y: imageCropDrag.startY + event.clientY - imageCropDrag.y,
+                    x: imageCropDrag.startX + (event.clientX - imageCropDrag.x) * 320 / event.currentTarget.clientWidth,
+                    y: imageCropDrag.startY + (event.clientY - imageCropDrag.y) * 320 / event.currentTarget.clientHeight,
                   });
                 }}
                 onPointerUp={() => setImageCropDrag(null)}
                 onPointerCancel={() => setImageCropDrag(null)}
               >
-                {imageBackground === "club_logo" && clubLogoUrl && (
-                  <img
-                    src={clubLogoUrl}
-                    alt="Logo societa"
-                    className="pointer-events-none absolute left-1/2 top-1/2 h-44 w-44 -translate-x-1/2 -translate-y-1/2 object-contain opacity-15"
-                  />
-                )}
                 <img
                   src={imageCropSource}
                   alt="Ritaglio giocatore"
@@ -5726,15 +5753,18 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                   className="absolute left-1/2 top-1/2 max-w-none select-none"
                   style={{
                     width: imageCropSize
-                      ? `${imageCropSize.width * Math.max(320 / imageCropSize.width, 320 / imageCropSize.height) * imageCropZoom}px`
+                      ? `${imageCropSize.width * Math.max(100 / imageCropSize.width, 100 / imageCropSize.height) * imageCropZoom}%`
                       : "auto",
                     height: imageCropSize
                       ? `${imageCropSize.height * Math.max(320 / imageCropSize.width, 320 / imageCropSize.height) * imageCropZoom}px`
                       : "auto",
-                    transform: `translate(calc(-50% + ${imageCropOffset.x}px), calc(-50% + ${imageCropOffset.y}px))`,
+                    left: `${50 + imageCropOffset.x / 3.2}%`,
+                    top: `${50 + imageCropOffset.y / 3.2}%`,
+                    transform: "translate(-50%, -50%)",
                     cursor: imageCropDrag ? "grabbing" : "grab",
                   }}
                 />
+                {photoPreview && <img src={photoPreview} alt="Anteprima finale della foto" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill" />}
                 <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10" />
               </div>
               <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
@@ -5754,10 +5784,13 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       variant={imageBackground === "club_logo" ? "default" : "outline"}
                       size="sm"
                       disabled={!clubLogoUrl}
-                      onClick={() => setImageBackground("club_logo")}
+                      onClick={() => { setImageBackground("club_logo"); setImageRemoveBackground(true); }}
                     >
-                      Logo societa
+                      Sfondo società
                     </Button>
+                    <Button type="button" size="sm" className="col-span-2" disabled={!clubLogoUrl}
+                      variant={imageBackground === "club_relief" ? "default" : "outline"}
+                      onClick={() => { setImageBackground("club_relief"); setImageRemoveBackground(true); }}>Sfondo società 3D</Button>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2">
