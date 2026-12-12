@@ -15,7 +15,7 @@ import { useTechnicalScope } from "@/components/technical-scope";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { useState, useEffect, useRef, useMemo, type FormEvent } from "react";
 import { TrainingRosterManager } from "@/components/training-roster-groups";
-import { useListPlayers, useCreatePlayer, useDeletePlayer, useListTeams, useUpdatePlayer, useCreateTeam, useListClubMembers, type ClubMember, type Team } from "@workspace/api-client-react";
+import { updatePlayer, useListPlayers, useCreatePlayer, useDeletePlayer, useListTeams, useUpdatePlayer, useCreateTeam, useListClubMembers, type ClubMember, type Team } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1650,7 +1650,10 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [noteReplyToId, setNoteReplyToId] = useState<string>("");
   const noteDraftRef = useRef<HTMLTextAreaElement | null>(null);
   const playerImageInputRef = useRef<HTMLInputElement | null>(null);
+  const playerCameraInputRef = useRef<HTMLInputElement | null>(null);
   const [lastDeletedPlayer, setLastDeletedPlayer] = useState<Player | null>(null);
+  const [cameraPlayerId, setCameraPlayerId] = useState<number | null>(null);
+  const [savingImage, setSavingImage] = useState(false);
   const [imageCropSource, setImageCropSource] = useState<string | null>(null);
   const [imageCropSize, setImageCropSize] = useState<{ width: number; height: number } | null>(null);
   const [imageCropZoom, setImageCropZoom] = useState(1);
@@ -2969,11 +2972,12 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     }
   }
 
-  const openImageCropper = (file: File) => {
+  const openImageCropper = (file: File, cameraPlayerId: number | null = null) => {
     const reader = new FileReader();
     reader.onload = () => {
       const value = typeof reader.result === "string" ? reader.result : "";
       if (!value) return;
+      setCameraPlayerId(cameraPlayerId);
       setImageCropSource(value);
       setImageCropSize(null);
       setImageCropZoom(1);
@@ -2982,6 +2986,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       setImageBackground("white");
       setImageRemoveBackground(false);
     };
+    reader.onerror = () => toast({ title: "Impossibile leggere la foto", variant: "destructive" });
     reader.readAsDataURL(file);
   };
 
@@ -3049,7 +3054,22 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     }
     ctx.drawImage(personCanvas, 0, 0);
 
-    editForm.setValue("imageUrl", canvas.toDataURL("image/jpeg", 0.88), { shouldDirty: true });
+    const imageUrl = canvas.toDataURL("image/jpeg", 0.88);
+    if (cameraPlayerId !== null) {
+      if (!canUploadPlayerImage || editingPlayer?.id !== cameraPlayerId) throw new Error("Riapri la scheda del giocatore e riprova.");
+      const photo = { imageUrl };
+      const updated = await updatePlayer(cameraPlayerId, photo as Parameters<typeof updatePlayer>[1]);
+      if ((updated as { imageUrl?: string | null }).imageUrl !== imageUrl) throw new Error("Il server non ha confermato il salvataggio della foto.");
+      editForm.resetField("imageUrl", { defaultValue: imageUrl });
+      setEditingPlayer(current => current?.id === cameraPlayerId ? { ...current, imageUrl } : current);
+      queryClient.setQueriesData({ queryKey: ["/api/players"] }, (current: unknown) =>
+        Array.isArray(current) ? current.map((player: Player) => player.id === cameraPlayerId ? { ...player, imageUrl } : player) : current
+      );
+      void queryClient.invalidateQueries({ queryKey: ["/api/players"] });
+      toast({ title: "Foto salvata nella scheda" });
+    } else {
+      editForm.setValue("imageUrl", imageUrl, { shouldDirty: true });
+    }
     closeImageCropper();
   };
 
@@ -3918,9 +3938,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
               <div className="flex items-center gap-3 rounded-lg border bg-muted/20 p-3">
                 {editForm.watch("imageUrl") ? (
-                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="h-12 w-12 shrink-0 rounded-lg border bg-background object-cover sm:h-16 sm:w-16" />
+                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="h-24 w-24 shrink-0 rounded-lg border bg-background object-cover sm:h-36 sm:w-36" />
                 ) : (
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-16 sm:w-16">
+                  <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-36 sm:w-36">
                     <User className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 )}
@@ -4208,10 +4228,10 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       <img
                         src={editForm.watch("imageUrl") ?? ""}
                         alt="Anteprima giocatore"
-                        className="h-14 w-14 rounded-lg border bg-background object-cover sm:h-16 sm:w-16"
+                        className="h-24 w-24 rounded-lg border bg-background object-cover sm:h-32 sm:w-32"
                       />
                     ) : (
-                      <div className="flex h-14 w-14 items-center justify-center rounded-lg border bg-muted text-muted-foreground sm:h-16 sm:w-16">
+                      <div className="flex h-24 w-24 items-center justify-center rounded-lg border bg-muted text-muted-foreground sm:h-32 sm:w-32">
                         <User className="h-6 w-6 sm:h-8 sm:w-8" />
                       </div>
                     )}
@@ -4236,6 +4256,20 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                         openImageCropper(file);
                       }}
                     />
+                    <Input
+                      ref={playerCameraInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      disabled={!canUploadPlayerImage}
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.currentTarget.value = "";
+                        if (!file) return;
+                        if (editingPlayer) openImageCropper(file, editingPlayer.id);
+                      }}
+                    />
                     <Button
                       type="button"
                       variant="outline"
@@ -4245,6 +4279,15 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                     >
                       <ImagePlus className="h-4 w-4" />
                       Scegli immagine
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center sm:w-auto"
+                      disabled={!canUploadPlayerImage}
+                      onClick={() => playerCameraInputRef.current?.click()}
+                    >
+                      Scatta una foto
                     </Button>
                     <Button
                       type="button"
@@ -5657,7 +5700,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && closeImageCropper()}>
+      <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && !savingImage && closeImageCropper()}>
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
             <DialogTitle>Centra immagine giocatore</DialogTitle>
@@ -5765,8 +5808,15 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
               </div>
               <p className="text-xs text-muted-foreground">Trascina l'immagine per centrare il volto, poi regola lo zoom.</p>
               <DialogFooter>
-                <Button type="button" variant="ghost" onClick={closeImageCropper}>Annulla</Button>
-                <Button type="button" onClick={() => void applyImageCrop()}>Usa immagine</Button>
+                <Button type="button" variant="ghost" disabled={savingImage} onClick={closeImageCropper}>Annulla</Button>
+                <Button type="button" disabled={savingImage} onClick={() => {
+                  setSavingImage(true);
+                  void applyImageCrop().catch(error => toast({
+                    title: "Impossibile salvare la foto",
+                    description: error instanceof Error ? error.message : "Riprova.",
+                    variant: "destructive",
+                  })).finally(() => setSavingImage(false));
+                }}>{savingImage ? "Salvataggio…" : cameraPlayerId !== null ? "Salva foto" : "Usa immagine"}</Button>
               </DialogFooter>
             </div>
           )}
