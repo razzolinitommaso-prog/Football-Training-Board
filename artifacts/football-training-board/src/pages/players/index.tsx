@@ -256,7 +256,6 @@ const emptyParentDelegate = (): ParentDelegate => ({
 });
 
 type PlayerNameOrder = "surname_first" | "name_first";
-type PlayerImageBackground = "white" | "club_logo" | "club_relief";
 type SeasonOption = { id: number; name: string; startDate?: string; endDate?: string; isActive?: boolean };
 type PlayerDocument = {
   id: number;
@@ -1156,41 +1155,6 @@ async function importErrorMessage(response: Response, fallback: string): Promise
   }
 }
 
-function removeUniformImageBackground(imageData: ImageData): ImageData {
-  const { data, width, height } = imageData;
-  const samples = [
-    0,
-    (width - 1) * 4,
-    (width * (height - 1)) * 4,
-    (width * height - 1) * 4,
-  ];
-  const bg = samples.reduce(
-    (acc, idx) => ({
-      r: acc.r + data[idx],
-      g: acc.g + data[idx + 1],
-      b: acc.b + data[idx + 2],
-    }),
-    { r: 0, g: 0, b: 0 },
-  );
-  const base = { r: bg.r / samples.length, g: bg.g / samples.length, b: bg.b / samples.length };
-  const hard = 34;
-  const soft = 96;
-
-  for (let idx = 0; idx < data.length; idx += 4) {
-    const dr = data[idx] - base.r;
-    const dg = data[idx + 1] - base.g;
-    const db = data[idx + 2] - base.b;
-    const distance = Math.sqrt(dr * dr + dg * dg + db * db);
-    if (distance <= hard) {
-      data[idx + 3] = 0;
-    } else if (distance < soft) {
-      data[idx + 3] = Math.round(data[idx + 3] * ((distance - hard) / (soft - hard)));
-    }
-  }
-
-  return imageData;
-}
-
 function reasonLabel(reason: string | null | undefined, t: ReturnType<typeof useLanguage>["t"]) {
   if (reason === "illness") return t.illness;
   if (reason === "injury") return t.injuryReason;
@@ -1660,9 +1624,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [imageCropOffset, setImageCropOffset] = useState({ x: 0, y: 0 });
   const [imageCropDrag, setImageCropDrag] = useState<null | { x: number; y: number; startX: number; startY: number }>(null);
   const [playerPhotoExpanded, setPlayerPhotoExpanded] = useState(false);
-  const [photoPreview, setPhotoPreview] = useState("");
-  const [imageBackground, setImageBackground] = useState<PlayerImageBackground>("white");
-  const [imageRemoveBackground, setImageRemoveBackground] = useState(false);
   const [nameOrder, setNameOrder] = useState<PlayerNameOrder>("surname_first");
   const [documentType, setDocumentType] = useState("medicalCertificate");
   const [documentValidFrom, setDocumentValidFrom] = useState("");
@@ -1732,8 +1693,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const canEditSupplementalTeam = canManagePlayers && playerDialogMode === "edit";
   const canExport = nr === "admin" || nr === "secretary" || nr === "director" || nr === "technical_director";
   const isStaffRole = nr === "coach" || nr === "fitness_coach" || nr === "technical_director" || nr === "athletic_director";
-  const clubPhotoColor = (club as { primaryColor?: string } | null)?.primaryColor || "#075240";
-  const clubLogoUrl = String((club as { logoUrl?: string | null } | null)?.logoUrl ?? "");
   const editingPlayerDocuments = editingPlayer
     ? playerDocuments.filter((doc) => doc.playerId === editingPlayer.id)
     : [];
@@ -2981,14 +2940,11 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       const value = typeof reader.result === "string" ? reader.result : "";
       if (!value) return;
       setCameraPlayerId(cameraPlayerId);
-      setPhotoPreview("");
       setImageCropSource(value);
       setImageCropSize(null);
       setImageCropZoom(1);
       setImageCropOffset({ x: 0, y: 0 });
       setImageCropDrag(null);
-      setImageBackground("white");
-      setImageRemoveBackground(false);
     };
     reader.onerror = () => toast({ title: "Impossibile leggere la foto", variant: "destructive" });
     reader.readAsDataURL(file);
@@ -3011,7 +2967,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     });
     const image = await loadImage(imageCropSource);
 
-    const size = 512;
+    const size = Math.min(1200, Math.max(512, Math.min(image.naturalWidth, image.naturalHeight)));
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
@@ -3020,89 +2976,21 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, size, size);
-    if (imageBackground !== "white" && clubLogoUrl) {
-      const logo = await loadImage(clubLogoUrl);
-      const relief = imageBackground === "club_relief";
-      const color = clubPhotoColor;
-      const header = 92;
-      const tile = size / 4;
-      const rowHeight = (size - header) / 4;
-      for (let row = 0; row < 4; row++) {
-        for (let column = 0; column < 4; column++) {
-          const x = column * tile;
-          const y = header + row * rowHeight;
-          ctx.fillStyle = (row + column) % 2 ? color : "#f4f3ee";
-          ctx.fillRect(x, y, tile, rowHeight);
-          if (relief) {
-            ctx.strokeStyle = "rgba(255,255,255,.28)";
-            ctx.strokeRect(x + 2, y + 2, tile - 4, rowHeight - 4);
-            ctx.fillStyle = "rgba(0,0,0,.2)";
-            ctx.fillRect(x, y + rowHeight - 3, tile, 3);
-          }
-          const logoScale = rowHeight * .74 / Math.max(logo.width, logo.height);
-          const w = logo.width * logoScale;
-          const h = logo.height * logoScale;
-          ctx.drawImage(logo, x + (tile - w) / 2, y + (rowHeight - h) / 2, w, h);
-        }
-      }
-      ctx.fillStyle = "#f4f3ee";
-      ctx.fillRect(0, 0, size, header);
-      ctx.fillStyle = color;
-      ctx.fillRect(0, header - 4, size, 4);
-      const crestScale = 48 / Math.max(logo.width, logo.height);
-      const crestWidth = logo.width * crestScale;
-      const crestHeight = logo.height * crestScale;
-      ctx.drawImage(logo, 18, (header - crestHeight) / 2, crestWidth, crestHeight);
-      ctx.drawImage(logo, size - 18 - crestWidth, (header - crestHeight) / 2, crestWidth, crestHeight);
-      ctx.font = "bold 30px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText((club?.name || "Società").toLocaleUpperCase("it"), size / 2, header / 2, size - 152);
-    }
-
     const baseScale = Math.max(size / image.width, size / image.height);
     const scale = baseScale * imageCropZoom;
     const width = image.width * scale;
     const height = image.height * scale;
     const previewToOutput = size / 320;
 
-    const personCanvas = document.createElement("canvas");
-    personCanvas.width = size;
-    personCanvas.height = size;
-    const personCtx = personCanvas.getContext("2d");
-    if (!personCtx) throw new Error("Impossibile elaborare la foto.");
-    personCtx.drawImage(
+    ctx.drawImage(
       image,
       (size - width) / 2 + imageCropOffset.x * previewToOutput,
       (size - height) / 2 + imageCropOffset.y * previewToOutput,
       width,
       height,
     );
-    if (imageRemoveBackground) {
-      const data = personCtx.getImageData(0, 0, size, size);
-      personCtx.putImageData(removeUniformImageBackground(data), 0, 0);
-    }
-    if (imageBackground === "club_relief" && imageRemoveBackground) {
-      ctx.shadowColor = "rgba(0,0,0,.5)";
-      ctx.shadowBlur = 16;
-      ctx.shadowOffsetY = 7;
-    }
-    const portraitInset = imageBackground !== "white" && imageRemoveBackground ? 42 : 0;
-    ctx.drawImage(personCanvas, portraitInset, portraitInset * 2, size - 2 * portraitInset, size - 2 * portraitInset);
-    return canvas.toDataURL("image/jpeg", 0.88);
+    return canvas.toDataURL("image/jpeg", 0.94);
   };
-
-  useEffect(() => {
-    if (!imageCropSource || (!imageRemoveBackground && imageBackground === "white")) {
-      setPhotoPreview("");
-      return;
-    }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      void renderPlayerPhoto().then(result => { if (active) setPhotoPreview(result); }).catch(() => {});
-    }, 100);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [imageCropSource, imageRemoveBackground, imageBackground, imageCropZoom, imageCropOffset, clubLogoUrl, clubPhotoColor, club?.name]);
 
   const applyImageCrop = async () => {
     const imageUrl = await renderPlayerPhoto();
@@ -3987,10 +3875,10 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
           {editingPlayer && (
             playerDialogMode === "view" ? (
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
-              <div className="flex flex-col items-center gap-4 rounded-lg sm:flex-row border bg-muted/20 p-3">
+              <div className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-2 sm:p-3">
                 {editForm.watch("imageUrl") ? (
-                  <button type="button" aria-label="Ingrandisci foto giocatore" onClick={() => setPlayerPhotoExpanded(true)} className="w-full shrink-0 cursor-zoom-in sm:w-[min(48%,22rem)]">
-                    <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="aspect-square w-full rounded-lg border bg-background object-contain" />
+                  <button type="button" aria-label="Ingrandisci foto giocatore" onClick={() => setPlayerPhotoExpanded(true)} className="w-full shrink-0 cursor-zoom-in">
+                    <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="mx-auto block max-h-[68dvh] w-full rounded-lg bg-background object-contain" />
                   </button>
                 ) : (
                   <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-44 sm:w-44">
@@ -4281,7 +4169,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       <img
                         src={editForm.watch("imageUrl") ?? ""}
                         alt="Anteprima giocatore"
-                        className="h-24 w-24 rounded-lg border bg-background object-cover sm:h-32 sm:w-32"
+                        className="aspect-square w-full max-w-[25rem] rounded-lg border bg-background object-contain"
                       />
                     ) : (
                       <div className="flex h-24 w-24 items-center justify-center rounded-lg border bg-muted text-muted-foreground sm:h-32 sm:w-32">
@@ -5789,46 +5677,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                     cursor: imageCropDrag ? "grabbing" : "grab",
                   }}
                 />
-                {photoPreview && <img src={photoPreview} alt="Anteprima finale della foto" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill" />}
                 <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10" />
-              </div>
-              <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Sfondo</Label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant={imageBackground === "white" ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setImageBackground("white")}
-                    >
-                      Bianco
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={imageBackground === "club_logo" ? "default" : "outline"}
-                      size="sm"
-                      disabled={!clubLogoUrl}
-                      onClick={() => { setImageBackground("club_logo"); setImageRemoveBackground(true); }}
-                    >
-                      Sfondo società
-                    </Button>
-                    <Button type="button" size="sm" className="col-span-2" disabled={!clubLogoUrl}
-                      variant={imageBackground === "club_relief" ? "default" : "outline"}
-                      onClick={() => { setImageBackground("club_relief"); setImageRemoveBackground(true); }}>Sfondo società 3D</Button>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2">
-                  <div>
-                    <Label htmlFor="remove-player-bg">Rimuovi sfondo semplice</Label>
-                    <p className="text-[11px] text-muted-foreground">Ideale con sfondi uniformi.</p>
-                  </div>
-                  <Switch
-                    id="remove-player-bg"
-                    checked={imageRemoveBackground}
-                    onCheckedChange={setImageRemoveBackground}
-                  />
-                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="player-image-zoom">Zoom</Label>
