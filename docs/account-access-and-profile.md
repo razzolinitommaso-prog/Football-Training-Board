@@ -74,3 +74,5 @@ Dopo Rimuovi sfondo, Rifinisci scontorno applica un secondo passaggio con una ma
 Rifinisci scontorno usa il secondo passaggio sui bordi incerti e conserva le zone già definite. Annulla rifinitura recupera il primo scontorno, anche con il fondale attivo.
 
 Il ritratto salvato è condiviso tra la scheda Giocatori, Stato figlio per i genitori e Squadra per i dirigenti. È ingrandibile toccandolo. Genitori e dirigenti vedono le foto entro il perimetro del figlio attivo o della rosa autorizzata.
+
+Il fondale pubblicitario usa una fascia scura con il nome del club in bianco anche con colori societari molto chiari. Il nuovo stile si applica al prossimo salvataggio del fondale.
