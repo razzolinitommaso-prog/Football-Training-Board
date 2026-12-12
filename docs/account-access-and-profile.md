@@ -62,3 +62,5 @@ Per foto giocatore e allegati, Scatta foto usa l’anteprima della fotocamera de
 
 
 Il ritratto occupa una riga intera anche su desktop. Toccando il ritratto si apre la foto a schermo intero. Il ritaglio conserva lo sfondo originale e usa fino a 1200 px, secondo la risoluzione disponibile. Le foto già salvate sono mantenute.
+
+Dopo Scatta, la fotocamera mostra l’anteprima. Usa scatto chiude la fotocamera e consegna il file al modulo aperto. Rimuovi nella scheda giocatore salva subito la rimozione dopo conferma. Nell’elenco Giocatori le foto sono visualizzate a 72 px.

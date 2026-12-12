@@ -233,6 +233,8 @@ test("Camera capture returns a document to the open form", async ({ page, browse
   await documentDialog.getByRole("button", { name: "Scatta foto", exact: true }).click();
   const camera = page.getByRole("dialog", { name: "Fotocamera" });
   await camera.getByRole("button", { name: "Scatta", exact: true }).click();
+  await expect(camera.getByRole("img", { name: "Foto scattata" })).toBeVisible();
+  await camera.getByRole("button", { name: "Usa scatto" }).click();
   await expect(camera).toBeHidden();
   await expect(documentDialog.getByRole("status")).toContainText(/foto-\d+\.jpg/);
 });

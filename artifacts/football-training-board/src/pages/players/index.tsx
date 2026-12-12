@@ -2992,20 +2992,24 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     return canvas.toDataURL("image/jpeg", 0.94);
   };
 
+  async function savePlayerPhoto(playerId: number, imageUrl: string | null) {
+    if (!canUploadPlayerImage || editingPlayer?.id !== playerId) throw new Error("Riapri la scheda del giocatore e riprova.");
+    const updated = await updatePlayer(playerId, { imageUrl } as Parameters<typeof updatePlayer>[1]);
+    if ((updated as { imageUrl?: string | null }).imageUrl !== imageUrl) throw new Error("Il server non ha confermato la modifica della foto.");
+    const photo = { imageUrl, notes: updated.notes };
+    editForm.resetField("imageUrl", { defaultValue: imageUrl });
+    setEditingPlayer(current => current?.id === playerId ? { ...current, ...photo } : current);
+    queryClient.setQueriesData({ queryKey: ["/api/players"] }, (current: unknown) =>
+      Array.isArray(current) ? current.map((player: Player) => player.id === playerId ? { ...player, ...photo } : player) : current
+    );
+    void queryClient.invalidateQueries({ queryKey: ["/api/players"] });
+    toast({ title: imageUrl ? "Foto salvata nella scheda" : "Foto rimossa dalla scheda" });
+  }
+
   const applyImageCrop = async () => {
     const imageUrl = await renderPlayerPhoto();
     if (cameraPlayerId !== null) {
-      if (!canUploadPlayerImage || editingPlayer?.id !== cameraPlayerId) throw new Error("Riapri la scheda del giocatore e riprova.");
-      const photo = { imageUrl };
-      const updated = await updatePlayer(cameraPlayerId, photo as Parameters<typeof updatePlayer>[1]);
-      if ((updated as { imageUrl?: string | null }).imageUrl !== imageUrl) throw new Error("Il server non ha confermato il salvataggio della foto.");
-      editForm.resetField("imageUrl", { defaultValue: imageUrl });
-      setEditingPlayer(current => current?.id === cameraPlayerId ? { ...current, imageUrl } : current);
-      queryClient.setQueriesData({ queryKey: ["/api/players"] }, (current: unknown) =>
-        Array.isArray(current) ? current.map((player: Player) => player.id === cameraPlayerId ? { ...player, imageUrl } : player) : current
-      );
-      void queryClient.invalidateQueries({ queryKey: ["/api/players"] });
-      toast({ title: "Foto salvata nella scheda" });
+      await savePlayerPhoto(cameraPlayerId, imageUrl);
     } else {
       editForm.setValue("imageUrl", imageUrl, { shouldDirty: true });
     }
@@ -3877,7 +3881,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
               <div className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-2 sm:p-3">
                 {editForm.watch("imageUrl") ? (
-                  <button type="button" aria-label="Ingrandisci foto giocatore" onClick={() => setPlayerPhotoExpanded(true)} className="w-full shrink-0 cursor-zoom-in">
+                  <button type="button" aria-label="Ingrandisci foto giocatore" onClick={() => setPlayerPhotoExpanded(true)} className="w-full shrink-0 cursor-zoom-in sm:max-w-[25rem]">
                     <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="mx-auto block max-h-[68dvh] w-full rounded-lg bg-background object-contain" />
                   </button>
                 ) : (
@@ -4212,8 +4216,16 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       type="button"
                       variant="outline"
                       className="w-full justify-center gap-2 sm:w-auto"
-                      disabled={!canUploadPlayerImage}
-                      onClick={() => editForm.setValue("imageUrl", null, { shouldDirty: true })}
+                      disabled={!canUploadPlayerImage || savingImage || !editForm.watch("imageUrl")}
+                      onClick={() => {
+                        if (!editingPlayer || !window.confirm("Rimuovere la foto dalla scheda?")) return;
+                        setSavingImage(true);
+                        void savePlayerPhoto(editingPlayer.id, null).catch(error => toast({
+                          title: "Impossibile rimuovere la foto",
+                          description: error instanceof Error ? error.message : "Riprova.",
+                          variant: "destructive",
+                        })).finally(() => setSavingImage(false));
+                      }}
                       title="Rimuovi immagine"
                     >
                       <X className="h-4 w-4" />

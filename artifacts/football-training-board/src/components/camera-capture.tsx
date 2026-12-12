@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,11 +13,14 @@ export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  const [shot, setShot] = useState<{ file: File; url: string } | null>(null);
+  const confirmed = useRef<File | null>(null);
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
   const [capturing, setCapturing] = useState(false);
   const [element, setElement] = useState<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    if (!open || !element) return;
+    if (!open || !element || shot) return;
     let active = true;
     let stream: MediaStream | undefined;
     async function start() {
@@ -43,7 +46,7 @@ export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size
       stream?.getTracks().forEach(track => track.stop());
       if (element) element.srcObject = null;
     };
-  }, [open, element]);
+  }, [open, element, shot]);
 
   async function capture() {
     if (!element?.videoWidth || !element.videoHeight) return;
@@ -58,8 +61,7 @@ export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size
       context.drawImage(element, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", .9));
       if (!blob) throw new Error();
-      setOpen(false);
-      onCapture(new File([blob], "foto-" + Date.now() + ".jpg", { type: blob.type }));
+      setShot({ file: new File([blob], "foto-" + Date.now() + ".jpg", { type: blob.type }), url: URL.createObjectURL(blob) });
     } catch {
       setError("Impossibile acquisire la foto. Riprova oppure caricala dal dispositivo.");
     } finally {
@@ -70,20 +72,30 @@ export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size
   return <>
     <Button type="button" variant="outline" size={size} className={className} disabled={disabled} onClick={() => {
       setReady(false);
+      setShot(null);
       setError("");
       setOpen(true);
     }}><Camera className="mr-1.5 h-4 w-4" aria-hidden="true" />{label}</Button>
     <Dialog open={open} onOpenChange={value => { if (!capturing) setOpen(value); }}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={event => {
+        const file = confirmed.current;
+        if (!file) return;
+        event.preventDefault();
+        confirmed.current = null;
+        onCapture(file);
+      }}>
         <DialogHeader>
           <DialogTitle>Fotocamera</DialogTitle>
-          <DialogDescription>Inquadra la foto e tocca Scatta per usarla nella scheda aperta.</DialogDescription>
+          <DialogDescription>{shot ? "Controlla lo scatto e conferma per usarlo nella scheda." : "Inquadra il soggetto e tocca Scatta."}</DialogDescription>
         </DialogHeader>
-        <video ref={setElement} muted autoPlay playsInline aria-label="Anteprima fotocamera" className="aspect-[4/3] max-h-[50dvh] w-full rounded-lg bg-black object-contain" />
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !ready && <p role="status" className="text-sm">Apertura fotocamera…</p>}
+        {shot ? <img src={shot.url} alt="Foto scattata" className="max-h-[55dvh] w-full rounded-lg object-contain" /> : <video ref={setElement} muted autoPlay playsInline aria-label="Anteprima fotocamera" className="aspect-[4/3] max-h-[50dvh] w-full rounded-lg bg-black object-contain" />}
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !ready && !shot && <p role="status" className="text-sm">Apertura fotocamera…</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" disabled={capturing} onClick={() => setOpen(false)}>Annulla</Button>
-          <Button type="button" disabled={!ready || capturing} onClick={() => void capture()}>Scatta</Button>
+          {shot ? <>
+            <Button type="button" variant="outline" onClick={() => { setReady(false); setShot(null); }}>Ripeti scatto</Button>
+            <Button type="button" onClick={() => { confirmed.current = shot.file; setShot(null); setOpen(false); }}>Usa scatto</Button>
+          </> : <Button type="button" disabled={!ready || capturing} onClick={() => void capture()}>{capturing ? "Acquisizione…" : "Scatta"}</Button>}
         </div>
       </DialogContent>
     </Dialog>
