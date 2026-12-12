@@ -76,3 +76,5 @@ Rifinisci scontorno usa il secondo passaggio sui bordi incerti e conserva le zon
 Il ritratto salvato è condiviso tra la scheda Giocatori, Stato figlio per i genitori e Squadra per i dirigenti. È ingrandibile toccandolo. Genitori e dirigenti vedono le foto entro il perimetro del figlio attivo o della rosa autorizzata.
 
 Il fondale pubblicitario usa una fascia scura con il nome del club in bianco anche con colori societari molto chiari. Il nuovo stile si applica al prossimo salvataggio del fondale.
+
+Nel fondale il bianco collegato al bordo esterno del file dello stemma viene reso trasparente per eliminare il riquadro attorno al logo.
