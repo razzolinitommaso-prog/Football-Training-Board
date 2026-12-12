@@ -3,12 +3,13 @@ import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size = "sm", className }: {
+export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size = "sm", className, editPortrait = false }: {
   onCapture: (file: File) => void;
   disabled?: boolean;
   label?: string;
   size?: "sm" | "default";
   className?: string;
+  editPortrait?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
@@ -86,7 +87,7 @@ export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size
       }}>
         <DialogHeader>
           <DialogTitle>Fotocamera</DialogTitle>
-          <DialogDescription>{shot ? "Controlla lo scatto e conferma per usarlo nella scheda." : "Inquadra il soggetto e tocca Scatta."}</DialogDescription>
+          <DialogDescription>{shot ? (editPortrait ? "Continua al ritaglio per centrare il volto o rimuovere lo sfondo." : "Controlla lo scatto e conferma per usarlo nella scheda.") : "Inquadra il soggetto e tocca Scatta."}</DialogDescription>
         </DialogHeader>
         {shot ? <img src={shot.url} alt="Foto scattata" className="max-h-[55dvh] w-full rounded-lg object-contain" /> : <video ref={setElement} muted autoPlay playsInline aria-label="Anteprima fotocamera" className="aspect-[4/3] max-h-[50dvh] w-full rounded-lg bg-black object-contain" />}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !ready && !shot && <p role="status" className="text-sm">Apertura fotocamera…</p>}
@@ -94,7 +95,7 @@ export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size
           <Button type="button" variant="outline" disabled={capturing} onClick={() => setOpen(false)}>Annulla</Button>
           {shot ? <>
             <Button type="button" variant="outline" onClick={() => { setReady(false); setShot(null); }}>Ripeti scatto</Button>
-            <Button type="button" onClick={() => { confirmed.current = shot.file; setShot(null); setOpen(false); }}>Usa scatto</Button>
+            <Button type="button" onClick={() => { confirmed.current = shot.file; setShot(null); setOpen(false); }}>{editPortrait ? "Continua al ritaglio" : "Usa scatto"}</Button>
           </> : <Button type="button" disabled={!ready || capturing} onClick={() => void capture()}>{capturing ? "Acquisizione…" : "Scatta"}</Button>}
         </div>
       </DialogContent>

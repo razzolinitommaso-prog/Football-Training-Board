@@ -4216,7 +4216,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       <ImagePlus className="h-4 w-4" />
                       Scegli immagine
                     </Button>
-                    <CameraCapture size="default" label="Scatta una foto" className="w-full sm:w-auto" disabled={!canUploadPlayerImage} onCapture={file => { if (editingPlayer) openImageCropper(file, editingPlayer.id); }} />
+                    <CameraCapture editPortrait size="default" label="Scatta una foto" className="w-full sm:w-auto" disabled={!canUploadPlayerImage} onCapture={file => { if (editingPlayer) openImageCropper(file, editingPlayer.id); }} />
                     <Button
                       type="button"
                       variant="outline"
@@ -5645,10 +5645,43 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && !savingImage && !cutoutPending && closeImageCropper()}>
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
-            <DialogTitle>Centra immagine giocatore</DialogTitle>
+            <DialogTitle>Ritaglio e sfondo</DialogTitle>
           </DialogHeader>
           {imageCropSource && (
             <div className="space-y-4">
+              <div className="space-y-2">
+                <Button type="button" variant="outline" disabled={savingImage || cutoutPending} onClick={async () => {
+                  if (portraitCutout) {
+                    setPortraitCutout(null);
+                    setCutoutStatus("");
+                    return;
+                  }
+                  setCutoutPending(true);
+                  setCutoutStatus("");
+                  try {
+                    const { makePortraitCutout } = await import("@/lib/portrait-cutout");
+                    setPortraitCutout(await makePortraitCutout(imageCropSource));
+                    setCutoutStatus("Controlla il ritaglio prima di salvare.");
+                  } catch (error) {
+                    setCutoutStatus(error instanceof Error ? error.message : "Impossibile rimuovere lo sfondo.");
+                  } finally {
+                    setCutoutPending(false);
+                  }
+                }}>{cutoutPending ? "Scontorno in corso…" : portraitCutout ? "Ripristina sfondo originale" : "Rimuovi sfondo"}</Button>
+                {cutoutStatus && <p role="status" className="text-sm text-muted-foreground">{cutoutStatus}</p>}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="player-image-zoom">Zoom</Label>
+                <Input
+                  id="player-image-zoom"
+                  type="range"
+                  min="1"
+                  max="3"
+                  step="0.05"
+                  value={imageCropZoom}
+                  onChange={(event) => setImageCropZoom(Number(event.target.value))}
+                />
+              </div>
               <div
                 className="relative mx-auto aspect-square w-80 max-w-full touch-none overflow-hidden rounded-xl border bg-white"
                 onPointerDown={(event) => {
@@ -5695,39 +5728,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                   }}
                 />
                 <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10" />
-              </div>
-              <div className="space-y-2">
-                <Button type="button" variant="outline" disabled={savingImage || cutoutPending} onClick={async () => {
-                  if (portraitCutout) {
-                    setPortraitCutout(null);
-                    setCutoutStatus("");
-                    return;
-                  }
-                  setCutoutPending(true);
-                  setCutoutStatus("");
-                  try {
-                    const { makePortraitCutout } = await import("@/lib/portrait-cutout");
-                    setPortraitCutout(await makePortraitCutout(imageCropSource));
-                    setCutoutStatus("Controlla il ritaglio prima di salvare.");
-                  } catch (error) {
-                    setCutoutStatus(error instanceof Error ? error.message : "Impossibile rimuovere lo sfondo.");
-                  } finally {
-                    setCutoutPending(false);
-                  }
-                }}>{cutoutPending ? "Scontorno in corso…" : portraitCutout ? "Ripristina sfondo originale" : "Rimuovi sfondo"}</Button>
-                {cutoutStatus && <p role="status" className="text-sm text-muted-foreground">{cutoutStatus}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="player-image-zoom">Zoom</Label>
-                <Input
-                  id="player-image-zoom"
-                  type="range"
-                  min="1"
-                  max="3"
-                  step="0.05"
-                  value={imageCropZoom}
-                  onChange={(event) => setImageCropZoom(Number(event.target.value))}
-                />
               </div>
               <p className="text-xs text-muted-foreground">Trascina l'immagine per centrare il volto, poi regola lo zoom.</p>
               <DialogFooter>
