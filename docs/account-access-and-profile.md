@@ -72,3 +72,5 @@ Per le foto giocatore, il pulsante Continua al ritaglio apre Ritaglio e sfondo. 
 Dopo Rimuovi sfondo, Rifinisci scontorno applica un secondo passaggio con una maschera diversa. Fondale pubblicitario è un’opzione separata che usa nome, stemma e colore del club. Il fondale compare in anteprima prima del salvataggio.
 
 Rifinisci scontorno usa il secondo passaggio sui bordi incerti e conserva le zone già definite. Annulla rifinitura recupera il primo scontorno, anche con il fondale attivo.
+
+Il ritratto salvato è condiviso tra la scheda Giocatori, Stato figlio per i genitori e Squadra per i dirigenti. È ingrandibile toccandolo. Genitori e dirigenti vedono le foto entro il perimetro del figlio attivo o della rosa autorizzata.

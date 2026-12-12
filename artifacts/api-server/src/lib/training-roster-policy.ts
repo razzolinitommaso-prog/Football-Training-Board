@@ -5,6 +5,17 @@ export function playerBirthYear(value: unknown): number | null {
   const year = /^(\d{4})(?:[-/]|$)/.exec(date)?.[1] ?? /(?:[-/])(\d{4})$/.exec(date)?.[1];
   return year && Number(year) >= 1900 && Number(year) <= 2200 ? Number(year) : null;
 }
+export function readPlayerPhoto(notes: string | null): string | null {
+  const marker = "[FTB_PLAYER_META]";
+  const line = notes?.trimStart().split("\n", 1)[0];
+  if (!line?.startsWith(marker)) return null;
+  try {
+    const { imageUrl } = JSON.parse(line.slice(marker.length));
+    return typeof imageUrl === "string" && imageUrl.trim() ? imageUrl.trim() : null;
+  } catch {
+    return null;
+  }
+}
 export function supplementalTrainingTeam(notes: string | null): number | null {
   const full = notes?.trim();
   if (!full?.startsWith("[FTB_PLAYER_META]")) return null;

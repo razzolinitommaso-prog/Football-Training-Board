@@ -1,7 +1,7 @@
 import { ensureFamilyEventStorage, eventPartyKeys } from "../lib/family-event-storage";
 import { ensureParentTournamentAvailability, tournamentMatchScope } from "../lib/parent-tournament-availability";
 import { motorTestHistory } from "../lib/motor-test-storage";
-import { supplementalTrainingTeam } from "../lib/training-roster-policy";
+import { readPlayerPhoto, supplementalTrainingTeam } from "../lib/training-roster-policy";
 import { staffAttendance } from "../lib/attendance-notifications";
 import { childNotificationScope, ensureCallupRulesStorage } from "../lib/callup-rule-storage";
 import { parseDocumentUpload } from "../lib/document-upload";
@@ -1205,6 +1205,7 @@ router.get("/parent/player-card", requireParentSession, async (req, res): Promis
     registered: player.registered,
     medicalCertificateExpiry: player.medicalCertificateExpiry,
     shuttleService: player.shuttleService,
+    imageUrl: readPlayerPhoto(player.notes),
     team,
     activitySummary: {
       conduct: {

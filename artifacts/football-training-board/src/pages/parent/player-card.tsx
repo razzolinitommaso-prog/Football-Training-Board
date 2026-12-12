@@ -1,8 +1,9 @@
+import { PlayerPortrait } from "@/components/player-portrait";
 import { MotorTestResults } from "@/components/training/MotorTestResults";
 import { Link } from "wouter";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { useEffect, useState } from "react";
-import { Activity, CalendarDays, CheckCircle2, ClipboardCheck, HeartPulse, ShieldAlert, ShieldCheck, Trophy, User, XCircle } from "lucide-react";
+import { Activity, CalendarDays, CheckCircle2, ClipboardCheck, HeartPulse, ShieldAlert, ShieldCheck, Trophy, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { withApi } from "@/lib/api-base";
 
@@ -130,11 +131,9 @@ export default function ParentPlayerCard() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="rounded-2xl border bg-card p-5">
-        <div className="flex items-start gap-4">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary/10">
-            <User className="h-8 w-8 text-primary" />
-          </div>
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col items-center gap-4">
+          <PlayerPortrait imageUrl={player.imageUrl} name={`${player.firstName} ${player.lastName}`} />
+          <div className="min-w-0 w-full">
             <h1 className="text-2xl font-bold">{player.firstName} {player.lastName}</h1>
             <p className="text-sm text-muted-foreground">{player.team?.name ?? "Senza squadra"}</p>
             <div className="mt-3 flex flex-wrap gap-2">

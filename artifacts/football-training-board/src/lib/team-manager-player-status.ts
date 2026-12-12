@@ -1,4 +1,4 @@
-export type ManagerPlayer = {id:number;firstName:string;lastName:string;jerseyNumber:number|null;position:string|null;registered:boolean|null;registrationNumber:string|null;medicalCertificateExpiry:string|null};
+export type ManagerPlayer = {id:number;imageUrl?:string|null;firstName:string;lastName:string;jerseyNumber:number|null;position:string|null;registered:boolean|null;registrationNumber:string|null;medicalCertificateExpiry:string|null};
 import { differenceInCalendarDays, format, isValid, parseISO, startOfDay } from "date-fns";
 export function managerPlayerStatus(player:ManagerPlayer,now=new Date()) {
   const raw=player.medicalCertificateExpiry;

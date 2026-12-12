@@ -179,7 +179,10 @@ export default function TeamManagerArea() {
   const {club,user,section} = useAuth();
   const [location,setLocation] = useLocation(); const search=useSearch(); const params=new URLSearchParams(search);
   const teamId=params.get("teamId") ?? ""; const view=location.split("/")[2] ?? "";
-  const {data,error,isLoading,refetch}=useQuery<Overview>({queryKey:["/api/dirigenti/overview",club?.id,user?.id,section,teamId],queryFn:async()=>{const response=await fetch(withApi(`/api/dirigenti/overview${teamId?`?teamId=${encodeURIComponent(teamId)}`:""}`),{credentials:"include"});if(!response.ok)throw new Error("Impossibile caricare le squadre assegnate. Riprova o verifica l'assegnazione con la società.");return response.json();}});
+  const rosterQuery = new URLSearchParams();
+  if (teamId) rosterQuery.set("teamId", teamId);
+  if (view === "squadra") rosterQuery.set("photos", "1");
+  const {data,error,isLoading,refetch}=useQuery<Overview>({queryKey:["/api/dirigenti/overview",club?.id,user?.id,section,rosterQuery.toString()],queryFn:async()=>{const response=await fetch(withApi(`/api/dirigenti/overview${rosterQuery.size ? "?" + rosterQuery : ""}`),{credentials:"include"});if(!response.ok)throw new Error("Impossibile caricare le squadre assegnate. Riprova o verifica l'assegnazione con la società.");return response.json();}});
   const team=data?.teams.find(item=>item.id===data.selectedTeamId);
   const href = (path = "") => `/dirigenti${path ? `/${path}` : ""}${data?.selectedTeamId ? `?teamId=${data.selectedTeamId}` : ""}`;
   const documentsView = view === "referti" || view === "distinte";

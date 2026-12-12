@@ -1,3 +1,4 @@
+import { PlayerPortrait } from "@/components/player-portrait";
 import { canManageTrainingWorkGroups, compareTeamCategories } from "@workspace/api-zod";
 import { PlayerOperations } from "@/components/player-operations";
 import { isArchivedPlayer,playerArchiveLabels } from "@workspace/api-zod";
@@ -1629,7 +1630,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [imageCropZoom, setImageCropZoom] = useState(1);
   const [imageCropOffset, setImageCropOffset] = useState({ x: 0, y: 0 });
   const [imageCropDrag, setImageCropDrag] = useState<null | { x: number; y: number; startX: number; startY: number }>(null);
-  const [playerPhotoExpanded, setPlayerPhotoExpanded] = useState(false);
   const [nameOrder, setNameOrder] = useState<PlayerNameOrder>("surname_first");
   const [documentType, setDocumentType] = useState("medicalCertificate");
   const [documentValidFrom, setDocumentValidFrom] = useState("");
@@ -3916,15 +3916,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             playerDialogMode === "view" ? (
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
               <div className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-2 sm:p-3">
-                {editForm.watch("imageUrl") ? (
-                  <button type="button" aria-label="Ingrandisci foto giocatore" onClick={() => setPlayerPhotoExpanded(true)} className="w-full shrink-0 cursor-zoom-in sm:max-w-[25rem]">
-                    <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="mx-auto block max-h-[68dvh] w-full rounded-lg bg-background object-contain" />
-                  </button>
-                ) : (
-                  <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-44 sm:w-44">
-                    <User className="h-6 w-6 sm:h-8 sm:w-8" />
-                  </div>
-                )}
+                <PlayerPortrait imageUrl={editForm.watch("imageUrl")} name={playerName(editingPlayer, nameOrder)} />
                 <div className="min-w-0 w-full flex-1">
                   <h3 className="text-xl font-semibold leading-tight sm:text-2xl">{playerName(editingPlayer, nameOrder)}</h3>
                   <div className="mt-3 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
@@ -5667,12 +5659,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
         </DialogContent>
       </Dialog>
 
-      <Dialog open={playerPhotoExpanded && !!editingPlayer} onOpenChange={setPlayerPhotoExpanded}>
-        <DialogContent className="flex h-[95dvh] w-[calc(100vw-0.5rem)] max-w-[95vw] flex-col overflow-hidden p-2 sm:p-4">
-          <DialogHeader><DialogTitle>Foto giocatore</DialogTitle></DialogHeader>
-          <img src={editForm.watch("imageUrl") ?? ""} alt="Foto del giocatore ingrandita" className="min-h-0 w-full flex-1 object-contain" />
-        </DialogContent>
-      </Dialog>
       <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && !savingImage && !cutoutPending && closeImageCropper()}>
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
