@@ -1618,6 +1618,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [lastDeletedPlayer, setLastDeletedPlayer] = useState<Player | null>(null);
   const [cameraPlayerId, setCameraPlayerId] = useState<number | null>(null);
   const [savingImage, setSavingImage] = useState(false);
+  const [refinedCutout, setRefinedCutout] = useState(false);
+  const [clubBackdrop, setClubBackdrop] = useState(false);
+  const [backdropPreview, setBackdropPreview] = useState("");
   const [portraitCutout, setPortraitCutout] = useState<string | null>(null);
   const [cutoutStatus, setCutoutStatus] = useState("");
   const [cutoutPending, setCutoutPending] = useState(false);
@@ -2944,6 +2947,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       if (!value) return;
       setCameraPlayerId(cameraPlayerId);
       setPortraitCutout(null);
+      setRefinedCutout(false);
+      setClubBackdrop(false);
+      setBackdropPreview("");
       setCutoutStatus("");
       setImageCropSource(value);
       setImageCropSize(null);
@@ -2961,7 +2967,8 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     setImageCropDrag(null);
   };
 
-  const renderPlayerPhoto = async () => {
+  const clubPortrait = club as { logoUrl?: string | null; primaryColor?: string | null; name?: string } | null;
+  const renderPlayerPhoto = async (preview = false) => {
     if (!imageCropSource) throw new Error("Seleziona una foto.");
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
@@ -2972,7 +2979,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     });
     const image = await loadImage(portraitCutout ?? imageCropSource);
 
-    const size = Math.min(1200, Math.max(512, Math.min(image.naturalWidth, image.naturalHeight)));
+    const size = preview ? 400 : Math.min(1200, Math.max(512, Math.min(image.naturalWidth, image.naturalHeight)));
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
@@ -2981,6 +2988,13 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, size, size);
+    if (clubBackdrop && portraitCutout && clubPortrait?.logoUrl) {
+      const { drawClubPortraitBackdrop } = await import("@/lib/club-portrait-backdrop");
+      const crest = await loadImage(clubPortrait.logoUrl);
+      drawClubPortraitBackdrop(ctx, size, crest, clubPortrait.name || "Società", clubPortrait.primaryColor || "#075240");
+      ctx.translate(size * .095, size * .19);
+      ctx.scale(.81, .81);
+    }
     const baseScale = Math.max(size / image.width, size / image.height);
     const scale = baseScale * imageCropZoom;
     const width = image.width * scale;
@@ -2996,6 +3010,23 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
     );
     return canvas.toDataURL("image/jpeg", 0.94);
   };
+
+  useEffect(() => {
+    if (!clubBackdrop || !portraitCutout || !imageCropSource) {
+      setBackdropPreview("");
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void renderPlayerPhoto(true).then(result => { if (active) setBackdropPreview(result); }).catch(() => {
+        if (active) {
+          setClubBackdrop(false);
+          setCutoutStatus("Impossibile caricare lo stemma per il fondale.");
+        }
+      });
+    }, 100);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [clubBackdrop, portraitCutout, imageCropSource, imageCropOffset, imageCropZoom, clubPortrait?.logoUrl, clubPortrait?.name, clubPortrait?.primaryColor]);
 
   async function savePlayerPhoto(playerId: number, imageUrl: string | null) {
     if (!canUploadPlayerImage || editingPlayer?.id !== playerId) throw new Error("Riapri la scheda del giocatore e riprova.");
@@ -5653,6 +5684,8 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                 <Button type="button" variant="outline" disabled={savingImage || cutoutPending} onClick={async () => {
                   if (portraitCutout) {
                     setPortraitCutout(null);
+                    setRefinedCutout(false);
+                    setClubBackdrop(false);
                     setCutoutStatus("");
                     return;
                   }
@@ -5668,6 +5701,26 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                     setCutoutPending(false);
                   }
                 }}>{cutoutPending ? "Scontorno in corso…" : portraitCutout ? "Ripristina sfondo originale" : "Rimuovi sfondo"}</Button>
+                {portraitCutout && <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" disabled={savingImage || cutoutPending || refinedCutout} onClick={async () => {
+                    setCutoutPending(true);
+                    setCutoutStatus("");
+                    try {
+                      const { makePortraitCutout } = await import("@/lib/portrait-cutout");
+                      setPortraitCutout(await makePortraitCutout(imageCropSource, portraitCutout));
+                      setRefinedCutout(true);
+                      setCutoutStatus("Secondo passaggio applicato. Controlla i bordi prima di salvare.");
+                    } catch {
+                      setCutoutStatus("Rifinitura non riuscita. Il primo scontorno è ancora disponibile.");
+                    } finally {
+                      setCutoutPending(false);
+                    }
+                  }}>{refinedCutout ? "Scontorno rifinito" : "Rifinisci scontorno"}</Button>
+                  {clubPortrait?.logoUrl && <Button type="button" variant={clubBackdrop ? "default" : "outline"} aria-pressed={clubBackdrop}
+                    disabled={savingImage || cutoutPending} onClick={() => { setBackdropPreview(""); setClubBackdrop(value => !value); }}>
+                    Fondale pubblicitario
+                  </Button>}
+                </div>}
                 {cutoutStatus && <p role="status" className="text-sm text-muted-foreground">{cutoutStatus}</p>}
               </div>
               <div className="space-y-2">
@@ -5727,12 +5780,13 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                     cursor: imageCropDrag ? "grabbing" : "grab",
                   }}
                 />
+                {clubBackdrop && backdropPreview && <img src={backdropPreview} alt="Anteprima con fondale pubblicitario" className="pointer-events-none absolute inset-0 h-full w-full" />}
                 <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10" />
               </div>
               <p className="text-xs text-muted-foreground">Trascina l'immagine per centrare il volto, poi regola lo zoom.</p>
               <DialogFooter>
                 <Button type="button" variant="ghost" disabled={savingImage || cutoutPending} onClick={closeImageCropper}>Annulla</Button>
-                <Button type="button" disabled={savingImage || cutoutPending} onClick={() => {
+                <Button type="button" disabled={savingImage || cutoutPending || (clubBackdrop && !backdropPreview)} onClick={() => {
                   setSavingImage(true);
                   void applyImageCrop().catch(error => toast({
                     title: "Impossibile salvare la foto",

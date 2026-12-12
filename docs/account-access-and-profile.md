@@ -68,3 +68,5 @@ Dopo Scatta, la fotocamera mostra l’anteprima. Usa scatto chiude la fotocamera
 Nel ritaglio della foto giocatore, Rimuovi sfondo usa MediaPipe eseguito nel browser. L’anteprima mostra il risultato su bianco e consente di ripristinare lo sfondo originale prima di salvare. I file del modello sono serviti da FTB e la foto non viene inviata a un servizio di elaborazione esterno.
 
 Per le foto giocatore, il pulsante Continua al ritaglio apre Ritaglio e sfondo. Zoom e Rimuovi sfondo sono sopra l’anteprima.
+
+Dopo Rimuovi sfondo, Rifinisci scontorno applica un secondo passaggio con una maschera diversa. Fondale pubblicitario è un’opzione separata che usa nome, stemma e colore del club. Il fondale compare in anteprima prima del salvataggio.

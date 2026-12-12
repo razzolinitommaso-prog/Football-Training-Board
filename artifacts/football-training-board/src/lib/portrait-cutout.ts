@@ -45,7 +45,7 @@ function loadRuntime() {
   return runtimeReady;
 }
 
-export async function makePortraitCutout(source: string): Promise<string> {
+export async function makePortraitCutout(source: string, previous?: string): Promise<string> {
   const image = new Image();
   image.src = source;
   await image.decode();
@@ -63,20 +63,41 @@ export async function makePortraitCutout(source: string): Promise<string> {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Anteprima non disponibile.");
     let output: string | undefined;
-    segmenter.setOptions({ modelSelection: 0 });
+    const input = document.createElement("canvas");
+    input.width = canvas.width;
+    input.height = canvas.height;
+    const inputContext = input.getContext("2d");
+    if (!inputContext) throw new Error("Anteprima non disponibile.");
+    if (previous) {
+      inputContext.translate(input.width, 0);
+      inputContext.scale(-1, 1);
+    }
+    inputContext.drawImage(image, 0, 0, input.width, input.height);
+    const first = previous ? new Image() : null;
+    if (first && previous) {
+      first.src = previous;
+      await first.decode();
+    }
+    segmenter.setOptions({ modelSelection: previous ? 1 : 0 });
     segmenter.onResults(({ segmentationMask }) => {
+      context.save();
+      if (first) {
+        context.translate(canvas.width, 0);
+        context.scale(-1, 1);
+      }
       context.drawImage(segmentationMask, 0, 0, canvas.width, canvas.height);
+      context.restore();
+      context.globalCompositeOperation = "source-in";
+      context.drawImage(first ?? image, 0, 0, canvas.width, canvas.height);
       const mask = context.getImageData(0, 0, canvas.width, canvas.height);
       let foreground = 0;
       for (let index = 3; index < mask.data.length; index += 4) {
         if (mask.data[index] > 160) foreground++;
       }
       if (foreground < canvas.width * canvas.height * .015) return;
-      context.globalCompositeOperation = "source-in";
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
       output = canvas.toDataURL("image/png");
     });
-    await segmenter.send({ image });
+    await segmenter.send({ image: input });
     if (!output) throw new Error("La sagoma non è abbastanza chiara. Prova con un ritratto più ravvicinato.");
     return output;
   } finally {
