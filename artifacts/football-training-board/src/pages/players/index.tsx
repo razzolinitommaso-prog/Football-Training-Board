@@ -1659,6 +1659,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [imageCropZoom, setImageCropZoom] = useState(1);
   const [imageCropOffset, setImageCropOffset] = useState({ x: 0, y: 0 });
   const [imageCropDrag, setImageCropDrag] = useState<null | { x: number; y: number; startX: number; startY: number }>(null);
+  const [playerPhotoExpanded, setPlayerPhotoExpanded] = useState(false);
   const [photoPreview, setPhotoPreview] = useState("");
   const [imageBackground, setImageBackground] = useState<PlayerImageBackground>("white");
   const [imageRemoveBackground, setImageRemoveBackground] = useState(false);
@@ -3023,25 +3024,40 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       const logo = await loadImage(clubLogoUrl);
       const relief = imageBackground === "club_relief";
       const color = clubPhotoColor;
-      const tile = size / 5;
-      for (let row = 0; row < 5; row++) {
-        for (let column = 0; column < 5; column++) {
+      const header = 92;
+      const tile = size / 4;
+      const rowHeight = (size - header) / 4;
+      for (let row = 0; row < 4; row++) {
+        for (let column = 0; column < 4; column++) {
           const x = column * tile;
-          const y = row * tile;
+          const y = header + row * rowHeight;
           ctx.fillStyle = (row + column) % 2 ? color : "#f4f3ee";
-          ctx.fillRect(x, y, tile, tile);
+          ctx.fillRect(x, y, tile, rowHeight);
           if (relief) {
             ctx.strokeStyle = "rgba(255,255,255,.28)";
-            ctx.strokeRect(x + 2, y + 2, tile - 4, tile - 4);
+            ctx.strokeRect(x + 2, y + 2, tile - 4, rowHeight - 4);
             ctx.fillStyle = "rgba(0,0,0,.2)";
-            ctx.fillRect(x, y + tile - 3, tile, 3);
+            ctx.fillRect(x, y + rowHeight - 3, tile, 3);
           }
-          const logoScale = tile * .63 / Math.max(logo.width, logo.height);
+          const logoScale = rowHeight * .74 / Math.max(logo.width, logo.height);
           const w = logo.width * logoScale;
           const h = logo.height * logoScale;
-          ctx.drawImage(logo, x + (tile - w) / 2, y + (tile - h) / 2, w, h);
+          ctx.drawImage(logo, x + (tile - w) / 2, y + (rowHeight - h) / 2, w, h);
         }
       }
+      ctx.fillStyle = "#f4f3ee";
+      ctx.fillRect(0, 0, size, header);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, header - 4, size, 4);
+      const crestScale = 48 / Math.max(logo.width, logo.height);
+      const crestWidth = logo.width * crestScale;
+      const crestHeight = logo.height * crestScale;
+      ctx.drawImage(logo, 18, (header - crestHeight) / 2, crestWidth, crestHeight);
+      ctx.drawImage(logo, size - 18 - crestWidth, (header - crestHeight) / 2, crestWidth, crestHeight);
+      ctx.font = "bold 30px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText((club?.name || "Società").toLocaleUpperCase("it"), size / 2, header / 2, size - 152);
     }
 
     const baseScale = Math.max(size / image.width, size / image.height);
@@ -3071,7 +3087,8 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       ctx.shadowBlur = 16;
       ctx.shadowOffsetY = 7;
     }
-    ctx.drawImage(personCanvas, 0, 0);
+    const portraitInset = imageBackground !== "white" && imageRemoveBackground ? 42 : 0;
+    ctx.drawImage(personCanvas, portraitInset, portraitInset * 2, size - 2 * portraitInset, size - 2 * portraitInset);
     return canvas.toDataURL("image/jpeg", 0.88);
   };
 
@@ -3085,7 +3102,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       void renderPlayerPhoto().then(result => { if (active) setPhotoPreview(result); }).catch(() => {});
     }, 100);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [imageCropSource, imageRemoveBackground, imageBackground, imageCropZoom, imageCropOffset, clubLogoUrl, clubPhotoColor]);
+  }, [imageCropSource, imageRemoveBackground, imageBackground, imageCropZoom, imageCropOffset, clubLogoUrl, clubPhotoColor, club?.name]);
 
   const applyImageCrop = async () => {
     const imageUrl = await renderPlayerPhoto();
@@ -3972,7 +3989,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
               <div className="flex flex-col items-center gap-4 rounded-lg sm:flex-row border bg-muted/20 p-3">
                 {editForm.watch("imageUrl") ? (
-                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="aspect-square w-full max-w-[22rem] shrink-0 rounded-lg border bg-background object-cover sm:w-64" />
+                  <button type="button" aria-label="Ingrandisci foto giocatore" onClick={() => setPlayerPhotoExpanded(true)} className="w-full shrink-0 cursor-zoom-in sm:w-[min(48%,22rem)]">
+                    <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="aspect-square w-full rounded-lg border bg-background object-contain" />
+                  </button>
                 ) : (
                   <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-44 sm:w-44">
                     <User className="h-6 w-6 sm:h-8 sm:w-8" />
@@ -5712,6 +5731,12 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
         </DialogContent>
       </Dialog>
 
+      <Dialog open={playerPhotoExpanded && !!editingPlayer} onOpenChange={setPlayerPhotoExpanded}>
+        <DialogContent className="flex h-[95dvh] w-[calc(100vw-0.5rem)] max-w-[95vw] flex-col overflow-hidden p-2 sm:p-4">
+          <DialogHeader><DialogTitle>Foto giocatore</DialogTitle></DialogHeader>
+          <img src={editForm.watch("imageUrl") ?? ""} alt="Foto del giocatore ingrandita" className="min-h-0 w-full flex-1 object-contain" />
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && !savingImage && closeImageCropper()}>
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
