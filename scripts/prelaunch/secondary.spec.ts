@@ -190,7 +190,7 @@ for(const width of [320,768])test(`Document attachment survives failed submissio
   const bytes=Buffer.from('%PDF-1.4\n% synthetic upload test only\n');
   await dialog.getByLabel('Carica documento da dispositivo',{exact:true}).setInputFiles({name:'certificato-collaudo.pdf',mimeType:'application/pdf',buffer:bytes});
   await expect(dialog.getByRole('status')).toContainText('certificato-collaudo.pdf');
-  await expect(dialog.getByLabel('Scatta foto documento',{exact:true})).toHaveAttribute('capture','environment');
+  await expect(dialog.getByRole('button',{name:'Scatta foto',exact:true})).toBeEnabled();
   await dialog.getByRole('button',{name:'Salva',exact:true}).click();
   await expect(page.getByText('Impossibile salvare il documento',{exact:true})).toBeVisible();
   await expect(dialog).toBeVisible();await expect(dialog.getByRole('status')).toContainText('certificato-collaudo.pdf');
@@ -206,4 +206,33 @@ for(const role of ['technical_director','sporting_director','director','presiden
   }else{
     await expect(page.locator('main')).toBeVisible();await expect(region).toHaveCount(0);
   }
+});
+
+test("Camera capture returns a document to the open form", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Synthetic camera uses a canvas media stream");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 640;
+      canvas.height = 480;
+      const ctx = canvas.getContext("2d")!;
+      const paint = () => ctx.fillRect(0, 0, 640, 480);
+      const stream = canvas.captureStream(10);
+      paint();
+      const timer = window.setInterval(paint, 100);
+      const track = stream.getTracks()[0];
+      const stop = track.stop.bind(track);
+      track.stop = () => { window.clearInterval(timer); stop(); };
+      return stream;
+    }});
+  });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/secretary/documents?role=secretary");
+  await page.getByRole("button", { name: "Aggiungi Documento", exact: true }).click();
+  const documentDialog = page.getByRole("dialog", { name: "Aggiungi Documento" });
+  await documentDialog.getByRole("button", { name: "Scatta foto", exact: true }).click();
+  const camera = page.getByRole("dialog", { name: "Fotocamera" });
+  await camera.getByRole("button", { name: "Scatta", exact: true }).click();
+  await expect(camera).toBeHidden();
+  await expect(documentDialog.getByRole("status")).toContainText(/foto-\d+\.jpg/);
 });

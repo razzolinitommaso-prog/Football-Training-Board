@@ -3,6 +3,7 @@ import { PlayerOperations } from "@/components/player-operations";
 import { isArchivedPlayer,playerArchiveLabels } from "@workspace/api-zod";
 import { MotorTestResults } from "@/components/training/MotorTestResults";
 import { type MotorTestHistory } from "@workspace/api-zod";
+import { CameraCapture } from "@/components/camera-capture";
 import { DocumentFilePicker } from "@/components/document-file-picker";
 import { downloadDocument, readDocumentFile } from "@/lib/document-files";
 import { PlayerPaymentRegister, RegisteredKitPayments } from "@/components/player-payment-register";
@@ -1650,7 +1651,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [noteReplyToId, setNoteReplyToId] = useState<string>("");
   const noteDraftRef = useRef<HTMLTextAreaElement | null>(null);
   const playerImageInputRef = useRef<HTMLInputElement | null>(null);
-  const playerCameraInputRef = useRef<HTMLInputElement | null>(null);
   const [lastDeletedPlayer, setLastDeletedPlayer] = useState<Player | null>(null);
   const [cameraPlayerId, setCameraPlayerId] = useState<number | null>(null);
   const [savingImage, setSavingImage] = useState(false);
@@ -3938,9 +3938,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">
               <div className="flex items-center gap-3 rounded-lg border bg-muted/20 p-3">
                 {editForm.watch("imageUrl") ? (
-                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="h-24 w-24 shrink-0 rounded-lg border bg-background object-cover sm:h-36 sm:w-36" />
+                  <img src={editForm.watch("imageUrl") ?? ""} alt="Giocatore" className="h-32 w-32 shrink-0 rounded-lg border bg-background object-cover sm:h-44 sm:w-44" />
                 ) : (
-                  <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-36 sm:w-36">
+                  <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground sm:h-44 sm:w-44">
                     <User className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 )}
@@ -4256,20 +4256,6 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                         openImageCropper(file);
                       }}
                     />
-                    <Input
-                      ref={playerCameraInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      disabled={!canUploadPlayerImage}
-                      className="hidden"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        event.currentTarget.value = "";
-                        if (!file) return;
-                        if (editingPlayer) openImageCropper(file, editingPlayer.id);
-                      }}
-                    />
                     <Button
                       type="button"
                       variant="outline"
@@ -4280,15 +4266,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       <ImagePlus className="h-4 w-4" />
                       Scegli immagine
                     </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full justify-center sm:w-auto"
-                      disabled={!canUploadPlayerImage}
-                      onClick={() => playerCameraInputRef.current?.click()}
-                    >
-                      Scatta una foto
-                    </Button>
+                    <CameraCapture size="default" label="Scatta una foto" className="w-full sm:w-auto" disabled={!canUploadPlayerImage} onCapture={file => { if (editingPlayer) openImageCropper(file, editingPlayer.id); }} />
                     <Button
                       type="button"
                       variant="outline"

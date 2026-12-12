@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { Camera } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+export function CameraCapture({ onCapture, disabled, label = "Scatta foto", size = "sm", className }: {
+  onCapture: (file: File) => void;
+  disabled?: boolean;
+  label?: string;
+  size?: "sm" | "default";
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [capturing, setCapturing] = useState(false);
+  const [element, setElement] = useState<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (!open || !element) return;
+    let active = true;
+    let stream: MediaStream | undefined;
+    async function start() {
+      try {
+        if (!element || !navigator.mediaDevices?.getUserMedia) throw new Error();
+        const camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1600 }, height: { ideal: 1200 } } });
+        if (!active) {
+          camera.getTracks().forEach(track => track.stop());
+          return;
+        }
+        stream = camera;
+        element.srcObject = camera;
+        await element.play();
+        if (active) setReady(true);
+      } catch {
+        stream?.getTracks().forEach(track => track.stop());
+        if (active) setError("Fotocamera non disponibile. Controlla il permesso oppure carica la foto dal dispositivo.");
+      }
+    }
+    void start();
+    return () => {
+      active = false;
+      stream?.getTracks().forEach(track => track.stop());
+      if (element) element.srcObject = null;
+    };
+  }, [open, element]);
+
+  async function capture() {
+    if (!element?.videoWidth || !element.videoHeight) return;
+    setCapturing(true);
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1800 / Math.max(element.videoWidth, element.videoHeight));
+      canvas.width = Math.max(1, Math.round(element.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(element.videoHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error();
+      context.drawImage(element, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", .9));
+      if (!blob) throw new Error();
+      setOpen(false);
+      onCapture(new File([blob], "foto-" + Date.now() + ".jpg", { type: blob.type }));
+    } catch {
+      setError("Impossibile acquisire la foto. Riprova oppure caricala dal dispositivo.");
+    } finally {
+      setCapturing(false);
+    }
+  }
+
+  return <>
+    <Button type="button" variant="outline" size={size} className={className} disabled={disabled} onClick={() => {
+      setReady(false);
+      setError("");
+      setOpen(true);
+    }}><Camera className="mr-1.5 h-4 w-4" aria-hidden="true" />{label}</Button>
+    <Dialog open={open} onOpenChange={value => { if (!capturing) setOpen(value); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Fotocamera</DialogTitle>
+          <DialogDescription>Inquadra la foto e tocca Scatta per usarla nella scheda aperta.</DialogDescription>
+        </DialogHeader>
+        <video ref={setElement} muted autoPlay playsInline aria-label="Anteprima fotocamera" className="aspect-[4/3] max-h-[50dvh] w-full rounded-lg bg-black object-contain" />
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !ready && <p role="status" className="text-sm">Apertura fotocamera…</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={capturing} onClick={() => setOpen(false)}>Annulla</Button>
+          <Button type="button" disabled={!ready || capturing} onClick={() => void capture()}>Scatta</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>;
+}

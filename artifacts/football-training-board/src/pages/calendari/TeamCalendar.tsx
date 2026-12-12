@@ -1,3 +1,4 @@
+import { CameraCapture } from "@/components/camera-capture";
 import { SchoolMatchReferto } from "@/components/calendar/PiccoliAmiciReferto";
 import { matchRefertoModel } from "@workspace/api-zod";
 import { PlayerEventRequests, useMatchPlayerEventContext } from "@/components/calendar/PlayerEventRequests";
@@ -33,7 +34,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import {
   ArrowLeft, Calendar, MapPin, Trophy, FileText,
   CheckCircle, Clock, Pencil, AlertTriangle, RotateCcw,
-  ClipboardList, Upload, Download, FileSpreadsheet, Trash2, ChevronDown, Camera, Sparkles,
+  ClipboardList, Upload, Download, FileSpreadsheet, Trash2, ChevronDown, Sparkles,
   Leaf, Flower2, ListChecks, Search, Files, Filter, Handshake, Plus, Loader2, Eye, MoreHorizontal,
 } from "lucide-react";
 import {
@@ -1961,7 +1962,6 @@ function MatchCard({
 
   const preTextareaRef = useRef<HTMLTextAreaElement>(null);
   const postFileInputRef = useRef<HTMLInputElement>(null);
-  const postCameraInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (workspace || !shouldOpenPlanFromQuery) return;
@@ -3799,32 +3799,12 @@ function MatchCard({
                         <Upload className="w-3.5 h-3.5" />
                         Carica da dispositivo
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 text-xs gap-1.5"
-                        disabled={postFilesLoading} onClick={() => postCameraInputRef.current?.click()}
-                      >
-                        <Camera className="w-3.5 h-3.5" />
-                        Scatta foto
-                      </Button>
+                      <CameraCapture className="h-8 text-xs" disabled={postFilesLoading} onCapture={file => void addPostAttachmentsFromFileList([file])} />
                       <input
                         ref={postFileInputRef}
                         type="file"
                         accept=".pdf,.jpg,.jpeg,.png,.webp,image/*,application/pdf"
                         multiple
-                        className="hidden"
-                        onChange={(e) => {
-                          void addPostAttachmentsFromFileList(Array.from(e.target.files ?? []));
-                          e.target.value = "";
-                        }}
-                      />
-                      <input
-                        ref={postCameraInputRef}
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
                         className="hidden"
                         onChange={(e) => {
                           void addPostAttachmentsFromFileList(Array.from(e.target.files ?? []));
