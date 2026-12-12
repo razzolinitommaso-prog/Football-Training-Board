@@ -1618,6 +1618,9 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [lastDeletedPlayer, setLastDeletedPlayer] = useState<Player | null>(null);
   const [cameraPlayerId, setCameraPlayerId] = useState<number | null>(null);
   const [savingImage, setSavingImage] = useState(false);
+  const [portraitCutout, setPortraitCutout] = useState<string | null>(null);
+  const [cutoutStatus, setCutoutStatus] = useState("");
+  const [cutoutPending, setCutoutPending] = useState(false);
   const [imageCropSource, setImageCropSource] = useState<string | null>(null);
   const [imageCropSize, setImageCropSize] = useState<{ width: number; height: number } | null>(null);
   const [imageCropZoom, setImageCropZoom] = useState(1);
@@ -2940,6 +2943,8 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       const value = typeof reader.result === "string" ? reader.result : "";
       if (!value) return;
       setCameraPlayerId(cameraPlayerId);
+      setPortraitCutout(null);
+      setCutoutStatus("");
       setImageCropSource(value);
       setImageCropSize(null);
       setImageCropZoom(1);
@@ -2965,7 +2970,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       image.onerror = () => reject(new Error("Immagine non valida"));
       image.src = src;
     });
-    const image = await loadImage(imageCropSource);
+    const image = await loadImage(portraitCutout ?? imageCropSource);
 
     const size = Math.min(1200, Math.max(512, Math.min(image.naturalWidth, image.naturalHeight)));
     const canvas = document.createElement("canvas");
@@ -5637,7 +5642,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
           <img src={editForm.watch("imageUrl") ?? ""} alt="Foto del giocatore ingrandita" className="min-h-0 w-full flex-1 object-contain" />
         </DialogContent>
       </Dialog>
-      <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && !savingImage && closeImageCropper()}>
+      <Dialog open={!!imageCropSource} onOpenChange={(open) => !open && !savingImage && !cutoutPending && closeImageCropper()}>
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
             <DialogTitle>Centra immagine giocatore</DialogTitle>
@@ -5666,7 +5671,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                 onPointerCancel={() => setImageCropDrag(null)}
               >
                 <img
-                  src={imageCropSource}
+                  src={portraitCutout ?? imageCropSource}
                   alt="Ritaglio giocatore"
                   draggable={false}
                   onLoad={(event) => {
@@ -5692,6 +5697,27 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                 <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10" />
               </div>
               <div className="space-y-2">
+                <Button type="button" variant="outline" disabled={savingImage || cutoutPending} onClick={async () => {
+                  if (portraitCutout) {
+                    setPortraitCutout(null);
+                    setCutoutStatus("");
+                    return;
+                  }
+                  setCutoutPending(true);
+                  setCutoutStatus("");
+                  try {
+                    const { makePortraitCutout } = await import("@/lib/portrait-cutout");
+                    setPortraitCutout(await makePortraitCutout(imageCropSource));
+                    setCutoutStatus("Controlla il ritaglio prima di salvare.");
+                  } catch (error) {
+                    setCutoutStatus(error instanceof Error ? error.message : "Impossibile rimuovere lo sfondo.");
+                  } finally {
+                    setCutoutPending(false);
+                  }
+                }}>{cutoutPending ? "Scontorno in corso…" : portraitCutout ? "Ripristina sfondo originale" : "Rimuovi sfondo"}</Button>
+                {cutoutStatus && <p role="status" className="text-sm text-muted-foreground">{cutoutStatus}</p>}
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="player-image-zoom">Zoom</Label>
                 <Input
                   id="player-image-zoom"
@@ -5705,8 +5731,8 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
               </div>
               <p className="text-xs text-muted-foreground">Trascina l'immagine per centrare il volto, poi regola lo zoom.</p>
               <DialogFooter>
-                <Button type="button" variant="ghost" disabled={savingImage} onClick={closeImageCropper}>Annulla</Button>
-                <Button type="button" disabled={savingImage} onClick={() => {
+                <Button type="button" variant="ghost" disabled={savingImage || cutoutPending} onClick={closeImageCropper}>Annulla</Button>
+                <Button type="button" disabled={savingImage || cutoutPending} onClick={() => {
                   setSavingImage(true);
                   void applyImageCrop().catch(error => toast({
                     title: "Impossibile salvare la foto",

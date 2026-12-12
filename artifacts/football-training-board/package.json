@@ -75,14 +75,15 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@workspace/api-zod": "workspace:*",
     "@babel/runtime": "^7.29.2",
     "@floating-ui/core": "^1.7.5",
     "@floating-ui/dom": "^1.7.6",
     "@floating-ui/utils": "^0.2.11",
+    "@mediapipe/selfie_segmentation": "0.1.1675465747",
     "@radix-ui/react-menu": "^2.1.16",
     "@radix-ui/react-use-is-hydrated": "^0.1.0",
     "@tanstack/query-core": "^5.100.8",
+    "@workspace/api-zod": "workspace:*",
     "d3": "^7.9.0",
     "d3-array": "^3.2.4",
     "d3-color": "^3.1.0",
