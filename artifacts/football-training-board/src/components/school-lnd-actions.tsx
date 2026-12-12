@@ -11,6 +11,7 @@ type Source = {
   teamId?: number | null;
   sourceProvider?: string | null;
   sourceUrl?: string | null;
+  updatedAt?: string | null;
   sourceParams?: { lastSync?: {
     at: string;
     groupId: number;
@@ -72,8 +73,9 @@ export function SchoolLndActions({
   const summary = selected ?? sources
     .slice()
     .sort((a, b) => Number(b.teamId === Number(team)) - Number(a.teamId === Number(team)) ||
-      (b.sourceParams?.lastSync?.at ?? "").localeCompare(a.sourceParams?.lastSync?.at ?? ""))[0];
+      (b.sourceParams?.lastSync?.at ?? b.updatedAt ?? "").localeCompare(a.sourceParams?.lastSync?.at ?? a.updatedAt ?? ""))[0];
   const lastSync = summary?.sourceParams?.lastSync;
+  const lastUpdate = new Date(lastSync?.at ?? summary?.updatedAt ?? "");
   const group = summary?.groups?.find((item) => item.id === lastSync?.groupId) ?? summary?.groups?.[0];
   const summaryTeam = teams.find((item) => item.id === summary?.teamId);
   const fixtureDates = (group?.fixtures ?? []).flatMap((fixture) => fixture.date ? [fixture.date] : []).sort();
@@ -171,13 +173,13 @@ export function SchoolLndActions({
         <h3 className="text-sm font-semibold">Girone LND collegato</h3>
         <p className="text-sm font-medium">{summary.title}</p>
         <p className="text-sm text-muted-foreground">{summaryTeam?.name ?? (summary.teamId == null ? "Collegamento di settore" : "Annata collegata")}</p>
+        {Number.isFinite(lastUpdate.getTime()) && <p className="text-sm font-medium">Ultimo aggiornamento LND · <time dateTime={lastUpdate.toISOString()}>{new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" }).format(lastUpdate)}</time></p>}
         {lastSync ? <>
-          <p className="text-sm text-muted-foreground">Ultima sincronizzazione · {new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" }).format(new Date(lastSync.at))}</p>
           <p className="text-sm">{lastSync.created} gare LND aggiunte · {lastSync.updated} aggiornate · {lastSync.kickoffsUpdated} orari aggiornati nel calendario · {lastSync.resultsUpdated} risultati acquisiti</p>
           {(lastSync.kickoffReview > 0 || lastSync.resultReview > 0) && <p className="text-sm font-medium text-amber-800 dark:text-amber-300">
             Da verificare · {lastSync.kickoffReview} orari · {lastSync.resultReview} risultati
           </p>}
-        </> : <p className="text-sm text-muted-foreground">Data ed esito disponibili dalla prossima sincronizzazione.</p>}
+        </> : <p className="text-sm text-muted-foreground">Il dettaglio dell’esito sarà disponibile dopo la prossima sincronizzazione.</p>}
         <div className="flex flex-wrap gap-2">
           <Button asChild size="sm" variant="outline"><Link
             href={`/scuola-calcio/campionati?view=classifiche&championshipId=${summary.id}${group ? `&groupId=${group.id}` : ""}&teamId=${summary.teamId ?? "all"}`}

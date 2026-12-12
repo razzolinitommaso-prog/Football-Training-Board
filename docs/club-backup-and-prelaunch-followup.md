@@ -258,3 +258,5 @@ Regressione: Sestese squadra C contro Borgo San Lorenzo, PDF alle 15:00 e LND al
 In Programmazione gare della Scuola Calcio il riquadro Gestione dati del girone è nascosto. Calendario, risultati e classifica del girone sono consultabili in Campionati e classifiche.
 
 Sotto Sincronizza LND, Programmazione gare mostra il girone collegato, l’ultima sincronizzazione riuscita e il suo esito, salvati con la fonte. La card rimanda direttamente al girone e, per i collegamenti associati a un’annata, al suo calendario. Per le fonti salvate prima di questa modifica, data ed esito appariranno alla prossima sincronizzazione.
+
+Per i collegamenti LND precedenti al riepilogo, la card mostra la data dell’ultimo aggiornamento registrato per la fonte. I conteggi dettagliati compaiono dopo la prossima sincronizzazione.
