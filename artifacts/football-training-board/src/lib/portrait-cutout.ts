@@ -87,13 +87,28 @@ export async function makePortraitCutout(source: string, previous?: string): Pro
       }
       context.drawImage(segmentationMask, 0, 0, canvas.width, canvas.height);
       context.restore();
-      context.globalCompositeOperation = "source-in";
-      context.drawImage(first ?? image, 0, 0, canvas.width, canvas.height);
       const mask = context.getImageData(0, 0, canvas.width, canvas.height);
+      if (first) {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(first, 0, 0, canvas.width, canvas.height);
+        const firstMask = context.getImageData(0, 0, canvas.width, canvas.height);
+        for (let index = 3; index < mask.data.length; index += 4) {
+          const original = firstMask.data[index];
+          const second = mask.data[index];
+          // Keep the solid subject and the clear background. At the edge,
+          // use the second opinion only where it has high confidence.
+          const uncertainty = Math.min(1, original / 48, (255 - original) / 48);
+          const confidence = Math.max(0, (Math.abs(second - 127.5) - 48) / 79.5);
+          mask.data[index] = Math.round(original + (second - original) * uncertainty * confidence * .65);
+        }
+        context.putImageData(mask, 0, 0);
+      }
       let foreground = 0;
       for (let index = 3; index < mask.data.length; index += 4) {
         if (mask.data[index] > 160) foreground++;
       }
+      context.globalCompositeOperation = "source-in";
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
       if (foreground < canvas.width * canvas.height * .015) return;
       output = canvas.toDataURL("image/png");
     });

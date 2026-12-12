@@ -70,3 +70,5 @@ Nel ritaglio della foto giocatore, Rimuovi sfondo usa MediaPipe eseguito nel bro
 Per le foto giocatore, il pulsante Continua al ritaglio apre Ritaglio e sfondo. Zoom e Rimuovi sfondo sono sopra l’anteprima.
 
 Dopo Rimuovi sfondo, Rifinisci scontorno applica un secondo passaggio con una maschera diversa. Fondale pubblicitario è un’opzione separata che usa nome, stemma e colore del club. Il fondale compare in anteprima prima del salvataggio.
+
+Rifinisci scontorno usa il secondo passaggio sui bordi incerti e conserva le zone già definite. Annulla rifinitura recupera il primo scontorno, anche con il fondale attivo.

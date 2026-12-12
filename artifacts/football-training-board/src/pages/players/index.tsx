@@ -1618,7 +1618,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
   const [lastDeletedPlayer, setLastDeletedPlayer] = useState<Player | null>(null);
   const [cameraPlayerId, setCameraPlayerId] = useState<number | null>(null);
   const [savingImage, setSavingImage] = useState(false);
-  const [refinedCutout, setRefinedCutout] = useState(false);
+  const [firstCutout, setFirstCutout] = useState<string | null>(null);
   const [clubBackdrop, setClubBackdrop] = useState(false);
   const [backdropPreview, setBackdropPreview] = useState("");
   const [portraitCutout, setPortraitCutout] = useState<string | null>(null);
@@ -2947,7 +2947,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
       if (!value) return;
       setCameraPlayerId(cameraPlayerId);
       setPortraitCutout(null);
-      setRefinedCutout(false);
+      setFirstCutout(null);
       setClubBackdrop(false);
       setBackdropPreview("");
       setCutoutStatus("");
@@ -5684,7 +5684,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                 <Button type="button" variant="outline" disabled={savingImage || cutoutPending} onClick={async () => {
                   if (portraitCutout) {
                     setPortraitCutout(null);
-                    setRefinedCutout(false);
+                    setFirstCutout(null);
                     setClubBackdrop(false);
                     setCutoutStatus("");
                     return;
@@ -5702,20 +5702,26 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                   }
                 }}>{cutoutPending ? "Scontorno in corso…" : portraitCutout ? "Ripristina sfondo originale" : "Rimuovi sfondo"}</Button>
                 {portraitCutout && <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" disabled={savingImage || cutoutPending || refinedCutout} onClick={async () => {
+                  <Button type="button" variant="outline" disabled={savingImage || cutoutPending} onClick={async () => {
+                    if (firstCutout) {
+                      setPortraitCutout(firstCutout);
+                      setFirstCutout(null);
+                      setCutoutStatus("Ripristinato il primo scontorno.");
+                      return;
+                    }
                     setCutoutPending(true);
                     setCutoutStatus("");
                     try {
                       const { makePortraitCutout } = await import("@/lib/portrait-cutout");
                       setPortraitCutout(await makePortraitCutout(imageCropSource, portraitCutout));
-                      setRefinedCutout(true);
+                      setFirstCutout(portraitCutout);
                       setCutoutStatus("Secondo passaggio applicato. Controlla i bordi prima di salvare.");
                     } catch {
                       setCutoutStatus("Rifinitura non riuscita. Il primo scontorno è ancora disponibile.");
                     } finally {
                       setCutoutPending(false);
                     }
-                  }}>{refinedCutout ? "Scontorno rifinito" : "Rifinisci scontorno"}</Button>
+                  }}>{firstCutout ? "Annulla rifinitura" : "Rifinisci scontorno"}</Button>
                   {clubPortrait?.logoUrl && <Button type="button" variant={clubBackdrop ? "default" : "outline"} aria-pressed={clubBackdrop}
                     disabled={savingImage || cutoutPending} onClick={() => { setBackdropPreview(""); setClubBackdrop(value => !value); }}>
                     Fondale pubblicitario
