@@ -35,6 +35,11 @@ export function ensureCallupRulesStorage() {
       notification_id integer PRIMARY KEY REFERENCES parent_notifications(id) ON DELETE CASCADE,
       player_id integer NOT NULL
     )`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS web_push_child_events (
+      id serial PRIMARY KEY, club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+      player_id integer NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
     await tx.execute(sql`CREATE TABLE IF NOT EXISTS match_callup_publications (
       match_id integer PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
       snapshot jsonb NOT NULL
@@ -53,6 +58,7 @@ export async function notifyChild(
   tx: Pick<typeof db, "selectDistinct" | "insert" | "execute">,
   input: { playerId: number; clubId: number; type: string; title: string; message: string },
 ) {
+  await tx.execute(sql`INSERT INTO web_push_child_events (club_id, player_id) VALUES (${input.clubId}, ${input.playerId})`);
   const parents = await tx.selectDistinct({ id: parentPlayerRelationsTable.parentUserId })
     .from(parentPlayerRelationsTable).where(eq(parentPlayerRelationsTable.playerId, input.playerId));
   for (const parent of parents) {

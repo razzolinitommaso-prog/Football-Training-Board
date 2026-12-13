@@ -11,6 +11,7 @@ import {
   trainingCalendarOverridesTable,
   trainingSessionsTable,
 } from "@workspace/db";
+import { pushKeys } from '../lib/web-push';
 import { requireAuth } from "../lib/auth";
 import { normalizeSessionRole, resolveAllowedClubSections } from "../lib/club-scope";
 
@@ -79,13 +80,19 @@ function appendCalendarNote(existing: string | null | undefined, message: string
   return `${clean}${clean ? "\n" : ""}${SESSION_NOTE_MARKER} ${message}`.trim();
 }
 
-async function notifyClub(clubId: number, title: string, message: string) {
-  await db.insert(clubNotificationsTable).values({
-    clubId,
-    title,
-    message,
-    type: "calendar",
-  });
+async function notifyClub(
+  tx: Pick<typeof db, "insert" | "execute">,
+  clubId: number, title: string, message: string, teamIds: number[],
+) {
+  const [notice] = await tx.insert(clubNotificationsTable).values({
+    clubId, title, message, type: "calendar",
+  }).returning({ id: clubNotificationsTable.id });
+  if (teamIds.length) {
+    await tx.execute(sql`
+      INSERT INTO web_push_training_targets (notification_id, team_id)
+      SELECT ${notice.id}, value::integer FROM jsonb_array_elements_text(${JSON.stringify(teamIds)}::jsonb)
+    `);
+  }
 }
 
 async function syncPreparedSession(params: {
@@ -372,7 +379,9 @@ router.post("/training-calendar-overrides", requireAuth, async (req, res): Promi
         : status === "cancelled"
           ? `${team.name}: allenamento del ${originalDate} ${originalStartTime} annullato.${notes ? ` Note: ${notes}` : ""}`
           : `${team.name}: nota sull'allenamento del ${originalDate} ${originalStartTime}.${notes ? ` Note: ${notes}` : ""}`;
-  await notifyClub(clubId, title, message);
+  const familyTeamIds = status === "note" ? [] : [...new Set([teamId, ...programParticipants(programTeams, teamId, originalDate, originalStartTime)])];
+  if (familyTeamIds.length) await pushKeys();
+  await db.transaction(tx => notifyClub(tx, clubId, title, message, familyTeamIds));
 
   res.status(201).json(row);
 });
@@ -406,6 +415,7 @@ router.post("/training-calendar-overrides/closure", requireAuth, async (req, res
   const clubId = req.session.clubId!;
   const fromDay = from.toISOString().slice(0, 10), toDay = to.toISOString().slice(0, 10);
   const inPeriod = (day: string | null) => !!day && day >= fromDay && day <= toDay;
+  await pushKeys();
   const result = await db.transaction(async tx => {
     const teams = await lockTrainingPrograms(tx, clubId);
     const names = new Map(teams.map(team => [team.id, team.name]));
@@ -512,9 +522,8 @@ router.post("/training-calendar-overrides/closure", requireAuth, async (req, res
           .where(and(eq(trainingSessionsTable.clubId, clubId), inArray(trainingSessionsTable.id, ids)));
       }
     }
-    await tx.insert(clubNotificationsTable).values({
-      clubId, title: "Allenamenti sospesi", message: `${fromDay} – ${toDay}: ${reason}`, type: "calendar",
-    });
+    await notifyClub(tx, clubId, "Allenamenti sospesi", `${fromDay} – ${toDay}: ${reason}`,
+      [...new Set(affected.flatMap(item => item.participants))]);
     return { count: affected.length } as const;
   });
   if ("forbidden" in result) { res.status(403).json({ error: "Una o più annate non appartengono alla società." }); return; }

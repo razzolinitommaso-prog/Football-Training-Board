@@ -413,8 +413,13 @@ details[open] > summary > [data-disclosure-indicator] { transform: rotate(180deg
 }
 
 :where([data-attention="danger"], [data-attention="warning"]) {
-  --attention-tint: color-mix(in srgb, var(--attention-color) 12%, transparent);
-  background-image: linear-gradient(var(--attention-tint), var(--attention-tint));
+  --attention-tint: color-mix(in srgb, var(--attention-color) 10%, transparent);
+  --attention-retino: repeating-linear-gradient(
+    135deg,
+    transparent 0 7px,
+    color-mix(in srgb, var(--attention-color) 12%, transparent) 7px 8px
+  );
+  background-image: var(--attention-retino), linear-gradient(var(--attention-tint), var(--attention-tint));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -425,9 +430,23 @@ details[open] > summary > [data-disclosure-indicator] { transform: rotate(180deg
     animation-iteration-count: 3;
   }
 
-  :where([data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
-    animation-iteration-count: infinite;
+  :where([data-attention="danger"], [data-attention="warning"]) {
+    animation: attention-fill 2.4s ease-in-out infinite;
   }
+
+  :where([data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
+    animation: attention-outline 2.4s ease-in-out infinite, attention-fill 2.4s ease-in-out infinite;
+  }
+}
+
+@property --attention-tint {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@keyframes attention-fill {
+  50% { --attention-tint: color-mix(in srgb, var(--attention-color) 24%, transparent); }
 }
 
 @keyframes attention-outline {

@@ -1,3 +1,4 @@
+import webPushRouter from './web-push';
 import playerEventRequestsRouter from "./player-event-requests";
 import warehouseFinanceRouter from "./warehouse-finance";
 import exportDownloadsRouter from "./export-downloads";
@@ -47,6 +48,7 @@ import { refreshClubPaymentAvailability } from "../lib/payment-availability";
 const router: IRouter = Router();
 router.use(enforceSocietyAccess);
 router.use(societyManagementRouter);
+router.use(webPushRouter);
 router.use(playerFinanceRouter);
 router.use(restrictTeamManagerApi);
 router.use(exportDownloadsRouter);

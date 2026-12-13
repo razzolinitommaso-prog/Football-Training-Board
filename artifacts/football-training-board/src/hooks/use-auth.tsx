@@ -11,6 +11,7 @@ import {
 import type { LoginRequest, RegisterRequest, AuthResponse } from "@workspace/api-client-react";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { disableDevicePush } from '@/lib/web-push';
 import { clearAuthToken, setAuthToken } from "@/lib/auth-token";
 
 interface AuthContextType {
@@ -221,7 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
         },
         register: (data) => registerMutation.mutate({ data }),
-        logout: () => logoutMutation.mutate(),
+        logout: () => { void disableDevicePush().catch(() => {}).finally(() => logoutMutation.mutate()); },
         isLoggingIn: loginMutation.isPending,
         isRegistering: registerMutation.isPending,
       }}

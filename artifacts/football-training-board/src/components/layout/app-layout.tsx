@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGetMyClub } from "@workspace/api-client-react";
+import { PushNotificationSettings } from '@/components/push-notification-settings';
 import { AppSidebar } from "./app-sidebar";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/use-auth";
@@ -505,6 +506,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 isTacticalBoardRoute ? "relative z-10 w-full min-w-0" : "app-page mobile-contain-x relative z-10 mx-auto w-full min-w-0 max-w-7xl"
               }
             >
+              {user && activeClub && !isTacticalBoardRoute && (
+                <PushNotificationSettings scope={`${activeClub.id}:${user.id}:${role}`}
+                  settings={location === "/profilo" || location === "/parent/notifications"} />
+              )}
               {role === "parent" && <ParentChildSwitcher />}
               {isScopeAwarePath(location) && <TechnicalScopeBar />}
               {workScope.enabled && isScopeAwarePath(location) && (workScope.loading || workScope.error || !workScope.sections.length)

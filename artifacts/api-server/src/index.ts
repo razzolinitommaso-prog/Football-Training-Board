@@ -18,6 +18,9 @@ const { ensurePlayerClearanceStorage } = await import("./lib/player-clearance-st
 await ensurePlayerClearanceStorage();
 const { default: app } = await import("./app");
 
+const { startWebPushDelivery } = await import('./lib/web-push');
+startWebPushDelivery();
+
 app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
 });
