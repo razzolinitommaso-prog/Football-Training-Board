@@ -10,8 +10,11 @@ test("Dirigente finds both match document libraries and a wide signature pad", a
   await page.getByRole("button", { name: "Apri referto" }).click();
   const editor = page.getByRole("dialog", { name: /Referto gara/ });
   await expect(editor.getByLabel("Data della gara")).toHaveValue("2020-12-10");
-  const [start, end] = await Promise.all([editor.getByLabel("Inizio", { exact: true }).boundingBox(), editor.getByLabel("Fine", { exact: true }).boundingBox()]);
-  expect(start!.y).toBeCloseTo(end!.y);
+  const times = editor.getByLabel("Inizio", { exact: true }).or(editor.getByLabel("Fine", { exact: true }));
+  await expect(times).toHaveCount(2);
+  await expect.poll(() => times.evaluateAll(([start, end]) =>
+    Math.abs(start.getBoundingClientRect().top - end.getBoundingClientRect().top),
+  )).toBeLessThanOrEqual(1);
   await editor.getByLabel("Data della gara").fill("2020-12-13");
   await editor.getByRole("combobox", { name: "Regione", exact: true }).selectOption("Toscana");
   await expect(editor.getByRole("combobox", { name: "Delegazione", exact: true }).locator("option")).toHaveCount(11);

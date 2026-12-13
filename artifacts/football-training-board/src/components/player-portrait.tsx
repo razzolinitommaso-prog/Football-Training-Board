@@ -6,7 +6,7 @@ export function PlayerPortrait({ imageUrl, name, compact = false }: {
   name: string;
   compact?: boolean;
 }) {
-  if (!imageUrl) return <div aria-label="Foto non disponibile" className={compact
+  if (!imageUrl) return <div role="img" aria-label="Foto non disponibile" className={compact
     ? "flex size-[72px] shrink-0 items-center justify-center rounded-lg border bg-muted/30 text-muted-foreground"
     : "flex size-24 shrink-0 items-center justify-center rounded-lg border bg-muted/30 text-muted-foreground"}>
     <User className="size-6" aria-hidden="true" />
