@@ -158,6 +158,7 @@ async function deliverPending() {
           try {
             await webPush.sendNotification(row, JSON.stringify({
               source: row.source,
+              ...(row.source === "event" ? { eventId: row.notification_id } : {}),
               tag: `ftb-${row.id}-${row.source}-${row.notification_id}`,
             }), {
               vapidDetails: { ...keys, subject: process.env.APP_ORIGIN || "https://football-training-board-static.onrender.com" },

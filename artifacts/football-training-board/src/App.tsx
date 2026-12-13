@@ -115,7 +115,9 @@ function ProtectedAppRoutes() {
         <Route path="/prima-squadra/dashboard">
           <ProtectedRoute allowedRoles={unifiedStaffRoles}><Dashboard sectionOverride="prima_squadra" /></ProtectedRoute>
         </Route>
-        <Route path="/disponibilita"><ProtectedRoute><AvailabilityWorkflow /></ProtectedRoute></Route>
+        <Route path="/disponibilita">
+          <ProtectedRoute>{role === "parent" ? <Redirect to="/parent/attendance" replace /> : <AvailabilityWorkflow />}</ProtectedRoute>
+        </Route>
         <Route path="/dashboard">
           <ProtectedRoute>{role === "parent" ? <Redirect to="/parent-dashboard"/> : <Dashboard />}</ProtectedRoute>
         </Route>

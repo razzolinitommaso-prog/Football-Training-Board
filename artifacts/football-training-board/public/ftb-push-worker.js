@@ -1,3 +1,5 @@
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+
 self.addEventListener("push", event => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
@@ -7,14 +9,16 @@ self.addEventListener("push", event => {
     icon: "/icons/ftb-192.png",
     tag: payload.tag,
     silent: false,
-    data: { source: payload.source },
+    data: { source: payload.source, eventId: payload.eventId },
   }));
 });
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const source = event.notification.data?.source;
+  const eventId = event.notification.data?.eventId;
   const path = source === "member-availability" ? "/disponibilita"
+    : source === "event" && Number.isSafeInteger(eventId) && eventId > 0 ? `/parent/attendance?event=${eventId}`
     : source === "availability-match" ? "/parent/attendance"
     : source === "availability-training" || source === "training" ? "/parent/attendance"
     : source === "child" ? "/parent/callups"
