@@ -1,7 +1,7 @@
 import { compareTeamCategories } from "@workspace/api-zod";
 import { isDeepStrictEqual } from "node:util";
 import { Router, type Request } from "express";
-import { db, exercisesTable, playersTable, teamsTable, trainingAttendancesTable, trainingSessionExercisesTable, trainingSessionsTable } from "@workspace/db";
+import { clubMembershipsTable, db, exercisesTable, playersTable, teamsTable, trainingAttendancesTable, trainingSessionExercisesTable, trainingSessionsTable } from "@workspace/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { FITNESS_RESULTS_ROLES, motorTestCatalog, motorTestSessionInput, normalizeMotorResults, composeMotorStation, motorTestBoard, sessionTeamIds, trainingLocalSlot, trainingExerciseStationsMarker, type MotorPlayerResult, type MotorTestSession } from "@workspace/api-zod";
 import { requireAuth } from "../lib/auth";
@@ -14,6 +14,15 @@ import { staffAttendance } from "../lib/attendance-notifications";
 
 const catalog = new Map(motorTestCatalog.map(item => [item.id, item]));
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function canRecordAsCoach(req: Request) {
+  const { clubId, userId, role } = req.session;
+  if (!clubId || !userId || normalizeSessionRole(role) !== "coach") return false;
+  const [membership] = await db.select({ id: clubMembershipsTable.id }).from(clubMembershipsTable).where(and(
+    eq(clubMembershipsTable.clubId, clubId), eq(clubMembershipsTable.userId, userId), eq(clubMembershipsTable.role, "coach"),
+  )).limit(1);
+  return Boolean(membership);
+}
 
 async function allowedTeams(req: Request) {
   if (!req.session.clubId || !FITNESS_RESULTS_ROLES.includes(normalizeSessionRole(req.session.role))) return [];
@@ -41,7 +50,7 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
       SELECT data FROM motor_test_sessions WHERE club_id=${req.session.clubId}
         AND team_id IN (${sql.join(teams.map(team => sql`${team.id}`), sql`,`)})
       ORDER BY test_date DESC, id DESC`)).map(row => row.data) : [];
-    const recordTeamIds=await canEdit(req) ? teams.map(team=>team.id) : [];
+    const recordTeamIds=(await canRecordAsCoach(req) || await canEdit(req)) ? teams.map(team=>team.id) : [];
     res.json({ teams, sessions, canRecord: recordTeamIds.length>0, recordTeamIds });
   });
 
@@ -85,7 +94,7 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
 
   router.put("/motor-tests/:id", requireAuth, async (req, res) => {
     const programEditor = await canEdit(req);
-    if (!programEditor) { res.status(403).json({error:"I test sono consultabili dal mister. Le rilevazioni si modificano dall’area preparatori."}); return; }
+    if (!programEditor && !(await canRecordAsCoach(req))) { res.sendStatus(403); return; }
     const id = String(req.params.id);
     const parsed = motorTestSessionInput.safeParse(req.body);
     if (!uuid.test(id) || !parsed.success) { res.status(400).json({ error: !parsed.success ? parsed.error.issues.map(issue => issue.message).slice(0,4).join(" · ") : "Identificativo della sessione non valido." }); return; }
@@ -100,6 +109,11 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`);
       const previous = motorRows<{ clubId: number; createdAt: string; data: MotorTestSession }>(await tx.execute(sql`
         SELECT club_id AS "clubId", created_at::text AS "createdAt", data FROM motor_test_sessions WHERE id=${id}::uuid`))[0];
+      if (!programEditor && (!previous || previous.clubId !== clubId || previous.data.teamId !== input.teamId ||
+        previous.data.trainingSessionId !== input.trainingSessionId || Boolean(previous.data.linkProgram) !== Boolean(input.linkProgram) ||
+        previous.data.programPhase !== input.programPhase || !isDeepStrictEqual(previous.data.tests, input.tests))) {
+        return { status: 403, error: "Puoi registrare le rilevazioni di una sessione esistente. Per modificare il programma serve il preparatore." };
+      }
       if ((previous?.data.revision ?? 0) !== input.revision || (previous && (previous.clubId !== clubId || previous.data.teamId !== input.teamId || previous.data.date !== input.date || previous.data.cycle !== input.cycle))) {
         return { status: 409, error: "La sessione è cambiata. Ricarica prima di salvare." };
       }
@@ -114,7 +128,7 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
       if (stationId && previous?.data.tests.some(test => !input.tests.some(next => next.id === test.id) && Object.values(previous.data.results).some(result => result.tests[test.id] != null || (test.id === "anthropometry" && (result.height != null || result.weight != null))))) {
         return { status: 409, error: "Non puoi rimuovere una prova con risultati già salvati." };
       }
-      if (input.linkProgram && !input.trainingSessionId) {
+      if (programEditor && input.linkProgram && !input.trainingSessionId) {
         const candidates = (await tx.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId, clubId),
           sql`(${trainingSessionsTable.scheduledAt} AT TIME ZONE 'Europe/Rome')::date = ${input.date}::date`)))
           .filter(session => eligibleSession(session, input.teamId, input.date));
@@ -127,7 +141,7 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
         Object.keys(exerciseIds).some(key => !input.tests.some(test => test.id === key && test.link)))) {
         return { status: 409, error: "Le prove già inserite nella seduta vanno gestite dalla pagina Sedute." };
       }
-      if (!input.trainingSessionId && (!previous || (input.workingDate??input.date)===input.date)) {
+      if (programEditor && !input.trainingSessionId && (!previous || (input.workingDate??input.date)===input.date)) {
         const sameDay = (await tx.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId, clubId),
           sql`(${trainingSessionsTable.scheduledAt} AT TIME ZONE 'Europe/Rome')::date = ${input.date}::date`)))
           .filter(session => eligibleSession(session, input.teamId, input.date));
@@ -148,7 +162,7 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
       // A campaign keeps its original date and station. Attendance is checked on the
       // actual measurement day; unchanged historical results remain admissible.
       const workingDate = input.workingDate ?? input.date;
-      let workingSessionId = workingDate === input.date ? input.trainingSessionId : input.workingTrainingSessionId ?? null;
+      let workingSessionId = workingDate === input.date ? input.trainingSessionId ?? input.workingTrainingSessionId ?? null : input.workingTrainingSessionId ?? null;
       if (workingDate !== input.date) {
         const candidates = (await tx.select().from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,clubId),
           sql`(${trainingSessionsTable.scheduledAt} AT TIME ZONE 'Europe/Rome')::date = ${workingDate}::date`)))
@@ -187,7 +201,7 @@ export function motorTestsRouter(canEdit: (req: Request) => Promise<boolean>) {
           await tx.update(exercisesTable).set({description,durationMinutes:input.tests.reduce((sum,test)=>sum+test.minutes,0)}).where(eq(exercisesTable.id,stationId));
         }
         const pending = input.linkProgram ? [] : input.tests.filter(test => test.link && !exerciseIds[test.id]);
-        if (pending.length || (input.linkProgram && !stationId)) {
+        if (programEditor && (pending.length || (input.linkProgram && !stationId))) {
           const [last] = await tx.select({ order: sql<number>`coalesce(max(${trainingSessionExercisesTable.order}), -1)::integer` })
             .from(trainingSessionExercisesTable).where(eq(trainingSessionExercisesTable.trainingSessionId, session.id));
           let order = last.order + 1;

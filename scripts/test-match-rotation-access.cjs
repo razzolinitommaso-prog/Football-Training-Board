@@ -720,6 +720,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--motor-tests")) {
       await pg.exec(`UPDATE teams SET coach_id=3 WHERE id=11;
         INSERT INTO users(id,first_name,last_name) VALUES(3,'Coach','Test');
+        INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(303,1,3,'coach','{scuola_calcio}');
         UPDATE players SET club_section='scuola_calcio',status='active',height=130 WHERE id=101;
         UPDATE players SET club_section='scuola_calcio',status='active' WHERE id=102;
         INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,duration_minutes,status,session_kind,created_by_user_id)
@@ -817,13 +818,12 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.deepEqual(JSON.parse(reorderedStation.rows[0].description.split(stationsMarker)[1]).map(row=>row.id),["long-jump","high-jump","anthropometry"]);
       const latest=(await call("/motor-tests",staff)).data.sessions.find(row=>row.id==="12121212-1212-1212-1212-121212121212");
       const rich={version:1,status:"done",reason:"",conditions:{},reference:"formal",attempts:[{id:"formal",kind:"formal",valid:true,values:{leftBase:185,leftTop:218,rightBase:182,rightTop:218},observations:{"0":{value:true,note:"Spinta coordinata"}}}]};
-      const coachAttempt=await save({...latest},{"x-role":"coach","x-user":"3"}); assert.equal(coachAttempt.status,403);
-      const coachSaved=await save({...latest,results:{...latest.results,"101":{...latest.results[101],tests:{...latest.results[101].tests,"high-jump":{...latest.results[101].tests["high-jump"],assessment:rich}}}}},staff);
+      const coachSaved=await save({...latest,results:{...latest.results,"101":{...latest.results[101],tests:{...latest.results[101].tests,"high-jump":{...latest.results[101].tests["high-jump"],assessment:rich}}}}},{"x-role":"coach","x-user":"3"});
       const coachData=await coachSaved.json();assert.equal(coachSaved.status,200,JSON.stringify(coachData));
       assert.equal(coachData.results[101].tests["high-jump"].measurement,36);
       assert.equal(coachData.results[101].tests["high-jump"].assessment.attempts[0].observations["0"].note,"Spinta coordinata");
       assert.equal((await save({...coachData,tests:[...coachData.tests].reverse()},{"x-role":"coach","x-user":"3"})).status,403);
-      assert.equal((await save({...coachData,results:{...coachData.results,"102":coachData.results[101]}},{"x-role":"coach","x-user":"3"})).status,403);
+      assert.equal((await save({...coachData,results:{...coachData.results,"102":coachData.results[101]}},{"x-role":"coach","x-user":"3"})).status,409);
       assert.equal((await save(coachData,{"x-role":"secretary","x-user":"3"})).status,403);
       assert.equal((await save(coachData,{"x-role":"coach","x-user":"1"})).status,403);
       const refreshedParent=await call("/parent/player-card",{"x-role":"parent","x-child":"101"});
@@ -851,7 +851,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       assert.ok(continued.days.some(day=>day.date==="2026-11-19"&&day.results[102]));
       assert.equal((await save({...continued,results:{...continued.results,"101":{...continued.results[101],height:150}}})).status,409,"absent today cannot be assessed even when present on the original day");
       assert.equal((await save({...continued,workingTrainingSessionId:900})).status,409,"wrong day attendance cannot authorize measurements");
-      assert.equal((await call("/motor-tests",{"x-role":"coach","x-user":"3"})).data.canRecord,false);
+      assert.equal((await call("/motor-tests",{"x-role":"coach","x-user":"3"})).data.canRecord,true);
       await pg.exec("INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,status,session_kind) VALUES(901,1,11,'Seconda seduta','2026-11-17T18:00:00Z','scheduled','regular')");
       assert.equal((await save(groupedTest, staff, "/motor-tests/12121212-1212-1212-1212-121212121214")).status, 400);
       const newerTest = { ...test, revision: 0, date: "2027-02-18", cycle: "middle", trainingSessionId: null,
@@ -915,7 +915,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       await pg.exec('ROLLBACK');
       await pg.exec("UPDATE players SET team_id=11 WHERE id=101; INSERT INTO club_memberships(id,club_id,user_id,role,staff_role,club_section) VALUES(99003,1,3,'fitness_coach','collaboratore','{scuola_calcio}')");
       assert.equal((await correctEntry("fitness_coach")).status, 403);
-      console.log("PASS motor tests: multiple dates, attendance checks, historical roster, read-only coach, original station, measurement chronology and preserved entry");
+      console.log("PASS motor tests: multiple dates, attendance checks, historical roster, coach records results only, original station, measurement chronology and preserved entry");
       return;
     }
     if (process.argv.includes("--fitness-results")) {

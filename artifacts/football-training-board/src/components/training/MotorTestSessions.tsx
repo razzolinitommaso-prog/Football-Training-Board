@@ -45,7 +45,7 @@ export function MotorTestSessions({ canEdit, scopedTeam, playerFilter="all" }: {
     enabled: !!user,
   });
   const { draft, setDraft, open: openDraft, save, status: saveStatus, recovered, retry, issues } = useMotorTestDraft(session =>
-    canEdit &&
+    (canEdit || Boolean(session.revision > 0 && collection.data?.recordTeamIds?.includes(session.teamId))) &&
     (!scopedTeam || session.teamId === scopedTeam) &&
     (!session.linkProgram || !!session.trainingSessionId || context.data?.sessions.length === 1));
   const context = useQuery({
@@ -83,7 +83,7 @@ export function MotorTestSessions({ canEdit, scopedTeam, playerFilter="all" }: {
       .map(session => ({ date: session.date, id: session.id, cycle: session.cycle, result: session.results[selected.id] })),
   ] : []);
   const readOnly = !canEdit || save.isPending;
-  const canRecord = canEdit;
+  const canRecord = canEdit || Boolean(draft && draft.revision > 0 && collection.data?.recordTeamIds?.includes(draft.teamId));
   const assessmentReadOnly = !canRecord || save.isPending || !context.isSuccess || ((workingDate!==draft?.date || !!effectiveSession) && (!effectiveSession || selected?.coach !== "present"));
   const legacyLinks = !!draft && Object.keys(draft.exerciseIds).length > 0;
   const linked = legacyLinks || !!draft?.stationId;
@@ -132,7 +132,7 @@ export function MotorTestSessions({ canEdit, scopedTeam, playerFilter="all" }: {
 <p className={"mt-1 text-xs " + (session.stationId ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>
 {session.stationId ? "Stazione inserita nella seduta" : Object.keys(session.exerciseIds).length ? "Prove singole inserite nella seduta" : "Programma da inserire nella seduta"}
 </p>{playerFilter!=="all"&&<p className="mt-2 text-sm font-semibold">{motorCompletionLabels[completion.status]} · {completion.completed}/{completion.total} prove eseguite</p>}</div>
-        <Button type="button" variant="outline" size="sm" onClick={() => open(session)}>{canEdit ? "Apri sessione" : "Consulta"}</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => open(session)}>{canEdit || collection.data?.recordTeamIds?.includes(session.teamId) ? "Apri sessione" : "Consulta"}</Button>
         {selectedResult&&<details className="w-full basis-full rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Risultati del giocatore · {completion.completed}/{completion.total} prove eseguite</summary>
           <ul className="mt-2 divide-y">{session.tests.map(test=>{const info=motorTestCatalog.find(item=>item.id===test.id),value=selectedResult.tests[test.id],done=motorTestCompletion([test],selectedResult);
             const lines=test.id==="anthropometry"?[...(selectedResult.height!=null?[`Statura: ${selectedResult.height} cm`]:[]),...(selectedResult.weight!=null?[`Peso: ${selectedResult.weight} kg`]:[])]:motorResultLines(test.id,value);
