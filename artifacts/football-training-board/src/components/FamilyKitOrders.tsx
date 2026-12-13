@@ -11,13 +11,16 @@ import { euroCents, euroToCents, familyApi, shortDay } from "@/lib/family-action
 type Item = { id:number; name:string; code:string; size:string | null; unitCents:number };
 type Order = {
   id:number; name:string; size:string | null; player:string; quantity:number; originalCents:number; proposedCents:number | null;
-  dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered"; canPrepare:boolean; canOrder:boolean; canReceive:boolean; canRestore:boolean;
+  dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered" | "cancelled";
+  canPrepare:boolean; canOrder:boolean; canReceive:boolean; canRestore:boolean;
+  canRequestCancel:boolean; canRequestReturn:boolean;
+  changeKind:"cancel" | "return" | null; changeStatus:"pending" | "approved" | "rejected" | null; changeReason:string | null;
 };
 const searchKey = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLocaleLowerCase("it").trim().replace(/\s+/g, " ");
 
 const labels = {
-  processing:"In lavorazione", requote:"Nuovo prezzo da confermare", accepted:"Ordine accettato", ready:"Pronto per il ritiro", delivered:"Consegnato",
+  processing:"In lavorazione", requote:"Nuovo prezzo da confermare", accepted:"Ordine accettato", ready:"Pronto per il ritiro", delivered:"Consegnato", cancelled:"Annullato",
 };
 
 function StaffReview({ order, disabled, save }: {
@@ -72,6 +75,8 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
   const [quantity,setQuantity] = useState(1);
   const [requestKey,setRequestKey] = useState("");
   const [success,setSuccess] = useState("");
+  const [requestOrderId, setRequestOrderId] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
   const articles = new Map<string, Item[]>();
   for (const item of catalog.data ?? []) {
     const key = searchKey(item.name);
@@ -88,6 +93,8 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
     onMutate:() => setSuccess(""),
     onSuccess:async (_result, variables) => {
       if (!variables.id) { setRequestKey(""); setSearch(""); setArticleKey(""); setItemId(""); setQuantity(1); }
+      setRequestOrderId(null);
+      setReason("");
       setSuccess(variables.id ? "Ordine aggiornato." : "Ordine inviato. È in lavorazione.");
       await Promise.all([
         client.invalidateQueries({ queryKey:scope }),
@@ -151,7 +158,7 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
     {(orders.error || mutation.error) && <p role="alert" className="text-sm text-destructive">{(mutation.error ?? orders.error)?.message}</p>}
     {orders.data?.length === 0 && <p className="text-sm text-muted-foreground">Nessun ordine registrato.</p>}
     {!!orders.data?.length && <ul className="divide-y border-t">
-      {orders.data.map(order => <li key={order.id} className="space-y-2 py-3">
+      {(canReview ? [...orders.data].sort((a,b) => Number(b.changeStatus === "pending") - Number(a.changeStatus === "pending")) : orders.data).map(order => <li key={order.id} className="space-y-2 py-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 break-words">
             <p className="font-medium">{order.name}{order.size && ` · ${order.size}`} · {order.quantity} pz</p>
@@ -160,18 +167,55 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
           <Badge variant="outline">{labels[order.state]}</Badge>
         </div>
         <p className="text-sm">{order.state === "requote" ? <>Prezzo ordinato {euroCents(order.originalCents)} · Nuovo totale <strong>{euroCents(order.proposedCents!)}</strong></> : euroCents(order.proposedCents ?? order.originalCents)}</p>
-        {order.state !== "processing" && <p className="text-xs text-muted-foreground">{order.dueDate ? `Pagamento entro il ${shortDay(order.dueDate)}` : "Pagamento alla consegna"}</p>}
+        {order.state !== "processing" && order.state !== "cancelled" && <p className="text-xs text-muted-foreground">{order.dueDate ? `Pagamento entro il ${shortDay(order.dueDate)}` : "Pagamento alla consegna"}</p>}
         {family && order.state === "requote" && <Button size="sm" disabled={mutation.isPending}
           onClick={() => mutation.mutate({id:order.id,data:{action:"confirm",amountCents:order.proposedCents,dueDate:order.dueDate}})}>Conferma nuovo totale</Button>}
+        {order.changeStatus && order.state !== "cancelled" && <div className="space-y-2">
+          <Badge variant={order.changeStatus === "pending" ? "secondary" : "outline"}>
+            {order.changeKind === "return" ? "Reso" : "Annullamento"} · {order.changeStatus === "pending" ? "In attesa della Segreteria" : order.changeStatus === "approved" ? "Approvato" : "Respinto"}
+          </Badge>
+          {order.changeReason && <p className="break-words text-sm text-muted-foreground">{order.changeReason}</p>}
+          {order.changeKind === "return" && order.changeStatus === "approved" && <p className="text-sm text-muted-foreground">
+            La restituzione del capo e l’eventuale rimborso si concordano con la Segreteria.
+          </p>}
+          {canReview && order.changeStatus === "pending" && <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate({ id:order.id, data:{ action:"approve-request", requestKind:order.changeKind } })}>
+              {order.changeKind === "return" ? "Accetta reso" : "Approva annullamento"}
+            </Button>
+            <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ id:order.id, data:{ action:"reject-request", requestKind:order.changeKind } })}>Respingi richiesta</Button>
+          </div>}
+        </div>}
+        {family && (order.state === "processing" || order.state === "requote") && <Button size="sm" variant="outline" disabled={mutation.isPending}
+          onClick={() => {
+            if (window.confirm("Vuoi annullare questo ordine Kit?")) mutation.mutate({ id:order.id, data:{ action:"cancel" } });
+          }}>Annulla ordine</Button>}
+        {family && (order.canRequestReturn || order.canRequestCancel) && (requestOrderId === order.id
+          ? <form className="space-y-2" onSubmit={event => {
+            event.preventDefault();
+            mutation.mutate({ id:order.id, data:{ action:order.canRequestReturn ? "request-return" : "request-cancel", reason } });
+          }}>
+            <label className="block space-y-1 text-sm">
+              <span>{order.canRequestReturn ? "Motivo del reso" : "Motivo dell’annullamento (facoltativo)"}</span>
+              <Input value={reason} onChange={event => setReason(event.target.value)} maxLength={500} required={order.canRequestReturn} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={mutation.isPending || (order.canRequestReturn && !reason.trim())}>Invia richiesta</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setRequestOrderId(null)}>Chiudi</Button>
+            </div>
+          </form>
+          : <Button size="sm" variant="outline" disabled={mutation.isPending}
+            onClick={() => { setReason(""); setRequestOrderId(order.id); }}>
+            {order.canRequestReturn ? "Chiedi un reso" : "Chiedi l’annullamento"}
+          </Button>)}
         {canReview && (order.state === "processing" || order.state === "requote") && <StaffReview key={`${order.state}-${order.proposedCents}-${order.dueDate}`} order={order} disabled={mutation.isPending}
           save={(amountCents,dueDate) => mutation.mutate({id:order.id,data:{action:"review",amountCents,dueDate}})} />}
         {view === "warehouse" && (order.state === "accepted" || order.state === "ready") && <p className="text-sm text-muted-foreground">
           {order.canRestore ? "Richiesta di magazzino da collegare." : order.canOrder ? "Ci sono pezzi da riordinare." : order.canReceive ? "In attesa di arrivo dal fornitore." : order.state === "ready" ? "Da consegnare al ritiro." : order.canPrepare ? "Articolo disponibile, da preparare per il ritiro." : "Verifica le righe della richiesta di magazzino."}
           {!canPrepare && " La Segreteria o il Magazziniere possono aggiornare lo stato."}
         </p>}
-        {canPrepare && order.canRestore && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"restore"}})}>Collega al magazzino</Button>}
-        {canPrepare && order.canOrder && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"ordered"}})}>Registra riordino al fornitore</Button>}
-        {canPrepare && order.canReceive && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"arrived"}})}>Registra arrivo</Button>}
+        {canPrepare && order.state !== "cancelled" && order.changeStatus !== "pending" && order.canRestore && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"restore"}})}>Collega al magazzino</Button>}
+        {canPrepare && order.state !== "cancelled" && order.changeStatus !== "pending" && order.canOrder && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"ordered"}})}>Registra riordino al fornitore</Button>}
+        {canPrepare && order.state !== "cancelled" && order.changeStatus !== "pending" && order.canReceive && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({id:order.id,data:{action:"arrived"}})}>Registra arrivo</Button>}
         {canPrepare && order.canPrepare && <Button size="sm" disabled={mutation.isPending}
           onClick={() => mutation.mutate({id:order.id,data:{action:order.state === "ready" ? "deliver" : "ready"}})}>
           {order.state === "ready" ? "Segna come consegnato" : "Pronto per il ritiro"}

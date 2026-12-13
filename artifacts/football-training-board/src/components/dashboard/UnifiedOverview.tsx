@@ -197,6 +197,7 @@ export function UnifiedOverview({
 }) {
   const kitOrders = useFamilyKitOrders(false, role === "secretary");
   const newKitOrders = kitOrders.data?.filter(order => order.state === "processing") ?? [];
+  const kitChanges = kitOrders.data?.filter(order => order.changeStatus === "pending").length ?? 0;
   const waitingKitOrders = kitOrders.data?.filter(order => order.state === "requote").length ?? 0;
   const [restoredAlerts] = useState<AlertListState | undefined>(() => window.history.state?.playerAlerts);
   const [alertFilter, setAlertFilter] = useState<AlertFilter | null>(restoredAlerts?.filter ?? null);
@@ -571,7 +572,7 @@ export function UnifiedOverview({
               </>
             )}
           </Panel>
-          {role === "secretary" && <Panel title="Ordini Kit dalle famiglie" icon={Package} attention={newKitOrders.length ? "warning" : undefined}
+          {role === "secretary" && <Panel title="Ordini Kit dalle famiglie" icon={Package} attention={newKitOrders.length || kitChanges ? "warning" : undefined}
             href="/secretary/payments?kitOrders=1" link="Gestisci ordini">
             {kitOrders.isError ? <p role="status" className="text-sm text-muted-foreground">Richieste non disponibili.</p>
               : kitOrders.isPending ? <p role="status" className="text-sm text-muted-foreground">Caricamento ordini…</p>
@@ -580,6 +581,7 @@ export function UnifiedOverview({
                   {!!newKitOrders.length && <ul className="space-y-1 text-xs text-muted-foreground">
                     {newKitOrders.slice(0, 3).map(order => <li key={order.id} className="break-words">{order.player} · {order.name}{order.size && ` · ${order.size}`}</li>)}
                   </ul>}
+                  {kitChanges > 0 && <p><strong className="tabular-nums">{kitChanges}</strong> {kitChanges === 1 ? "richiesta di annullamento o reso" : "richieste di annullamento o reso"}</p>}
                   {waitingKitOrders > 0 && <p className="text-muted-foreground">{waitingKitOrders} in attesa di conferma della famiglia</p>}
                 </div>}
           </Panel>}
