@@ -398,15 +398,23 @@ details[open] > summary > [data-disclosure-indicator] { transform: rotate(180deg
   }
 }
 
-/* Keep the message steady and animate only the alert outline. */
-:where([role="alert"], [data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
+/* Tint active notices while keeping their content steady. */
+:where([role="alert"], [data-attention="danger"], [data-attention="warning"]) {
   --attention-color: #dc2626;
+}
+
+:where([role="alert"], [data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
   outline: 2px solid var(--attention-color);
   outline-offset: -2px;
 }
 
-:where([data-attention="warning"]):not(:focus-visible) {
+:where([data-attention="warning"]) {
   --attention-color: #b45309;
+}
+
+:where([data-attention="danger"], [data-attention="warning"]) {
+  --attention-tint: color-mix(in srgb, var(--attention-color) 12%, transparent);
+  background-image: linear-gradient(var(--attention-tint), var(--attention-tint));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -415,6 +423,10 @@ details[open] > summary > [data-disclosure-indicator] { transform: rotate(180deg
     animation-duration: 2s;
     animation-timing-function: ease-in-out;
     animation-iteration-count: 3;
+  }
+
+  :where([data-attention="danger"], [data-attention="warning"]):not(:focus-visible) {
+    animation-iteration-count: infinite;
   }
 }
 
