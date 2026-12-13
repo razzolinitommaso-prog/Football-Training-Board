@@ -1,3 +1,4 @@
+import { PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED } from "../lib/player-request-notifications";
 import { ensureTrainingCalendarOverridesTable } from "../lib/training-calendar-storage";
 import { Router, type IRouter } from "express";
 import { and, eq, sql } from "drizzle-orm";
@@ -163,7 +164,7 @@ router.post("/player-event-requests", requireAuth, async (req, res) => {
     `));
     if (!created) return { code: 409, error: "Esiste già una richiesta per questo impegno." };
     await tx.insert(clubNotificationsTable).values({
-      clubId, type:"calendar", title:"Richiesta giocatore da approvare",
+      clubId, type:"calendar", title:PLAYER_REQUEST_PENDING,
       message:`${event.player.firstName} ${event.player.lastName} · ${event.title} · ${event.day}. Apri Richieste giocatori nel cruscotto.`,
       targetAudience:"roles", targetRoles:reviewers, createdByUserId:userId,
     });
@@ -209,8 +210,8 @@ router.patch("/player-event-requests/:id", requireAuth, async (req, res) => {
     `);
     const recipients = [...new Set([row.requesterId, ...await coaches(tx, clubId, row.primaryTeamId)])];
     await tx.insert(clubNotificationsTable).values({
-      clubId, type:"calendar", createdByUserId:userId, targetAudience:"users", targetUserIds:recipients,
-      title: state === "approved" ? "Richiesta giocatore approvata" : "Richiesta giocatore non approvata",
+      clubId, type:"calendar", createdByUserId:userId, targetAudience:"users", targetUserIds:recipients, targetRoles:["coach"],
+      title: state === "approved" ? PLAYER_REQUEST_APPROVED : PLAYER_REQUEST_REJECTED,
       message: event ? `${event.player.firstName} ${event.player.lastName} · ${event.title} · ${event.day}` : "Consulta lo storico delle richieste giocatori nel cruscotto.",
     });
     return { code: 200, state };

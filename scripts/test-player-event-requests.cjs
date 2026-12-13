@@ -5,6 +5,8 @@ module.exports = async ({ pg, base, call }) => {
   const primary = { "x-role": "coach", "x-user": "1" };
   const supplemental = { "x-role": "coach", "x-user": "2" };
   const reviewer = { "x-role": "technical_director", "x-user": "1" };
+  const requesterAsDt = { ...reviewer, "x-user": "2" };
+  const titles = async headers => (await call("/club/notifications", headers)).data.map(row => row.title);
   const send = async (path, method, headers, body) => {
     const response = await fetch(base + path, { method, headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return { status: response.status, text: await response.text() };
@@ -29,12 +31,21 @@ module.exports = async ({ pg, base, call }) => {
   assert.equal((await send(request, "POST", primary, { kind:"match", eventId:9102, playerId:101 })).status, 409);
   const created = await send(request, "POST", supplemental, { kind:"match", eventId:9102, playerId:101 });
   assert.equal(created.status, 201, created.text);
+  assert.ok((await titles(reviewer)).includes("Richiesta giocatore da approvare"));
+  const ownRequestAsDt = (await call("/club/notifications", requesterAsDt)).data.find(row => row.title === "Richiesta giocatore da approvare");
+  assert.equal(ownRequestAsDt?.isSent, false);
+  assert.equal((await send(request + "/" + JSON.parse(created.text).id, "PATCH", requesterAsDt, { state:"approved" })).status, 409);
+  assert.ok(!(await titles(supplemental)).includes("Richiesta giocatore da approvare"));
   const id = JSON.parse(created.text).id;
   assert.equal((await send(request + "/" + id, "PATCH", supplemental, { state:"approved" })).status, 403);
   const path = "/matches/9101/player-event-context";
   assert.deepEqual((await call(path, primary)).data, []);
   const approved = await send(request + "/" + id, "PATCH", reviewer, { state:"approved" });
   assert.equal(approved.status, 200, approved.text);
+  assert.ok((await titles(supplemental)).includes("Richiesta giocatore approvata"));
+  assert.ok(!(await titles(reviewer)).includes("Richiesta giocatore approvata"));
+  const outcomeAsPrimaryCoach = (await call("/club/notifications", primary)).data.find(row => row.title === "Richiesta giocatore approvata");
+  assert.equal(outcomeAsPrimaryCoach?.isSent, false);
   assert.equal((await call(path, primary)).data[0]?.blocked, true);
   assert.equal((await call("/matches/9103/player-event-context", primary)).data[0]?.blocked, false);
   assert.deepEqual((await call(request, {...reviewer,"x-club":"2"})).data, []);

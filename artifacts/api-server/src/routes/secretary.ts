@@ -1,3 +1,4 @@
+import { isPlayerRequestNotification, PLAYER_REQUEST_PENDING } from "../lib/player-request-notifications";
 import { isForecastPlayer, standaloneAnnualBalance, standaloneQuoteRows, registrationAnnualAdjustment } from "@workspace/api-zod";
 import { supplementalTrainingTeam } from "../lib/training-roster-policy";
 import { parseDocumentUpload } from "../lib/document-upload";
@@ -67,7 +68,6 @@ function notificationVisibleToUser(
   userId: number,
   role?: string | null,
 ) {
-  if (notification.createdByUserId === userId) return true;
   const normalizedRole = normalizeSessionRole(role);
   const row = notification as typeof notification & { targetAudience?: string | null; targetRoles?: unknown; targetUserIds?: unknown };
   const targetUserIds = Array.isArray(row.targetUserIds)
@@ -77,6 +77,12 @@ function notificationVisibleToUser(
     ? row.targetRoles.map((item: unknown) => normalizeSessionRole(String(item)))
     : [];
 
+  if (isPlayerRequestNotification(notification.type, notification.title)) {
+    if (notification.title === PLAYER_REQUEST_PENDING) return targetRoles.includes(normalizedRole);
+    return normalizedRole === "coach" && targetUserIds.includes(userId);
+  }
+
+  if (notification.createdByUserId === userId) return true;
   if (targetUserIds.length > 0) return targetUserIds.includes(userId);
   if (targetRoles.length > 0) return targetRoles.includes(normalizedRole);
   if (row.targetAudience === "staff") return STAFF_NOTIFICATION_ROLES.has(normalizedRole);
@@ -1634,7 +1640,7 @@ router.get("/club/notifications", requireAuth, async (req, res) => {
       ...n,
       isRead: stateByNotificationId.has(n.id),
       isTrashed: stateByNotificationId.get(n.id)?.isTrashed ?? false,
-      isSent: n.createdByUserId === userId,
+      isSent: n.createdByUserId === userId && !isPlayerRequestNotification(n.type, n.title),
     }));
   res.json(result);
 });

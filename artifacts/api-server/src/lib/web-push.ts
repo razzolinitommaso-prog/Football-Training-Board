@@ -1,3 +1,4 @@
+import { PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED } from "./player-request-notifications";
 import { ensureAvailabilityWorkflow } from "./availability-workflow";
 import { scheduleAvailabilityReminders } from "./availability-reminders";
 import { ensureParentTrainingAvailabilityTable } from "./training-availability";
@@ -73,10 +74,13 @@ async function deliverPending() {
           FROM club_notifications n
           WHERE d.role <> 'parent' AND n.club_id = d.club_id AND n.created_at >= d.enabled_at
             AND n.created_at >= now() - interval '24 hours'
-            AND n.created_by_user_id IS DISTINCT FROM d.user_id
+            AND (n.created_by_user_id IS DISTINCT FROM d.user_id OR (n.type='calendar' AND n.title = ANY($1::text[])))
             AND EXISTS (SELECT 1 FROM club_memberships m WHERE m.club_id=d.club_id AND m.user_id=d.user_id AND m.role=d.role)
             AND NOT EXISTS (SELECT 1 FROM member_dismissals m WHERE m.club_id=d.club_id AND m.user_id=d.user_id AND m.role=d.role AND m.effective_date<=CURRENT_DATE)
             AND CASE
+              WHEN n.type='calendar' AND n.title = ($1::text[])[1] THEN n.target_roles ? d.role
+              WHEN n.type='calendar' AND n.title = ANY($1::text[]) THEN
+                d.role='coach' AND n.target_user_ids @> to_jsonb(ARRAY[d.user_id])
               WHEN jsonb_array_length(n.target_user_ids)>0 THEN n.target_user_ids @> to_jsonb(ARRAY[d.user_id])
               WHEN jsonb_array_length(n.target_roles)>0 THEN n.target_roles ? d.role
               WHEN n.target_audience='staff' THEN d.role IN ('admin','presidente','director','sporting_director','secretary','technical_director','coach','fitness_coach','athletic_director')
@@ -152,7 +156,7 @@ async function deliverPending() {
         )
         ORDER BY next.created_at, d.id
         LIMIT 100
-      `);
+      `, [[PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED]]);
       for (let offset = 0; offset < rows.length; offset += 10) {
         await Promise.all(rows.slice(offset, offset + 10).map(async row => {
           try {
