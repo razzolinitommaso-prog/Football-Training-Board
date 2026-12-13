@@ -12,13 +12,25 @@ const compatibilityMessages = {
 
 type PushState = { enabled: boolean; publicKey: string; registration: ServiceWorkerRegistration; subscription: PushSubscription | null };
 
-export function PushNotificationSettings({ scope, settings }: { scope: string; settings: boolean }) {
+async function preparePushWorker() {
+  const registration = await navigator.serviceWorker.register("/ftb-push-worker.js", { updateViaCache: "none" });
+  if (typeof registration.pushManager?.subscribe !== "function") return null;
+  const deadline = Date.now() + 8000;
+  while (registration.active?.state !== "activated") {
+    if (Date.now() >= deadline) throw new Error("Il servizio notifiche non si è avviato.");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return registration;
+}
+
+export function PushNotificationSettings({ scope, settings, dashboard }: { scope: string; settings: boolean; dashboard: boolean }) {
   const [config, setConfig] = useState<PushState>();
   const [dismissed, setDismissed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [missingPushManager, setMissingPushManager] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
+  const [attempt, setAttempt] = useState(0);
   const promptKey = `ftb-web-push-later:${scope}`;
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -35,21 +47,20 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
     if (contextIssue || (appleMobile && !standalone)) return;
     setDismissed(localStorage.getItem(promptKey) === "1");
     setPermission(pushPermission());
-    void navigator.serviceWorker.register("/ftb-push-worker.js", { updateViaCache: "none" })
-      .then(() => navigator.serviceWorker.ready).then(async registration => {
+    void preparePushWorker().then(async registration => {
       if (!current) return;
-      if (typeof registration.pushManager?.subscribe !== "function") {
+      if (!registration) {
         setMissingPushManager(true);
         return;
       }
       const [result, subscription] = await Promise.all([pushApi(deviceId(), "GET"), registration.pushManager.getSubscription()]);
       if (!result) return;
       if (current) setConfig({ ...result, enabled: result.enabled && !!subscription, registration, subscription });
-    }).catch(() => {
-      if (current) setError("Impostazioni notifiche momentaneamente non disponibili.");
+    }).catch(error => {
+      if (current) setError(error instanceof Error ? error.message : "Impostazioni notifiche momentaneamente non disponibili.");
     });
     return () => { current = false; };
-  }, [appleMobile, contextIssue, promptKey, standalone]);
+  }, [appleMobile, attempt, contextIssue, promptKey, standalone]);
 
   async function activate() {
     if (!config || busy) return;
@@ -80,7 +91,8 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
     finally { setPermission(pushPermission()); setBusy(false); }
   }
 
-  if (!settings && (!config || config.enabled || dismissed || permission === "denied")) return null;
+  const active = Boolean(config?.enabled && permission !== "denied");
+  if (!settings && !dashboard && (!config || active || dismissed || permission === "denied")) return null;
 
   return (
     <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
@@ -102,12 +114,13 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
           {config.enabled
             ? <Button size="sm" variant="outline" disabled={busy} onClick={disable}>Disattiva</Button>
             : <Button size="sm" disabled={busy} onClick={activate}>Attiva notifiche</Button>}
-          {!settings && <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+          {!settings && !active && !dismissed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
             localStorage.setItem(promptKey, "1");
             setDismissed(true);
           }}>Non ora</Button>}
         </div>
       )}
+      {!config && error && <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>Riprova</Button>}
     </section>
   );
 }

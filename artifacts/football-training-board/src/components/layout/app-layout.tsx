@@ -508,6 +508,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             >
               {user && activeClub && !isTacticalBoardRoute && (
                 <PushNotificationSettings scope={`${activeClub.id}:${user.id}:${role}`}
+                  dashboard={location === "/parent-dashboard" || location === "/dashboard" || location.endsWith("/dashboard")}
                   settings={location === "/profilo" || location === "/parent/notifications"} />
               )}
               {role && role !== "parent" && role !== "superadmin" && location !== "/disponibilita" && !isTacticalBoardRoute && (
