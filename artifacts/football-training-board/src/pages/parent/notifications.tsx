@@ -113,6 +113,8 @@ export default function ParentNotifications() {
                   </span>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">{notif.message}</p>
+                {["availability_training","availability_match"].includes(notif.type) && <Link className="mt-1 inline-block text-sm text-primary underline"
+                  href="/parent/attendance">Apri disponibilità</Link>}
               </div>
               {!notif.isRead && <div className="w-2 h-2 rounded-full bg-primary mt-1 shrink-0" />}
             </div>

@@ -1,4 +1,4 @@
-import { ensureTrainingCalendarOverridesTable } from "./training-calendar-overrides";
+import { ensureTrainingCalendarOverridesTable } from "../lib/training-calendar-storage";
 import { Router, type IRouter } from "express";
 import { and, eq, sql } from "drizzle-orm";
 import { db, teamsTable, playersTable, matchesTable, trainingSessionsTable, trainingAttendancesTable, teamStaffAssignmentsTable, clubNotificationsTable } from "@workspace/db";

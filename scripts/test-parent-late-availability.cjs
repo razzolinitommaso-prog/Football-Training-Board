@@ -1,30 +1,95 @@
-const assert=require('node:assert/strict');
-module.exports=async({pg,base,call})=>{
-  const RealDate=Date;let clock=RealDate.parse('2026-11-27T12:00:00Z');
+const assert=require("node:assert/strict");
+module.exports=async({pg,base,call,routes})=>{
+  const RealDate=Date;let clock=RealDate.parse("2090-11-27T12:00:00Z");
   global.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}};
-  try{
-    await pg.exec("INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition) VALUES(9001,1,11,'Test avversario','2026-11-28T15:00:00Z','home','Campionato'),(9002,1,11,'Passata','2026-11-26T15:00:00Z','home','Campionato'),(9003,1,12,'Altra squadra','2026-11-28T15:00:00Z','home','Campionato'); INSERT INTO call_ups(id,match_id,player_id,status) VALUES(9001,9001,101,'called');");
-    const list=await call('/parent/matches');assert.equal(list.status,200,JSON.stringify(list));
-    const match=list.data.find(m=>m.id===9001);assert.equal(match.parentAvailabilityLocked,true);assert.equal(match.parentAvailabilityCanWithdraw,true);assert.equal(match.parentAvailabilityCanEdit,true);
-    assert.equal(match.parentAvailabilityDeadline,'2026-11-25T22:59:59.999Z');
-    const patch=async(id,body,headers={},child=101)=>{const r=await fetch(`${base}/parent/availability/${id}/${child}`,{method:'PATCH',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)});return{status:r.status,data:await r.json()};};
-    assert.equal((await patch(9001,{status:'pending'})).status,409);
-    assert.equal((await patch(9001,{status:'unavailable'})).status,400);
-    assert.equal((await patch(9001,{status:'unavailable',reason:'other'})).status,400);
-    assert.equal((await patch(9001,{status:'unavailable',reason:'illness'},{},102)).status,403);
-    assert.equal((await patch(9001,{status:'unavailable',reason:'illness'},{'x-club':'2'})).status,403);
-    assert.equal((await patch(9003,{status:'unavailable',reason:'illness'})).status,403);
-    let r=await patch(9001,{status:'unavailable',reason:'illness'});assert.equal(r.status,200,JSON.stringify(r));assert.equal(r.data.status,'called');assert.equal(r.data.parentAvailabilityStatus,'unavailable');
-    const notifications=(await pg.query("SELECT * FROM club_notifications WHERE title='Disponibilità ritirata dopo la scadenza'")).rows;assert.equal(notifications.length,1);assert.deepEqual(notifications[0].target_user_ids,[1]);assert.equal(notifications[0].club_id,1);
-    r=await patch(9001,{status:'unavailable',reason:'illness'});assert.equal(r.status,200,JSON.stringify(r));
-    assert.equal((await pg.query("SELECT count(*)::int AS n FROM club_notifications")).rows[0].n,1,'repeat does not send duplicate notification');
-    assert.equal((await patch(9002,{status:'unavailable',reason:'illness'})).status,409);
-    clock=RealDate.parse('2026-11-25T23:30:00Z');
-    r=await patch(9001,{status:'available'});assert.equal(r.status,200,JSON.stringify(r));assert.equal(r.data.parentAvailabilityStatus,'available');assert.equal(r.data.parentAvailabilityReason,null);assert.equal(r.data.parentAvailabilityNotes,null);assert.equal(r.data.status,'called');
-    assert.equal((await pg.query("SELECT count(*)::int AS n FROM club_notifications WHERE title='Disponibilità confermata dopo la scadenza'")).rows[0].n,1);
-    assert.equal((await patch(9001,{status:'available'})).status,200);assert.equal((await pg.query("SELECT count(*)::int AS n FROM club_notifications")).rows[0].n,2,'same positive reply is not notified twice');
-    clock=RealDate.parse('2026-11-27T12:00:00Z');assert.equal((await patch(9002,{status:'available'})).status,409,'positive reply also locks at kickoff');
-    clock=RealDate.parse('2026-11-25T21:30:00Z');assert.equal((await patch(9001,{status:'available'})).status,200,'before deadline remains editable');
-    console.log('PASS late parent changes both directions: expired deadline, Italian timezone, reason, retained coach callup, staff notification once, child/club/team isolation, kickoff lock and ordinary replies.');
-  }finally{global.Date=RealDate;}
+  try {
+    await pg.exec("INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition) VALUES(9001,1,11,'Test avversario','2090-11-28T15:00:00Z','home','Campionato'),(9002,1,11,'Passata','2090-11-26T15:00:00Z','home','Campionato'),(9003,1,12,'Altra squadra','2090-11-28T15:00:00Z','home','Campionato'); INSERT INTO call_ups(id,match_id,player_id,status) VALUES(9001,9001,101,'called');");
+    const patch=async(id,body,headers={},child=101)=>{const r=await fetch(`${base}/parent/availability/${id}/${child}`,{method:"PATCH",headers:{"content-type":"application/json",...headers},body:JSON.stringify(body)});return{status:r.status,data:await r.json()};};
+    const list=await call("/parent/matches");
+    assert.equal(list.status,200,JSON.stringify(list));
+    const match=list.data.find(m=>m.id===9001);
+    assert.equal(match.parentAvailabilityLocked,true);
+    assert.equal(match.parentAvailabilityCanEdit,true);
+    assert.equal(match.parentAvailabilityDeadline,"2090-11-21T22:59:59.999Z");
+    assert.equal((await patch(9001,{status:"unavailable",reason:"illness"},{},102)).status,403);
+    assert.equal((await patch(9001,{status:"unavailable",reason:"illness"},{"x-club":"2"})).status,403);
+    assert.equal((await patch(9003,{status:"unavailable",reason:"illness"})).status,403);
+    assert.equal((await patch(9002,{status:"available"})).status,409);
+    assert.equal((await patch(9001,{status:"available"})).status,409);
+    assert.equal((await patch(9001,{status:"unavailable",reason:"illness"})).status,409);
+    const request={action:"unlock",unlockReason:"Imprevisto familiare"};
+    for(let i=0;i<2;i++){
+      const saved=await patch(9001,request);assert.equal(saved.status,200,JSON.stringify(saved));
+      assert.equal(saved.data.availabilityUnlock,"pending");
+    }
+    assert.equal((await pg.query("SELECT count(*)::int AS n FROM availability_requests WHERE state='pending'")).rows[0].n,1);
+    assert.equal((await pg.query("SELECT parent_availability_status FROM call_ups WHERE id=9001")).rows[0].parent_availability_status,null);
+    await pg.exec("INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(3,1,1,'technical_director','{scuola_calcio}')");
+    const [{id:unlockId}]=(await pg.query("SELECT id FROM availability_requests WHERE event_key='9001'")).rows;
+    const workflow=async(route,method="GET",body,headers={})=>{
+      const response=await fetch(`${base}/availability-workflow${route}`,{method,headers:{"content-type":"application/json","x-role":"technical_director",...headers},body:body?JSON.stringify(body):undefined});
+      const raw=await response.text();let data=raw;try{data=JSON.parse(raw);}catch{}return {status:response.status,data};
+    };
+    assert.equal((await workflow(`/request/${unlockId}`,"PATCH",{decision:"approved"},{"x-role":"coach"})).status,403);
+    const approved=await workflow(`/request/${unlockId}`,"PATCH",{decision:"approved"});
+    assert.equal(approved.status,200,JSON.stringify(approved));
+    const reply=await patch(9001,{status:"unavailable",reason:"illness"});
+    assert.equal(reply.status,200,JSON.stringify(reply));
+    assert.equal(reply.data.status,"called");
+    assert.equal(reply.data.parentAvailabilityStatus,"unavailable");
+    assert.equal((await patch(9001,{status:"available"})).status,409);
+    clock=RealDate.parse("2090-11-21T21:30:00Z");
+    assert.equal((await patch(9001,{status:"available"})).status,200);
+    global.Date=RealDate;
+    await pg.exec(`
+      CREATE SEQUENCE availability_staff_notices;
+      ALTER TABLE club_notifications ALTER COLUMN id SET DEFAULT nextval('availability_staff_notices'), ALTER COLUMN created_at SET DEFAULT now();
+      INSERT INTO users(id,first_name,last_name) VALUES(3,'Coach','Assigned'),(4,'Staff','Collaborator');
+      INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(4,1,3,'coach','{scuola_calcio}'),(5,1,4,'collaborator','{scuola_calcio}');
+      INSERT INTO team_staff_assignments(id,club_id,user_id,team_id,role) VALUES(2,1,3,11,'primo_allenatore'),(3,1,4,11,'collaboratore');
+      INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,is_postponed,reschedule_tbd)
+        VALUES(9004,1,11,'Gara membro',now()+interval '3 days','home','Campionato',false,false);
+    `);
+    const coach={"x-role":"coach","x-user":"3"};
+    const memberReply=(body)=>workflow("/reply","PATCH",{key:"match:9004",...body},coach);
+    const noReply=await memberReply({status:"available"});assert.equal(noReply.status,409,JSON.stringify(noReply));
+    const withdrawal=await memberReply({action:"unlock",status:"unavailable",reason:"Impegno di lavoro"});
+    assert.equal(withdrawal.status,200,JSON.stringify(withdrawal));
+    assert.equal((await workflow(`/request/${withdrawal.data.id}`,"PATCH",{decision:"approved"})).status,200);
+    assert.equal((await memberReply({status:"unavailable",reason:"Impegno di lavoro"})).status,200);
+    const [cover]=(await pg.query("SELECT * FROM member_event_cover WHERE event_key='match:9004'")).rows;
+    assert.equal(cover.state,"pending");assert.equal(cover.candidate_id,4);
+    assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"accept"},coach)).status,409);
+    assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"accept"},{"x-role":"collaborator","x-user":"4"})).status,200);
+    assert.equal((await memberReply({status:"available"})).status,200);
+    assert.equal((await pg.query("SELECT state FROM member_event_cover WHERE id=$1",[cover.id])).rows[0].state,"closed");
+    await pg.exec(`
+      DELETE FROM team_staff_assignments WHERE id=3;
+      INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,is_postponed,reschedule_tbd)
+        VALUES(9005,1,11,'Gara senza collaboratore',now()+interval '20 days','home','Campionato',false,false);
+    `);
+    const unavailable=await workflow("/reply","PATCH",{key:"match:9005",status:"unavailable",reason:"Impegno di lavoro"},coach);
+    assert.equal(unavailable.status,200,JSON.stringify(unavailable));
+    const [vacancy]=(await pg.query("SELECT * FROM member_event_cover WHERE event_key='match:9005'")).rows;
+    assert.equal(vacancy.state,"open");
+    assert.equal((await workflow(`/cover/${vacancy.id}`,"PATCH",{action:"assign",candidateId:4})).status,200);
+    assert.equal((await workflow(`/cover/${vacancy.id}`,"PATCH",{action:"decline"},{"x-role":"collaborator","x-user":"4"})).status,200);
+    assert.equal((await pg.query("SELECT state FROM member_event_cover WHERE id=$1",[vacancy.id])).rows[0].state,"open");
+    await routes.ensureParentFamilyLinks();
+    await routes.ensureParentTrainingAvailabilityTable();
+    await pg.exec(`
+      CREATE TABLE web_push_devices(club_id int,user_id int,role text,delegate_id int,access_version text);
+      INSERT INTO player_parent_delegates(id,club_id,player_id,is_active) VALUES(20,1,101,true);
+      INSERT INTO web_push_devices VALUES(1,NULL,'parent',20,NULL),(1,3,'coach',NULL,NULL);
+      INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,is_postponed,reschedule_tbd)
+        VALUES(9006,1,11,'Promemoria',now()+interval '1 day','home','Campionato',false,false);
+    `);
+    await routes.scheduleAvailabilityReminders();
+    await routes.scheduleAvailabilityReminders();
+    assert.equal((await pg.query("SELECT count(*)::int AS n FROM availability_family_notices WHERE dedupe_key LIKE 'match:9006:%'")).rows[0].n,1);
+    assert.equal((await pg.query("SELECT count(*)::int AS n FROM availability_member_reminders WHERE reminder_key LIKE 'match:9006:%'")).rows[0].n,1);
+    console.log("PASS pending availability reminders: parent and member targeting, no duplicate on rerun.");
+    console.log("PASS member: 15-day lock, automatic collaborator, manual replacement, confirmation, refusal and direct return to available.");
+    console.log("PASS parent match: seven-day cutoff, isolation, pending request, single-use approval and unchanged coach call-up.");
+  } finally {global.Date=RealDate;}
 };

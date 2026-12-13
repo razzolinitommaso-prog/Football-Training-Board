@@ -1,3 +1,4 @@
+import AvailabilityWorkflow from "@/pages/availability-workflow";
 import MatchDocumentsPage from "@/pages/secretary/match-documents";
 import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { FITNESS_RESULTS_ROLES } from "@workspace/api-zod";
@@ -114,6 +115,7 @@ function ProtectedAppRoutes() {
         <Route path="/prima-squadra/dashboard">
           <ProtectedRoute allowedRoles={unifiedStaffRoles}><Dashboard sectionOverride="prima_squadra" /></ProtectedRoute>
         </Route>
+        <Route path="/disponibilita"><ProtectedRoute><AvailabilityWorkflow /></ProtectedRoute></Route>
         <Route path="/dashboard">
           <ProtectedRoute>{role === "parent" ? <Redirect to="/parent-dashboard"/> : <Dashboard />}</ProtectedRoute>
         </Route>

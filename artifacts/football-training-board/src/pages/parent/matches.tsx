@@ -1,3 +1,4 @@
+import { AvailabilityUnlock } from "@/components/availability-unlock";
 import {upcomingFirst, isUpcomingMatch} from "@/lib/match-presentation";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
 import { useState, useEffect } from "react";
@@ -45,13 +46,14 @@ function fmtDeadline(d?: string | null) {
   return new Date(d).toLocaleDateString("it-IT", { weekday: "short", day: "2-digit", month: "short" });
 }
 
-function MatchAvailability({ match, onUpdated }: { match: any; onUpdated: (next: any) => void }) {
+export function MatchAvailability({ match, onUpdated }: { match: any; onUpdated: (next: any) => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [reason, setReason] = useState(match.parentAvailability?.reason ?? "illness");
   const [notes, setNotes] = useState(match.parentAvailability?.notes ?? "");
-  const locked = match.parentAvailabilityLocked === true;
-  const canEditAfterDeadline = locked && match.parentAvailabilityCanEdit === true;
+  const [unlock,setUnlock] = useState<string|null>(null);
+  const unlockState = unlock === "used" ? "used" : match.availabilityUnlock === "approved" ? "approved" : unlock ?? match.availabilityUnlock;
+  const locked = match.parentAvailabilityLocked === true || unlock === "used";
   const [success, setSuccess] = useState("");
 
   useEffect(() => {
@@ -62,7 +64,7 @@ function MatchAvailability({ match, onUpdated }: { match: any; onUpdated: (next:
   async function save(status: "available" | "unavailable") {
     setError("");
     setSuccess("");
-    if (locked && !canEditAfterDeadline) return;
+    if (locked || !match.parentAvailabilityCanEdit) return;
     setSaving(true);
     try {
       const updated = await apiFetch(`/parent/availability/${match.id}/${match.parentPlayerId}`, {
@@ -80,6 +82,7 @@ function MatchAvailability({ match, onUpdated }: { match: any; onUpdated: (next:
         notes: updated.parentAvailabilityNotes ?? null,
         updatedAt: updated.parentAvailabilityUpdatedAt ?? null,
       });
+      if (unlockState === "approved") setUnlock("used");
       setSuccess(status === "unavailable" ? "Indisponibilità registrata. La risposta è aggiornata anche per lo staff." : "Disponibilità registrata.");
     } catch (err: any) {
       setError(err?.message ?? "Impossibile salvare la disponibilita.");
@@ -96,9 +99,9 @@ function MatchAvailability({ match, onUpdated }: { match: any; onUpdated: (next:
         </Badge>
         <span className="text-[11px] text-muted-foreground">
           {locked ? (
-            <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" /> {canEditAfterDeadline ? "Termine scaduto · modifiche consentite" : "Termine scaduto"}</span>
+            <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" /> Termine scaduto</span>
           ) : (
-            <>Modificabile fino a {fmtDeadline(match.parentAvailabilityDeadline)}</>
+            <>{unlockState === "approved" ? "Modifica straordinaria autorizzata" : `Modificabile fino a ${fmtDeadline(match.parentAvailabilityDeadline)}`}</>
           )}
         </span>
       </div>
@@ -110,8 +113,14 @@ function MatchAvailability({ match, onUpdated }: { match: any; onUpdated: (next:
         </p>
       )}
 
-      {canEditAfterDeadline && <p className="text-xs text-muted-foreground">Fino all’inizio della partita puoi cambiare la risposta in entrambe le direzioni. Le modifiche dopo la scadenza vengono segnalate allo staff. La convocazione resta una scelta del mister.</p>}
-      {(!locked || canEditAfterDeadline) && (
+      {locked && match.parentAvailabilityCanEdit && <AvailabilityUnlock state={unlockState} submit={async unlockReason=>{
+        const result = await apiFetch(`/parent/availability/${match.id}/${match.parentPlayerId}`,{
+          method:"PATCH",body:JSON.stringify({action:"unlock",unlockReason}),
+        });
+        setUnlock(result.availabilityUnlock);
+      }}/>}
+      {success && locked && <p role="status" className="text-sm text-primary">{success}</p>}
+      {!locked && match.parentAvailabilityCanEdit && (
         <div className="space-y-2">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
             <Select value={reason} onValueChange={setReason}>

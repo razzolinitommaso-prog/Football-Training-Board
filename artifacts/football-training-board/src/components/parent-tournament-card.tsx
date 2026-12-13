@@ -1,3 +1,4 @@
+import { AvailabilityUnlock } from "@/components/availability-unlock";
 import { useEffect, useId, useState } from "react";
 import { CalendarDays, CheckCircle2, ChevronDown, Lock, MapPin, Trophy, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ export type ParentTournament = {
   firstDate:string; lastDate:string; matchIds:number[]; dates?:string[]; hasPreviousMatchReplies:boolean;
   program:{id:string;date:string;homeTeam:string;awayTeam:string;phase:string;group:string;matchId:number|null;ownSide?:string}[];
   parentAvailability:{status:string;mode?:"all"|"dates";availableDates?:string[];reason:string|null;reasonLabel?:string|null;notes:string|null;updatedAt:string|null}|null;
-  parentAvailabilityDeadline:string; parentAvailabilityLocked:boolean;
+  parentAvailabilityDeadline:string; parentAvailabilityLocked:boolean; availabilityUnlock?:string|null;
 };
 const reasons=[['illness','Malattia'],['catechism','Catechismo'],['family','Motivi familiari'],['other','Altro']];
 const dayKey=(date:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(date));
@@ -51,6 +52,13 @@ export function ParentTournamentCard({tournament:t,onUpdated,renderMatch}:{tourn
         {(mode==="all"?choice==="unavailable":limited)&&<div className="space-y-2"><div className="space-y-1"><label htmlFor={reasonId} className="block text-sm">{mode==="dates"?"Motivo per le giornate non disponibili":"Motivo dell’indisponibilità"}</label><select id={reasonId} value={reason} disabled={saving} onChange={e=>setReason(e.target.value)} className="h-11 w-full rounded-md border bg-background px-3"><option value="">Seleziona motivo</option>{reasons.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div><label className="block space-y-1 text-sm"><span>{reason==='other'?'Motivazione':'Note per lo staff (facoltative)'}</span><Textarea value={notes} maxLength={2000} disabled={saving} onChange={e=>setNotes(e.target.value)}/></label></div>}
         <Button className="w-full" disabled={saving||(mode==="all"?!["available","unavailable"].includes(choice):!selectedDates.length)} onClick={()=>void save()}>{saving?'Salvataggio…':status?'Aggiorna risposta torneo':'Conferma disponibilità torneo'}</Button>
       </>}
+      {t.parentAvailabilityLocked && dayKey(new Date().toISOString()) <= days.at(-1)! && <AvailabilityUnlock state={t.availabilityUnlock} submit={async unlockReason=>{
+        const res=await fetch(withApi("/api/parent/tournaments"),{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({key:t.key,action:"unlock",unlockReason})});
+        const body=await res.json();
+        if(!res.ok) throw Error(body?.error??"Richiesta non inviata.");
+        onUpdated(body);
+      }}/>}
       {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
       {status&&<p className="text-sm font-medium" role="status">{savedDates?"Disponibilità registrata per le date selezionate.":status==='available'?'Disponibilità registrata per tutto il torneo.':'Indisponibilità registrata per tutto il torneo.'}</p>}
     </div>

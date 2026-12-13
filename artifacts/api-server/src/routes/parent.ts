@@ -1,3 +1,4 @@
+import { availabilityCalendarTime, availabilityDeadline, consumeAvailabilityUnlock, ensureAvailabilityWorkflow, requestAvailabilityUnlock } from "../lib/availability-workflow";
 import { ensureFamilyEventStorage, eventPartyKeys } from "../lib/family-event-storage";
 import { ensureParentTournamentAvailability, tournamentMatchScope } from "../lib/parent-tournament-availability";
 import { motorTestHistory } from "../lib/motor-test-storage";
@@ -7,12 +8,12 @@ import { childNotificationScope, ensureCallupRulesStorage } from "../lib/callup-
 import { parseDocumentUpload } from "../lib/document-upload";
 import { parentKitRows } from "../lib/warehouse-kit";
 import {buildMatchRotationSummary,parentPublicMatch,defaultRotationCapacity} from "@workspace/api-zod";
-import { trainingLocalDate, trainingSlotOnDate } from "@workspace/api-zod";
-import { ensureTrainingCalendarOverridesTable } from "./training-calendar-overrides";
-import { activeTrainingGroup, programParticipants } from "../lib/joint-training-program";
+import { trainingLocalDate } from "@workspace/api-zod";
+import { generateParentTrainingCalendar, parentTrainingCalendarForTeam } from "../lib/parent-training-calendar";
+import { activeTrainingGroup } from "../lib/joint-training-program";
 import { calendarParentMessage } from "../lib/parent-calendar-communication";
 import { sessionTeamScope, sessionTeamIds } from "../lib/session-team-scope";
-import { overlaySharedTrainingRows, trainingReplyMatches } from "@workspace/api-zod";
+import { trainingReplyMatches } from "@workspace/api-zod";
 import { ensureParentTrainingAvailabilityTable } from "../lib/training-availability";
 import { Router, type IRouter } from "express";
 import { clubWideAppointment } from "../lib/calendar-appointment-scope";
@@ -28,7 +29,6 @@ import {
   calendarExtraEventsTable,
   playerFitnessDataTable,
   playerParentDelegatesTable,
-  teamStaffAssignmentsTable, clubNotificationsTable,
 } from "@workspace/db";
 import { eq, and, gte, lte, asc, desc, or, inArray, isNull, ne, sql, getTableColumns } from "drizzle-orm";
 import { parentPlayedMinutes, parentTrainingOccurrence, parentTrainingType, type ParentActivity, type ParentTrainingActivity } from "@workspace/api-zod";
@@ -99,10 +99,7 @@ function parentAvailabilityReasonLabel(reason?: string | null) {
 }
 
 function parentAvailabilityDeadline(matchDate: Date) {
-  const deadline = new Date(trainingLocalDate(matchDate) + "T12:00:00Z");
-  deadline.setUTCDate(deadline.getUTCDate() - ((deadline.getUTCDay() - 3 + 7) % 7 || 7));
-  const offset = new Intl.DateTimeFormat("en", {timeZone:"Europe/Rome",timeZoneName:"shortOffset"}).formatToParts(deadline).find(part=>part.type==="timeZoneName")?.value;
-  return new Date(deadline.toISOString().slice(0,10) + "T23:59:59.999" + (offset === "GMT+2" ? "+02:00" : "+01:00"));
+  return availabilityDeadline(matchDate, 7);
 }
 
 function parentTrainingAvailabilityDeadline(scheduledAt: Date) {
@@ -119,72 +116,6 @@ function isParentTrainingAvailabilityRecord(record?: { status?: string | null; n
 function isCoachCallupStatus(status?: string | null) {
   const value = String(status ?? "").toLowerCase();
   return !["available", "unavailable", "availability", "absent", "declined", "not_called"].includes(value);
-}
-
-const TRAINING_DAY_INDEX: Record<string, number> = {
-  lunedi: 1,
-  lunedì: 1,
-  martedi: 2,
-  martedì: 2,
-  mercoledi: 3,
-  mercoledì: 3,
-  giovedi: 4,
-  giovedì: 4,
-  venerdi: 5,
-  venerdì: 5,
-  sabato: 6,
-  domenica: 0,
-};
-
-function normalizeTrainingDay(value: unknown) {
-  return String(value ?? "").trim().toLowerCase();
-}
-
-function localDateKey(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function generateParentTrainingCalendar(team: typeof teamsTable.$inferSelect, fromDate: Date, days = 45) {
-  const schedule = Array.isArray(team.trainingSchedule) ? team.trainingSchedule : [];
-  const startLimit = team.seasonTrainingStartDate ? new Date(`${team.seasonTrainingStartDate}T00:00:00`) : null;
-  const endLimit = team.officialTrainingEndDate ? new Date(`${team.officialTrainingEndDate}T23:59:59`) : null;
-  const rows: Array<Record<string, unknown>> = [];
-
-  for (let offset = 0; offset < days; offset += 1) {
-    const date = new Date(fromDate);
-    date.setHours(0, 0, 0, 0);
-    date.setDate(fromDate.getDate() + offset);
-    if (startLimit && date < startLimit) continue;
-    if (endLimit && date > endLimit) continue;
-
-    for (const slot of schedule) {
-      if (slot.jointTeamId || !trainingSlotOnDate(slot,localDateKey(date))) continue;
-      const dayIndex = TRAINING_DAY_INDEX[normalizeTrainingDay(slot.day)];
-      if (dayIndex === undefined || date.getDay() !== dayIndex) continue;
-      const startTime = String(slot.startTime ?? "").trim() || "00:00";
-      const endTime = String(slot.endTime ?? "").trim() || null;
-      const dateKey = localDateKey(date);
-      rows.push({
-        id: `${team.id}-${dateKey}-${startTime}`,
-        source: "team_training_schedule",
-        title: "Allenamento",
-        teamId: team.id,
-        teamName: team.name,
-        day: slot.day,
-        date: dateKey,
-        startTime,
-        endTime,
-        scheduledAt: `${dateKey}T${startTime}:00`,
-        campo: slot.campo ?? null,
-        lockerRoom: (slot as { lockerRoom?: string | null }).lockerRoom ?? null,
-      });
-    }
-  }
-
-  return rows.sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt))).slice(0, 30);
 }
 
 function parentRosterPlayer(player: typeof playersTable.$inferSelect, parentPlayerId: number | null) {
@@ -466,74 +397,6 @@ router.get("/parent/children", requireParentSession, async (req, res): Promise<v
   res.json(enriched);
 });
 
-async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect,fromDate:Date) {
- const rows=generateParentTrainingCalendar(team,fromDate);
- const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,status:trainingSessionsTable.status,objectives:trainingSessionsTable.objectives,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+46*86400000))));
-  await ensureTrainingCalendarOverridesTable();
-  const from = trainingLocalDate(fromDate);
-  const end = new Date(from + "T12:00:00Z");
-  end.setUTCDate(end.getUTCDate() + 44);
-  const to = trainingLocalDate(end);
-  const overrides = trainingCalendarOverridesTable;
-  const cancelledSessions = sessions.filter(session => ["cancelled", "canceled"].includes(session.status));
-  const calendarTeamIds = [...new Set([team.id, ...(team.trainingSchedule ?? []).flatMap(slot => slot.jointTeamId ? [slot.jointTeamId] : []),
-    ...cancelledSessions.flatMap(session => session.teamId ? [session.teamId] : [])])];
-  const changes = await db.select().from(overrides).where(and(eq(overrides.clubId, team.clubId), or(inArray(overrides.teamId, calendarTeamIds), eq(overrides.targetTeamId, team.id)),
-    or(and(gte(overrides.originalDate, from), lte(overrides.originalDate, to)),
-      and(gte(overrides.newDate, from), lte(overrides.newDate, to)),
-      and(gte(overrides.targetDate, from), lte(overrides.targetDate, to)))));
-  const activeSessions = sessions.filter(session => !cancelledSessions.includes(session));
-  const principles = new Map(activeSessions.flatMap(session => {
-    const principle = parentTrainingType(session.objectives);
-    return principle ? [[parentTrainingOccurrence(team.id, session.scheduledAt), principle] as const] : [];
-  }));
-  const calendar = new Map<string, Record<string, unknown>>(overlaySharedTrainingRows(rows, activeSessions, team.id, team.name).map(row => {
-    const occurrence = row.source === "shared_training_session"
-      ? parentTrainingOccurrence(team.id, new Date(String(row.scheduledAt)))
-      : String(row.id);
-    return [String(row.id), { ...row, trainingType: principles.get(occurrence) ?? null }];
-  }));
-  for (const change of changes.sort((a, b) => Number(a.status === "cancelled") - Number(b.status === "cancelled"))) {
-    const item = { teamId: change.teamId, date: change.originalDate, startTime: change.originalStartTime, endTime: change.originalEndTime };
-    const relatesToOriginal = programParticipants([team], item.teamId, item.date, item.startTime).includes(team.id);
-    const joinedDestination = change.status === "joined" && change.targetTeamId === team.id;
-    const destinationDate = change.newDate ?? change.targetDate;
-    const destinationTime = change.newStartTime ?? change.targetStartTime;
-    const id = `${team.id}-${item.date}-${item.startTime}`;
-    const shared = cancelledSessions.some(session => session.teamId === item.teamId && parentTrainingOccurrence(team.id, session.scheduledAt) === id);
-    const relates = relatesToOriginal || shared;
-    if (!relates && !joinedDestination) continue;
-    const original = calendar.get(id);
-    if (change.status === "note") {
-      if (original && relates) calendar.set(id, { ...original, changeReason: change.notes, campo: change.location ?? original.campo });
-      continue;
-    }
-    const cancelled = change.status === "cancelled";
-    if (!cancelled && destinationDate && destinationTime && destinationDate >= from && destinationDate <= to) {
-      const destinationId = `${team.id}-${destinationDate}-${destinationTime}`;
-      const destination = calendar.get(destinationId);
-      calendar.set(destinationId, {
-        ...destination, id: destinationId, teamId: team.id, teamName: team.name,
-        title: change.status === "joined" ? "Allenamento congiunto" : "Allenamento riprogrammato",
-        status: "scheduled", date: destinationDate, startTime: destinationTime,
-        endTime: change.newEndTime ?? change.targetEndTime, scheduledAt: `${destinationDate}T${destinationTime}:00`,
-        changeReason: change.notes, campo: change.location ?? destination?.campo ?? null,
-      });
-      if (destinationId === id) continue;
-    }
-    if (!relates || item.date < from || item.date > to) continue;
-    calendar.set(id, {
-      id, source: "team_training_schedule", title: cancelled ? "Allenamento annullato" : "Allenamento spostato",
-      status: cancelled ? "cancelled" : "relocated", changeReason: change.notes,
-      changeDestination: !cancelled && destinationDate && destinationTime
-        ? `Nuovo appuntamento · ${destinationDate.split("-").reverse().join("/")} alle ${destinationTime}` : null,
-      teamId: team.id, teamName: team.name, date: item.date, startTime: item.startTime, endTime: item.endTime,
-      scheduledAt: `${item.date}T${item.startTime}:00`,
-    });
-  }
-  return [...calendar.values()].sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt)));
-}
-
 router.get("/parent/training", requireParentSession, async (req, res): Promise<void> => {
   const clubId = req.session.clubId!;
   const parentPlayerId = getParentPlayerId(req);
@@ -575,7 +438,7 @@ router.get("/parent/training", requireParentSession, async (req, res): Promise<v
   const availabilityByOccurrence = new Map(availabilityRows.map((row) => [row.occurrenceId, row]));
 
   res.json(trainingRows.map((row) => {
-    const scheduledAt = new Date(String(row.scheduledAt));
+    const scheduledAt = availabilityCalendarTime(String(row.scheduledAt));
     const deadline = parentTrainingAvailabilityDeadline(scheduledAt);
     const availability = availabilityByOccurrence.get(String(row.id));
     return {
@@ -635,7 +498,7 @@ router.patch("/parent/training-availability/:sessionId/:playerId", requireParent
   if (["cancelled", "relocated"].includes(String(occurrence.status))) {
     res.status(409).json({ error: "Allenamento annullato o spostato" }); return;
   }
-  const scheduledAt = new Date(String(occurrence.scheduledAt));
+  const scheduledAt = availabilityCalendarTime(String(occurrence.scheduledAt));
   if (new Date() > parentTrainingAvailabilityDeadline(scheduledAt)) {
     res.status(409).json({ error: "La disponibilita puo essere modificata fino all'orario dell'allenamento" }); return;
   }
@@ -785,6 +648,13 @@ router.get("/parent/matches", requireParentSession, async (req, res): Promise<vo
     .orderBy(asc(matchesTable.date)).limit(50);
 
   await ensureParentAvailabilityColumns();
+  await ensureAvailabilityWorkflow();
+  const { rows: unlocks } = await db.execute<{event_key:string;state:string}>(sql`
+    SELECT DISTINCT ON (event_key) event_key,state FROM availability_requests
+    WHERE club_id=${clubId} AND kind='match' AND subject_id=${parentPlayerId}
+    ORDER BY event_key,id DESC
+  `);
+  const unlockByMatch = new Map(unlocks.map(row=>[row.event_key,row.state]));
   const enriched = await Promise.all(matches.map(async (match) => {
     let teamName = null;
     let preparationCapacity = 11;
@@ -813,6 +683,7 @@ router.get("/parent/matches", requireParentSession, async (req, res): Promise<vo
     const ownCallUp = ownCallUpRows[0] ?? null;
     const kickoff = match.isPostponed && match.rescheduleDate ? match.rescheduleDate : match.date;
     const deadline = parentAvailabilityDeadline(kickoff);
+    const unlock = unlockByMatch.get(String(match.id));
     return {
       ...parentPublicMatch(match, preparationCapacity),
       teamName,
@@ -828,7 +699,8 @@ router.get("/parent/matches", requireParentSession, async (req, res): Promise<vo
         }
         : null,
       parentAvailabilityDeadline: deadline.toISOString(),
-      parentAvailabilityLocked: new Date() > deadline,
+      parentAvailabilityLocked: new Date() > deadline && unlock !== "approved",
+      availabilityUnlock: unlock ?? null,
       parentAvailabilityCanWithdraw: new Date() < kickoff,
       parentAvailabilityCanEdit: new Date() < kickoff,
     };
@@ -955,7 +827,9 @@ router.patch("/parent/availability/:matchId/:playerId", requireParentSession, as
   const clubId = req.session.clubId!;
   const parentPlayerId = getParentPlayerId(req);
 
-  if (!["available", "unavailable", "pending"].includes(status)) {
+  const unlockReason = String(req.body?.unlockReason ?? "").trim();
+  const requestingUnlock = req.body?.action === "unlock";
+  if (!requestingUnlock && !["available", "unavailable", "pending"].includes(status)) {
     res.status(400).json({ error: "Invalid status" }); return;
   }
   if (!parentPlayerId || parentPlayerId !== playerId) {
@@ -983,9 +857,17 @@ router.patch("/parent/availability/:matchId/:playerId", requireParentSession, as
   const kickoff = match.isPostponed && match.rescheduleDate ? match.rescheduleDate : match.date;
   const deadline = parentAvailabilityDeadline(kickoff);
   const now = new Date();
-  const lateChange = now > deadline && ["available", "unavailable"].includes(status) && now < kickoff;
-  if (now > deadline && !lateChange) {
-    res.status(409).json({ error: now >= kickoff ? "La partita è già iniziata: contatta lo staff per una rettifica." : "Scegli Disponibile oppure Non disponibile. Le modifiche dopo la scadenza vengono segnalate allo staff." }); return;
+  const target = { clubId, kind:"match" as const, key:String(matchId), subjectId:playerId };
+  if (now >= kickoff || match.rescheduleTbd || (match.isPostponed && !match.rescheduleDate)) { res.status(409).json({ error:"La partita non è modificabile." }); return; }
+  await ensureAvailabilityWorkflow();
+  if (requestingUnlock) {
+    if (now <= deadline || !unlockReason || unlockReason.length > 1000) {
+      res.status(400).json({ error:"Indica un motivo valido dopo la scadenza." }); return;
+    }
+    const unlock = await db.transaction(tx => requestAvailabilityUnlock(tx,{
+      ...target, teamId:match.teamId, startsAt:kickoff, title:`Partita contro ${match.opponent}`, reason:unlockReason,
+    }));
+    res.json({ availabilityUnlock:unlock?.state }); return;
   }
 
   await ensureParentAvailabilityColumns();
@@ -994,6 +876,7 @@ router.patch("/parent/availability/:matchId/:playerId", requireParentSession, as
   const updatedAt = new Date();
   const saved = await db.transaction(async tx => {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`parent-match:${clubId}:${matchId}:${playerId}`}))`);
+  if (now > deadline && (status === "pending" || !(await consumeAvailabilityUnlock(tx,target)))) return null;
   const [existing] = await tx.select({...getTableColumns(callUpsTable),parentAvailabilityStatus:sql<string|null>`parent_availability_status`}).from(callUpsTable)
     .where(and(eq(callUpsTable.matchId, matchId), eq(callUpsTable.playerId, playerId))).orderBy(desc(callUpsTable.id));
   let record: unknown;
@@ -1026,17 +909,9 @@ router.patch("/parent/availability/:matchId/:playerId", requireParentSession, as
     `));
     record = rows[0];
   }
-  const previousStatus = existing?.parentAvailabilityStatus ?? existing?.status;
-  if (lateChange && previousStatus !== status && match.teamId) {
-    const staff = await tx.select({userId:teamStaffAssignmentsTable.userId}).from(teamStaffAssignmentsTable)
-      .where(and(eq(teamStaffAssignmentsTable.clubId,clubId),eq(teamStaffAssignmentsTable.teamId,match.teamId)));
-    const [team] = await tx.select({coachId:teamsTable.coachId}).from(teamsTable).where(and(eq(teamsTable.clubId,clubId),eq(teamsTable.id,match.teamId)));
-    const recipients = [...new Set([...staff.map(row=>row.userId),team?.coachId].filter((id):id is number=>typeof id === "number"))];
-    if (recipients.length) await tx.insert(clubNotificationsTable).values({clubId,title:status === "available" ? "Disponibilità confermata dopo la scadenza" : "Disponibilità ritirata dopo la scadenza",type:"warning",targetAudience:"staff",targetRoles:[],targetUserIds:recipients,
-      message:`${player.firstName} ${player.lastName} ${status === "available" ? "è disponibile" : "non è più disponibile"} per ${match.opponent} del ${kickoff.toLocaleString("it-IT",{timeZone:"Europe/Rome"})}.${status === "unavailable" ? ` Motivo: ${parentAvailabilityReasonLabel(reason)}${notes ? ` · ${notes}` : ""}.` : ""} Verifica la convocazione.`});
-  }
   return record;
   });
+  if (!saved) { res.status(409).json({error:"Chiedi lo sblocco al DS o al DT per modificare la risposta."}); return; }
   res.json(saved);
 });
 
@@ -1318,13 +1193,27 @@ router.get("/parent/notifications", requireParentSession, async (req, res): Prom
     .from(parentNotificationsTable)
     .where(and(eq(parentNotificationsTable.parentUserId, req.session.userId!), eq(parentNotificationsTable.clubId, req.session.clubId!), childNotificationScope(getParentPlayerId(req))))
     .orderBy(desc(parentNotificationsTable.createdAt));
-  res.json(rows);
+  await ensureAvailabilityWorkflow();
+  const { rows: notices } = await db.execute<{createdAt:Date}>(sql`
+    SELECT -id AS id, title, message, is_read AS "isRead", created_at AS "createdAt",
+      CASE WHEN dedupe_key LIKE 'training:%' THEN 'availability_training' ELSE 'availability_match' END AS type
+    FROM availability_family_notices WHERE club_id=${req.session.clubId} AND player_id=${getParentPlayerId(req)}
+    ORDER BY created_at DESC LIMIT 100
+  `);
+  res.json([...rows,...notices].sort((a,b)=>new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime()));
 });
 
 router.patch("/parent/notifications/:id/read", requireParentSession, async (req, res): Promise<void> => {
   await ensureCallupRulesStorage();
   const id = parseInt(String(req.params.id));
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  if (id < 0) {
+    await ensureAvailabilityWorkflow();
+    const { rows }=await db.execute(sql`UPDATE availability_family_notices SET is_read=true
+      WHERE id=${-id} AND club_id=${req.session.clubId} AND player_id=${getParentPlayerId(req)} RETURNING id`);
+    if(!rows.length){res.sendStatus(404);return;}
+    res.json({id,isRead:true});return;
+  }
   const [row] = await db
     .update(parentNotificationsTable)
     .set({ isRead: true })
@@ -1340,6 +1229,9 @@ router.patch("/parent/notifications/read-all", requireParentSession, async (_req
     .update(parentNotificationsTable)
     .set({ isRead: true })
     .where(and(eq(parentNotificationsTable.parentUserId, _req.session.userId!), eq(parentNotificationsTable.clubId, _req.session.clubId!), childNotificationScope(getParentPlayerId(_req))));
+  await ensureAvailabilityWorkflow();
+  await db.execute(sql`UPDATE availability_family_notices SET is_read=true
+    WHERE club_id=${_req.session.clubId} AND player_id=${getParentPlayerId(_req)} AND NOT is_read`);
   res.sendStatus(204);
 });
 

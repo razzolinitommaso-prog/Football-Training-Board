@@ -1,3 +1,7 @@
+import { ensureAvailabilityWorkflow } from "./availability-workflow";
+import { scheduleAvailabilityReminders } from "./availability-reminders";
+import { ensureParentTrainingAvailabilityTable } from "./training-availability";
+import { ensureParentTournamentAvailability } from "./parent-tournament-availability";
 import { db, pool } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import webPush from "web-push";
@@ -54,6 +58,7 @@ type Candidate = {
 async function deliverPending() {
   const keys = await pushKeys();
   await ensureCallupRulesStorage();
+  await ensureAvailabilityWorkflow();
   await Promise.all([ensureParentFamilyLinks(), ensureParentDelegateSecurityColumns(), ensureSocietyStorage()]);
   const client = await pool.connect();
   try {
@@ -64,7 +69,7 @@ async function deliverPending() {
         SELECT d.id, d.endpoint, d.keys, next.source, next.notification_id
         FROM web_push_devices d
         CROSS JOIN LATERAL (
-          SELECT n.id AS notification_id, 'staff' AS source, n.created_at
+          SELECT n.id AS notification_id, CASE WHEN n.type='availability' THEN 'member-availability' ELSE 'staff' END AS source, n.created_at
           FROM club_notifications n
           WHERE d.role <> 'parent' AND n.club_id = d.club_id AND n.created_at >= d.enabled_at
             AND n.created_at >= now() - interval '24 hours'
@@ -88,6 +93,15 @@ async function deliverPending() {
               LEFT JOIN scoped_parent_notifications s ON s.notification_id=n.id
               WHERE r.parent_user_id=d.user_id AND (s.player_id IS NULL OR s.player_id=r.player_id)
             )
+          UNION ALL
+          SELECT n.id, CASE WHEN n.dedupe_key LIKE 'training:%' THEN 'availability-training'
+            WHEN n.dedupe_key LIKE 'match:%' OR n.dedupe_key LIKE 'tournament:%' THEN 'availability-match' ELSE 'availability-family' END, n.created_at
+          FROM availability_family_notices n
+          JOIN player_parent_delegates a ON a.id=d.delegate_id AND a.club_id=d.club_id
+            AND a.is_active AND a.access_version IS NOT DISTINCT FROM d.access_version
+          WHERE d.role='parent' AND n.club_id=d.club_id AND n.created_at>=d.enabled_at AND NOT n.is_read
+            AND n.created_at>=now()-interval '24 hours'
+            AND (n.player_id=a.player_id OR EXISTS(SELECT 1 FROM parent_delegate_children l WHERE l.delegate_id=a.id AND l.player_id=n.player_id))
           UNION ALL
           SELECT e.id, 'child', e.created_at
           FROM web_push_child_events e
@@ -171,7 +185,27 @@ async function deliverPending() {
   }
 }
 
+async function runAvailabilityReminders() {
+  const client=await pool.connect();
+  try {
+    const {rows:[lock]}=await client.query("SELECT pg_try_advisory_lock(hashtext('ftb-availability-reminders')) AS acquired");
+    if(!lock.acquired)return;
+    try {
+      await pushKeys();
+      await ensureAvailabilityWorkflow();
+      await Promise.all([ensureParentTournamentAvailability(),ensureParentTrainingAvailabilityTable(),ensureSocietyStorage(),ensureParentFamilyLinks(),ensureParentDelegateSecurityColumns()]);
+      await scheduleAvailabilityReminders();
+    } finally { await client.query("SELECT pg_advisory_unlock(hashtext('ftb-availability-reminders'))"); }
+  } finally { client.release(); }
+}
+
 export function startWebPushDelivery() {
+  async function reminders() {
+    try { await runAvailabilityReminders(); }
+    catch(error) { console.error("Availability reminders failed",(error as {code?:string}).code??"unknown"); }
+    setTimeout(reminders,15*60_000).unref();
+  }
+  setTimeout(reminders,45_000).unref();
   async function tick() {
     try { await deliverPending(); }
     catch (error) { console.error("Web Push dispatch failed", (error as { code?: string }).code ?? "unknown"); }

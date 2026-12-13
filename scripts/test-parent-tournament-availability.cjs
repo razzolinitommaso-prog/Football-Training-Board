@@ -7,7 +7,7 @@ const {PGlite}=require(process.argv[2]);
  const pg=new PGlite();let server;
  try{
  await pg.exec(`CREATE TABLE clubs(id int PRIMARY KEY);INSERT INTO clubs VALUES(1),(2);
- CREATE TABLE seasons(id int PRIMARY KEY);CREATE TABLE teams(id int PRIMARY KEY,club_id int);INSERT INTO teams VALUES(11,1),(12,1),(21,2);
+ CREATE TABLE users(id int PRIMARY KEY);CREATE TABLE seasons(id int PRIMARY KEY);CREATE TABLE teams(id int PRIMARY KEY,club_id int);INSERT INTO teams VALUES(11,1),(12,1),(21,2);
  CREATE TABLE players(id int PRIMARY KEY,club_id int,team_id int);INSERT INTO players VALUES(101,1,11),(102,1,12),(103,2,21);
  CREATE TABLE matches(id serial PRIMARY KEY,club_id int,team_id int,season_id int,opponent text,date timestamptz,competition text,location text,home_away text);
  CREATE TABLE call_ups(id serial PRIMARY KEY,match_id int REFERENCES matches(id) ON DELETE CASCADE,player_id int,status text,created_at timestamptz DEFAULT now());
@@ -15,7 +15,7 @@ const {PGlite}=require(process.argv[2]);
  CREATE FUNCTION pg_advisory_xact_lock(integer) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;`);
  const temp=path.join(root,'.tools/parent-tournament-tests');fs.mkdirSync(temp,{recursive:true});
  globalThis.parentTournamentTest={pg,failSync:false};
- const fake=path.join(temp,'db.ts');fs.writeFileSync(fake,`const f=(globalThis as any).parentTournamentTest;const query=async(text:string,params?:unknown[])=>{if(f.failSync&&text.startsWith('UPDATE call_ups'))throw Error('Injected sync failure');if(!params?.length&&(text.includes('CREATE TABLE')||text.includes('ALTER TABLE'))){await f.pg.exec(text);return{rows:[]}}return f.pg.query(text,params)};export const pool={query,connect:async()=>({query,release(){}})};`);
+ const fake=path.join(temp,'db.ts');fs.writeFileSync(fake,`import { PgDialect } from "drizzle-orm/pg-core";const d=new PgDialect();const f=(globalThis as any).parentTournamentTest;const query=async(text:string,params?:unknown[])=>{if(f.failSync&&text.startsWith('UPDATE call_ups'))throw Error('Injected sync failure');if(!params?.length&&(text.includes('CREATE TABLE')||text.includes('ALTER TABLE'))){await f.pg.exec(text);return{rows:[]}}return f.pg.query(text,params)};export const pool={query,connect:async()=>({query,release(){}})};const tx={execute:(stmt:any)=>{const q=d.sqlToQuery(stmt);return query(q.sql,q.params);}};export const db={transaction:(run:any)=>run(tx)};`);
  const bundle=path.join(temp,'route.cjs');await esbuild.build({stdin:{contents:`export {default,parentTournamentDeadline} from './artifacts/api-server/src/routes/parent-tournaments';export * from './artifacts/api-server/src/lib/parent-tournament-availability';`,resolveDir:root,loader:'ts'},outfile:bundle,bundle:true,platform:'node',format:'cjs',packages:'external',plugins:[{name:'isolated',setup(b){b.onResolve({filter:/^@workspace\/db$/},()=>({path:fake}))}}],nodePaths:[path.join(root,'artifacts/api-server/node_modules')]});
  const Module=require('node:module').Module,m=new Module(bundle,module);m.filename=bundle;m.paths=[path.join(root,'artifacts/api-server/node_modules')];m._compile(fs.readFileSync(bundle,'utf8'),bundle);const api=m.exports;
  await api.ensureParentTournamentAvailability();
@@ -49,7 +49,7 @@ const {PGlite}=require(process.argv[2]);
  for(const id of [2,6,8])assert.equal(byMatch.get(id),'unavailable','Unselected day fixture '+id);
  assert.equal((await pg.query("SELECT status FROM call_ups WHERE match_id=1 AND player_id=101 ORDER BY id LIMIT 1")).rows[0].status,'called');
  r=await request('PATCH',{key:'shared:1',status:'available'});assert.equal(r.status,200);assert.equal(r.body.parentAvailability.mode,'all');assert.deepEqual(r.body.parentAvailability.availableDates,[]);assert.ok((await pg.query('SELECT parent_availability_status FROM call_ups WHERE player_id=101 AND match_id<>4')).rows.every(r=>r.parent_availability_status==='available'));
- assert.equal(api.parentTournamentDeadline('2027-07-04T10:00:00Z').toISOString(),'2027-06-30T21:59:59.999Z');assert.equal(api.parentTournamentDeadline('2027-01-03T10:00:00Z').toISOString(),'2026-12-30T22:59:59.999Z');
+ assert.equal(api.parentTournamentDeadline('2027-07-04T10:00:00Z').toISOString(),'2027-06-27T21:59:59.999Z');assert.equal(api.parentTournamentDeadline('2027-01-03T10:00:00Z').toISOString(),'2026-12-27T22:59:59.999Z');
  console.log('PASS real parent tournament API: whole event or dates, all four phase days, invalid dates rejected, every game on same day aligned, future fixture inheritance by date, mode switch, coach status, isolation, legacy, rollback and Rome DST deadline. Advisory lock contention not simulated.');
  }finally{if(server)await new Promise(r=>server.close(r));await pg.close();delete globalThis.parentTournamentTest;}
 })().catch(e=>{console.error(e);process.exitCode=1});

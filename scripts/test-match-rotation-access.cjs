@@ -45,6 +45,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--payment-desk")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {quoteBalancePayments} from '../../artifacts/football-training-board/src/lib/payment-summary';");
     }
+    if (process.argv.includes("--late-availability")) {
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as availabilityWorkflow} from '../../artifacts/api-server/src/routes/availability-workflow';export {scheduleAvailabilityReminders} from '../../artifacts/api-server/src/lib/availability-reminders';export {ensureParentFamilyLinks} from '../../artifacts/api-server/src/lib/parent-delegate-access';export {ensureParentTrainingAvailabilityTable} from '../../artifacts/api-server/src/lib/training-availability';");
+    }
     if (process.argv.includes("--training-closure")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as trainingClosure} from '../../artifacts/api-server/src/routes/training-calendar-overrides';");
     }
@@ -211,6 +214,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       next();
     });
     app.use("/api", routes.enforceSocietyAccess,routes.societies,routes.playerFinance,routes.clubsRouter);
+    if (routes.availabilityWorkflow) app.use("/api", routes.availabilityWorkflow);
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.trainingRosters, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
     app.use("/api",routes.accountProfile);
@@ -462,10 +466,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       await require("./test-player-event-requests.cjs")({ pg, base, call });
       return;
     }
-    if(process.argv.includes("--training-closure")){await require("./test-training-closure.cjs")({pg,base,call});return;}
-    if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call});return;}
+    if(process.argv.includes("--training-closure")){await require("./test-training-closure.cjs")({pg,base,call,routes});return;}
+    if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--mobile-downloads")){await require("./test-mobile-downloads.cjs")({base,pg});return;}
-    if(process.argv.includes("--late-availability")){await require("./test-parent-late-availability.cjs")({pg,base,call});return;}
+    if(process.argv.includes("--late-availability")){await require("./test-parent-late-availability.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--report-scores")){await require('./test-report-scores.cjs')({pg,base,call,plan});return;}
     if(process.argv.includes("--match-solutions")){await require('./test-match-solutions-http.cjs')({pg,base,call,plan});return;}
     if(process.argv.includes("--parent-direct-rules")){await require('./test-parent-direct-rules.cjs')({pg,base,call,bcrypt:req('bcryptjs')});return;}

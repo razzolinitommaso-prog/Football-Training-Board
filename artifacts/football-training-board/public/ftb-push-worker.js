@@ -14,9 +14,11 @@ self.addEventListener("push", event => {
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const source = event.notification.data?.source;
-  const path = source === "training" ? "/parent/attendance"
+  const path = source === "member-availability" ? "/disponibilita"
+    : source === "availability-match" ? "/parent/attendance"
+    : source === "availability-training" || source === "training" ? "/parent/attendance"
     : source === "child" ? "/parent/callups"
-    : source === "event" || source === "parent" ? "/parent/notifications"
+    : source === "event" || source === "parent" || source === "availability-family" ? "/parent/notifications"
     : "/dashboard?openNotifications=1";
   const url = new URL(path, self.location.origin).href;
   event.waitUntil((async () => {

@@ -510,6 +510,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <PushNotificationSettings scope={`${activeClub.id}:${user.id}:${role}`}
                   settings={location === "/profilo" || location === "/parent/notifications"} />
               )}
+              {role && role !== "parent" && role !== "superadmin" && location !== "/disponibilita" && !isTacticalBoardRoute && (
+                <Link href="/disponibilita" className="mb-3 inline-flex rounded-lg border bg-card px-3 py-2 text-sm font-medium hover:border-primary">Disponibilità e sostituzioni</Link>
+              )}
               {role === "parent" && <ParentChildSwitcher />}
               {isScopeAwarePath(location) && <TechnicalScopeBar />}
               {workScope.enabled && isScopeAwarePath(location) && (workScope.loading || workScope.error || !workScope.sections.length)

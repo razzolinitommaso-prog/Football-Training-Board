@@ -47,6 +47,8 @@ export function enforceSocietyAccess(
         operational.includes(req.session.role ?? "") &&
         !(req.session.role === "warehouse_keeper" && (req.path === "/family-kit-orders" || /^\/family-kit-orders\/\d+$/.test(req.path))) &&
         ![
+          "/availability-workflow",
+          "/web-push",
           "/auth/me",
           "/auth/logout",
           "/auth/profile",
