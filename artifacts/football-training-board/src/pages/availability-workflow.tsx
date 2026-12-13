@@ -18,6 +18,7 @@ const states:Record<string,string>={open:"Scoperto",pending:"In attesa di rispos
 
 function EventReply({event,unlock,send}:{event:WorkEvent;unlock?:Request;send:(data:object)=>Promise<unknown>}) {
   const [reason,setReason]=useState("");
+  const [editingAbsence,setEditingAbsence]=useState(false);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const started=Date.now()>=Date.parse(event.starts_at);
@@ -26,7 +27,7 @@ function EventReply({event,unlock,send}:{event:WorkEvent;unlock?:Request;send:(d
   const canBecomeAvailable=!started&&(writable||event.status==="unavailable");
   async function save(status:string) {
     setError("");setBusy(true);
-    try{await send({key:event.key,status,reason});setReason("");}
+    try{await send({key:event.key,status,reason});setReason("");setEditingAbsence(false);}
     catch(error){setError(error instanceof Error?error.message:"Risposta non salvata.");}
     finally{setBusy(false);}
   }
@@ -36,11 +37,23 @@ function EventReply({event,unlock,send}:{event:WorkEvent;unlock?:Request;send:(d
       <Badge variant="outline">{event.status==="available"?"Disponibile":event.status==="unavailable"?"Non disponibile":"Da indicare"}</Badge>
     </div>
     {!started&&<p className="text-sm text-muted-foreground">{unlock?.state==="approved"?"Modifica straordinaria autorizzata":late?"Scadenza superata":`Rispondi entro il ${date(event.deadline)}`}</p>}
-    {writable&&<label className="block space-y-1 text-sm"><span>Motivo in caso di indisponibilità</span><Textarea rows={2} maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>}
     {(canBecomeAvailable||writable)&&<div className="flex flex-wrap gap-2">
       {canBecomeAvailable&&<Button size="sm" variant="outline" disabled={busy||event.status==="available"} onClick={()=>void save("available")}>Disponibile</Button>}
-      {writable&&<Button size="sm" variant="outline" disabled={busy||!reason.trim()||event.status==="unavailable"} onClick={()=>void save("unavailable")}>Non disponibile</Button>}
+      {writable&&event.status!=="unavailable"&&<Button size="sm" variant="outline" disabled={busy} aria-expanded={editingAbsence}
+        onClick={()=>{setEditingAbsence(value=>!value);setError("");}}>Non disponibile</Button>}
     </div>}
+    {writable&&editingAbsence&&<form className="space-y-2" onSubmit={event=>{
+      event.preventDefault();
+      if(!busy&&reason.trim())void save("unavailable");
+    }}>
+      <label className="block space-y-1 text-sm"><span>Motivo dell’indisponibilità</span>
+        <Textarea rows={2} required maxLength={1000} value={reason} disabled={busy} onChange={event=>setReason(event.target.value)}/>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy||!reason.trim()}>Conferma indisponibilità</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>{setEditingAbsence(false);setReason("");setError("");}}>Annulla</Button>
+      </div>
+    </form>}
     {!started&&late&&!writable&&event.status!=="unavailable"&&<AvailabilityUnlock state={unlock?.state} submit={async value=>{await send({key:event.key,status:"unavailable",action:"unlock",reason:value});}}/>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   </article>;
