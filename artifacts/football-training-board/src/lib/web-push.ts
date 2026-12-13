@@ -2,9 +2,16 @@ import { withApi } from "./api-base";
 
 const DEVICE_KEY = "ftb-web-push-device";
 
-export function supportsPush() {
-  return window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window
-    && "Notification" in window;
+export function pushContextIssue() {
+  const capacitor = (window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (capacitor?.isNativePlatform?.() || /Android.*; wv\)/i.test(navigator.userAgent)) return "embedded";
+  if (!window.isSecureContext) return "insecure";
+  if (!navigator.serviceWorker) return "service-worker";
+  return null;
+}
+
+export function pushPermission(): NotificationPermission {
+  return window.Notification?.permission ?? "default";
 }
 
 export function deviceId() {
@@ -32,11 +39,11 @@ export async function pushApi(id: string, method: "GET" | "PUT" | "DELETE", subs
 }
 
 export async function disableDevicePush() {
-  if (!supportsPush()) return;
+  if (pushContextIssue()) return;
   const id = localStorage.getItem(DEVICE_KEY);
   if (!id) return;
   const registration = await navigator.serviceWorker.getRegistration("/ftb-push-worker.js");
-  const subscription = await registration?.pushManager.getSubscription();
+  const subscription = await registration?.pushManager?.getSubscription();
   await Promise.all([pushApi(id, "DELETE"), subscription?.unsubscribe()]);
 }
 

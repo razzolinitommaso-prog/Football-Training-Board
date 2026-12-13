@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { applicationServerKey, deviceId, disableDevicePush, pushApi, supportsPush } from "@/lib/web-push";
+import { applicationServerKey, deviceId, disableDevicePush, pushApi, pushContextIssue, pushPermission } from "@/lib/web-push";
+
+const compatibilityMessages = {
+  embedded: "Questa copia di FTB si apre in una vista Android integrata. Le push Web si attivano nella versione aperta dal browser.",
+  insecure: "Per attivare le notifiche push, apri FTB dal suo indirizzo HTTPS.",
+  "service-worker": "Questa modalità di apertura non consente al browser di ricevere avvisi con FTB chiusa.",
+  "push-manager": "In questa modalità Android non espone il servizio per ricevere le notifiche push.",
+};
 
 type PushState = { enabled: boolean; publicKey: string; registration: ServiceWorkerRegistration; subscription: PushSubscription | null };
 
@@ -10,32 +17,39 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
   const [dismissed, setDismissed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [missingPushManager, setMissingPushManager] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const promptKey = `ftb-web-push-later:${scope}`;
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const standalone = matchMedia("(display-mode: standalone)").matches
     || (navigator as Navigator & { standalone?: boolean }).standalone;
+  const contextIssue = pushContextIssue();
+  const compatibilityIssue = contextIssue ?? (missingPushManager ? "push-manager" : null);
 
   useEffect(() => {
     let current = true;
     setConfig(undefined);
     setError("");
-    if (!supportsPush() || (appleMobile && !standalone)) return;
+    setMissingPushManager(false);
+    if (contextIssue || (appleMobile && !standalone)) return;
     setDismissed(localStorage.getItem(promptKey) === "1");
-    setPermission(Notification.permission);
-    void Promise.all([
-      pushApi(deviceId(), "GET"),
-      navigator.serviceWorker.register("/ftb-push-worker.js", { updateViaCache: "none" }).then(() => navigator.serviceWorker.ready),
-    ]).then(async ([result, registration]) => {
+    setPermission(pushPermission());
+    void navigator.serviceWorker.register("/ftb-push-worker.js", { updateViaCache: "none" })
+      .then(() => navigator.serviceWorker.ready).then(async registration => {
+      if (!current) return;
+      if (typeof registration.pushManager?.subscribe !== "function") {
+        setMissingPushManager(true);
+        return;
+      }
+      const [result, subscription] = await Promise.all([pushApi(deviceId(), "GET"), registration.pushManager.getSubscription()]);
       if (!result) return;
-      const subscription = await registration.pushManager.getSubscription();
       if (current) setConfig({ ...result, enabled: result.enabled && !!subscription, registration, subscription });
     }).catch(() => {
       if (current) setError("Impostazioni notifiche momentaneamente non disponibili.");
     });
     return () => { current = false; };
-  }, [appleMobile, promptKey, standalone]);
+  }, [appleMobile, contextIssue, promptKey, standalone]);
 
   async function activate() {
     if (!config || busy) return;
@@ -50,7 +64,7 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
       await pushApi(deviceId(), "PUT", subscription);
       setConfig({ ...config, enabled: true, subscription });
     } catch { setError("Attivazione non riuscita. Riprova tra poco."); }
-    finally { setPermission(Notification.permission); setBusy(false); }
+    finally { setPermission(pushPermission()); setBusy(false); }
   }
 
   async function disable() {
@@ -63,7 +77,7 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
       setDismissed(true);
       setConfig({ ...config, enabled: false, subscription: null });
     } catch { setError("Disattivazione non riuscita. Riprova tra poco."); }
-    finally { setPermission(Notification.permission); setBusy(false); }
+    finally { setPermission(pushPermission()); setBusy(false); }
   }
 
   if (!settings && (!config || config.enabled || dismissed || permission === "denied")) return null;
@@ -74,10 +88,12 @@ export function PushNotificationSettings({ scope, settings }: { scope: string; s
         <h2 className="flex items-center gap-2 text-sm font-semibold"><Bell className="size-4" /> Notifiche push</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {appleMobile && !standalone ? "Aggiungi FTB alla schermata Home e riaprila dalla sua icona."
-            : !supportsPush() ? "Le notifiche push non sono disponibili in questo browser."
+            : compatibilityIssue ? compatibilityMessages[compatibilityIssue]
             : permission === "denied" ? "Consenti le notifiche per FTB nelle impostazioni del dispositivo o del browser."
             : config?.enabled ? "Attive su questo dispositivo."
-            : "Ricevi gli avvisi di FTB anche quando l’app è chiusa."}
+            : config ? "Ricevi gli avvisi di FTB anche quando l’app è chiusa."
+            : error ? "Impossibile verificare lo stato delle notifiche push."
+            : "Verifica delle notifiche push…"}
         </p>
         {error && <p role="status" className="mt-1 text-sm text-destructive">{error}</p>}
       </div>
