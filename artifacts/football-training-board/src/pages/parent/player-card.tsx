@@ -1,3 +1,7 @@
+import { PlayerArchiveHistory } from "@/components/player-archive";
+import { Button } from "@/components/ui/button";
+import { downloadExport, showDownloadError } from "@/lib/export-download";
+import { familyApi } from "@/lib/family-actions";
 import { PlayerPortrait } from "@/components/player-portrait";
 import { MotorTestResults } from "@/components/training/MotorTestResults";
 import { Link } from "wouter";
@@ -117,6 +121,7 @@ function ParentActivitySummary({ data, isYouthSection }: { data: any; isYouthSec
 export default function ParentPlayerCard() {
   const [player, setPlayer] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting,setExporting] = useState(false);
 
   useEffect(() => {
     apiFetch("/parent/player-card")
@@ -146,6 +151,17 @@ export default function ParentPlayerCard() {
           </div>
         </div>
       </div>
+
+      <Button type="button" variant="outline" disabled={exporting} onClick={async () => {
+        setExporting(true);
+        try {
+          const archive = await familyApi("/parent/player-archive");
+          await downloadExport(new Blob([JSON.stringify(archive)],{type:"application/json"}),"archivio-giocatore.ftb.json");
+        } catch (error) { showDownloadError(error); }
+        finally { setExporting(false); }
+      }}>{exporting ? "Preparazione archivio…" : "Scarica archivio giocatore FTB"}</Button>
+
+      <PlayerArchiveHistory playerId={player.id} />
 
       <ParentActivitySummary data={player.activitySummary} isYouthSection={player.team?.clubSection === "settore_giovanile"} />
 

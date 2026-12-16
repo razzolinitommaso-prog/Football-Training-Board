@@ -1,3 +1,4 @@
+import { ImportPlayerArchive, PlayerArchiveHistory } from "@/components/player-archive";
 import { PlayerPortrait } from "@/components/player-portrait";
 import { canManageTrainingWorkGroups, compareTeamCategories } from "@workspace/api-zod";
 import { PlayerOperations } from "@/components/player-operations";
@@ -3427,6 +3428,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {nr === "secretary" && <ImportPlayerArchive />}
           {canExport && (
             <>
               <ImportExcelDialog
@@ -3912,6 +3914,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
             <DialogTitle>{playerDialogMode === "edit" ? t.editPlayer : "Scheda giocatore"}</DialogTitle>
           </DialogHeader>
           {editingPlayer && <PlayerOperations key={editingPlayer.id} player={editingPlayer}/>}
+          {nr === "secretary" && editingPlayer && <PlayerArchiveHistory key={editingPlayer.id} playerId={editingPlayer.id} />}
           {editingPlayer && (
             playerDialogMode === "view" ? (
             <form onSubmit={editForm.handleSubmit(handleEditSubmit, handlePlayerFormInvalid)} onInvalidCapture={handlePlayerNativeInvalid} className="space-y-4 pt-2">

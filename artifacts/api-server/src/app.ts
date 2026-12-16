@@ -73,7 +73,14 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: "12mb" }));
+const jsonBody = express.json({ limit: "12mb" });
+app.use((req, res, next) => {
+  if (req.method === "POST" && ["/api/player-archive/preview", "/api/player-archive/import"].includes(req.path)) {
+    next();
+    return;
+  }
+  jsonBody(req,res,next);
+});
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 

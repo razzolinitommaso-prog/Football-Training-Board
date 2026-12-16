@@ -1,3 +1,4 @@
+import { archiveLimit } from "../lib/player-archive";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Router, raw, type Request } from "express";
 import { requireAuth } from "../lib/auth";
@@ -12,8 +13,9 @@ setInterval(clean,60_000).unref();
 const router = Router();
 router.post("/export-downloads", requireAuth, (req,res,next)=>{
   if(!req.session.clubId){res.status(403).json({error:"Seleziona una società prima di esportare."});return;}
-  raw({type:"application/octet-stream",limit:MAX_FILE})(req,res,error=>{
-    if(error){res.status(413).json({error:"Il file supera il limite di 20 MB."});return;}
+  const archive = req.session.role === "parent" && req.headers["x-export-filename"] === "archivio-giocatore.ftb.json";
+  raw({type:"application/octet-stream",limit:archive ? archiveLimit : MAX_FILE})(req,res,error=>{
+    if(error){res.status(413).json({error:archive ? "L’archivio supera il limite di 64 MB." : "Il file supera il limite di 20 MB."});return;}
     next();
   });
 }, (req,res)=>{

@@ -1,3 +1,4 @@
+import { archiveLimit, readPlayerArchives, sealPlayerArchive, snapshotPlayer } from "../lib/player-archive";
 import { availabilityCalendarTime, availabilityDeadline, consumeAvailabilityUnlock, ensureAvailabilityWorkflow, requestAvailabilityUnlock } from "../lib/availability-workflow";
 import { ensureFamilyEventStorage, eventPartyKeys } from "../lib/family-event-storage";
 import { ensureParentTournamentAvailability, tournamentMatchScope } from "../lib/parent-tournament-availability";
@@ -966,6 +967,27 @@ router.get("/parent/kit", requireParentSession, async (req, res): Promise<void> 
     teamName,
     trainingKit: JSON.stringify(kit),
   }]);
+});
+
+router.get("/parent/player-archive/history", requireParentSession, async (req, res) => {
+  const playerId = getParentPlayerId(req);
+  if (!playerId) { res.sendStatus(403); return; }
+  res.set("Cache-Control", "no-store").json(await readPlayerArchives(req.session.clubId!,playerId));
+});
+
+router.get("/parent/player-archive", requireParentSession, async (req, res) => {
+  const clubId = req.session.clubId!;
+  const playerId = getParentPlayerId(req);
+  if (!playerId) { res.sendStatus(403); return; }
+  const [[player], [club]] = await Promise.all([
+    db.select().from(playersTable).where(and(eq(playersTable.clubId,clubId),eq(playersTable.id,playerId))),
+    db.select({ name: clubsTable.name }).from(clubsTable).where(eq(clubsTable.id,clubId)),
+  ]);
+  if (!player || !club) { res.sendStatus(404); return; }
+  const snapshots = await Promise.all([snapshotPlayer(player,club.name),readPlayerArchives(clubId,playerId)]);
+  const body = JSON.stringify(await sealPlayerArchive([snapshots[0], ...snapshots[1]]));
+  if (Buffer.byteLength(body) > archiveLimit) { res.status(413).json({ error: "L’archivio supera 64 MB." }); return; }
+  res.set("Cache-Control", "no-store").type("application/json").send(body);
 });
 
 router.get("/parent/player-card", requireParentSession, async (req, res): Promise<void> => {

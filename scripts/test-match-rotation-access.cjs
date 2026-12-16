@@ -54,6 +54,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--player-event-requests")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as eventRequests} from '../../artifacts/api-server/src/routes/player-event-requests';");
     }
+    if (process.argv.includes("--player-archive")) {
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as playerArchive} from '../../artifacts/api-server/src/routes/player-archive';");
+    }
     if (process.argv.includes("--family-actions")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as familyKitOrders} from '../../artifacts/api-server/src/routes/family-kit-orders';export {default as calendarEvents} from '../../artifacts/api-server/src/routes/calendar-extra-events';");
     }
@@ -217,6 +220,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (routes.availabilityWorkflow) app.use("/api", routes.availabilityWorkflow);
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.trainingRosters, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
+    if (routes.playerArchive) app.use("/api", routes.playerArchive);
     app.use("/api",routes.accountProfile);
     if (routes.eventRequests) app.use("/api", routes.eventRequests);
     if (routes.familyKitOrders) app.use("/api", routes.familyKitOrders, routes.calendarEvents);
@@ -458,6 +462,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       return;
     }
 
+    if (process.argv.includes("--player-archive")) {
+      await require("./test-player-archive.cjs")({ pg, base, call });
+      return;
+    }
     if (process.argv.includes("--family-actions")) {
       await require("./test-family-actions.cjs")({ pg, base, call });
       return;
