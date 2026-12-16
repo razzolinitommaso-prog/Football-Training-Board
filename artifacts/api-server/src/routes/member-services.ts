@@ -1,3 +1,4 @@
+import { ensureWarehouseCatalog, memberCatalogScope } from "../lib/warehouse-catalog";
 import {
   Router,
   type Request,
@@ -683,9 +684,14 @@ router.get(
   handle(async (req, res) => {
     await ensureWarehouseKitSchema();
     const club = req.session.clubId!;
+    const user = Number(req.query.userId ?? req.session.userId);
+    if (!Number.isSafeInteger(user) || user < 1) throw new MemberError(400, "Membro non valido.");
+    if (user !== req.session.userId) kitEditor(req);
+    await member(club, user);
+    await ensureWarehouseCatalog();
     const data = (
       await db.execute(
-        sql`SELECT id,name,code,size,category,notes,kit_slots AS "kitSlots",quantity_available AS "quantityAvailable",quantity_reserved AS "quantityReserved" FROM warehouse_items WHERE club_id=${club} AND section='apparel' AND is_active<>0 ORDER BY name,size,id`,
+        sql`SELECT w.id,w.name,w.code,w.size,w.category,w.notes,w.kit_slots AS "kitSlots",w.quantity_available AS "quantityAvailable",w.quantity_reserved AS "quantityReserved",d.photo FROM warehouse_items w LEFT JOIN warehouse_catalog_details d ON d.item_id=w.id WHERE w.club_id=${club} AND w.section='apparel' AND w.is_active<>0 AND ${memberCatalogScope(club, user)} ORDER BY w.name,w.size,w.id`,
       )
     ).rows;
     res.json(data);
@@ -701,10 +707,10 @@ router.get(
   "/member-services/:userId/kit",
   handle(async (req, res) => {
     const { club, user } = ids(req);
-    await member(club, user);
+    await Promise.all([member(club, user), ensureWarehouseCatalog()]);
     const rows = (
       await db.execute(
-        sql`SELECT k.slot,k.item_id AS "itemId",k.quantity,k.revision,w.name AS "itemName",w.size FROM member_kit_rows k JOIN warehouse_items w ON w.id=k.item_id AND w.club_id=k.club_id WHERE k.club_id=${club} AND k.user_id=${user} ORDER BY k.slot`,
+        sql`SELECT k.slot,k.item_id AS "itemId",k.quantity,k.revision,w.name AS "itemName",w.size,d.photo FROM member_kit_rows k JOIN warehouse_items w ON w.id=k.item_id AND w.club_id=k.club_id LEFT JOIN warehouse_catalog_details d ON d.item_id=w.id WHERE k.club_id=${club} AND k.user_id=${user} ORDER BY k.slot`,
       )
     ).rows;
     res.json({
@@ -718,7 +724,7 @@ router.put(
   "/member-services/:userId/kit/:slot",
   handle(async (req, res) => {
     kitEditor(req);
-    await ensureWarehouseKitSchema();
+    await Promise.all([ensureWarehouseKitSchema(), ensureWarehouseCatalog()]);
     const { club, user, actor } = ids(req),
       slot = String(req.params.slot);
     await kitPolicy(club, user, slot);
@@ -744,7 +750,7 @@ router.put(
         );
       const item = (
         await tx.execute<any>(
-          sql`SELECT id,name,category,notes,kit_slots AS "kitSlots" FROM warehouse_items WHERE club_id=${club} AND id=${body.itemId} AND section='apparel' AND is_active<>0 FOR UPDATE`,
+          sql`SELECT w.id,w.name,w.category,w.notes,w.kit_slots AS "kitSlots" FROM warehouse_items w LEFT JOIN warehouse_catalog_details d ON d.item_id=w.id WHERE w.club_id=${club} AND w.id=${body.itemId} AND w.section='apparel' AND w.is_active<>0 AND (${old?.item_id ?? null}=w.id OR ${memberCatalogScope(club, user)}) FOR UPDATE OF w`,
         )
       ).rows[0];
       if (!item || !(item.kitSlots ?? suggestKitSlots(item)).includes(slot))

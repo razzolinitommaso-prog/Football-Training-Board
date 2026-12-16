@@ -1,3 +1,4 @@
+import { KitProductPhoto, type KitAudience } from "@/components/warehouse-kit-catalog";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,8 @@ import {
 } from "@/lib/player-kit-catalog";
 
 export type PlayerKitVariant = KitCatalogItem & {
+  photo?: string | null;
+  audience?: KitAudience | null;
   price?: number | null;
   quantityAvailable?: number | null;
   quantityReserved?: number | null;
@@ -21,8 +24,10 @@ const areas = [
   { value: "representation", label: "Rappresentanza" },
 ] as const;
 
-export function PlayerKitEditor({ rows, items, requests, busy, requestsUnavailable, updateRow, requestRow, formatEuro, rowTotal, parsePrice }: {
+export function PlayerKitEditor({ rows, items, requests, playerId, teamId, busy, requestsUnavailable, updateRow, requestRow, formatEuro, rowTotal, parsePrice }: {
   rows: KitRow[];
+  playerId?: number;
+  teamId?: number | null;
   items: PlayerKitVariant[];
   requests: KitRequestLine[];
   busy: boolean;
@@ -36,6 +41,8 @@ export function PlayerKitEditor({ rows, items, requests, busy, requestsUnavailab
   const [area, setArea] = useState("training");
   const [onlyUnlinked, setOnlyUnlinked] = useState(false);
   const byId = new Map(items.map((item) => [String(item.id), item]));
+  const availableItems = items.filter(item => !item.audience ||
+    (playerId != null && item.audience.playerIds.includes(playerId)) || (teamId != null && item.audience.teamIds.includes(teamId)));
   const activeIds = new Set(byId.keys());
   const missing = (row: KitRow) => kitRowNeedsLink(row, activeIds);
   const visibleRows = rows.filter(row => row.sourcePaymentId || kitRowHasContent(row) || !rows.some(other => other.sourcePaymentId && other.slotKey === row.key));
@@ -64,6 +71,7 @@ export function PlayerKitEditor({ rows, items, requests, busy, requestsUnavailab
             const lines = requests.filter(line => line.rowKey === row.key);
             return <div key={row.key} className="space-y-2 py-3">
               <div className="flex flex-wrap justify-between gap-2"><span className="text-sm font-medium">{row.label}</span><strong className="text-sm tabular-nums">€ {formatEuro(rowTotal(row))}</strong></div>
+              <KitProductPhoto photo={item?.photo} name={item?.name ?? row.label} />
               <p className="text-xs text-muted-foreground">{item ? describeKitVariant(item) : "Articolo collegato al pagamento"} · {row.quantity} pezzi</p>
               <p className="text-xs text-muted-foreground">{lines.length ? lines.map(line => `${KIT_REQUEST_STATUS[line.status]} (${line.quantity})`).join(" · ") : "Da richiedere al Magazzino"}</p>
               <PaymentKitOrderButton paymentId={row.sourcePaymentId} />
@@ -97,12 +105,13 @@ export function PlayerKitEditor({ rows, items, requests, busy, requestsUnavailab
                   <span className="text-sm tabular-nums">€ {formatEuro(rowTotal(row))}</span>
                 </div>
               </div>
+              <div className="flex flex-wrap gap-2">{linkedItems.filter(item => item.photo).map(item => <KitProductPhoto key={item.id} photo={item.photo} name={item.name} />)}</div>
               <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem] sm:items-end">
                 <div className="min-w-0 space-y-1.5">
                   {componentSlots.map((slot, index) => {
                     const selected = selection[index];
                     const options = items.filter((item) => String(item.id) === selected ||
-                      (item.kitSlots ?? suggestKitSlots(item)).includes(slot.key));
+                      (availableItems.includes(item) && (item.kitSlots ?? suggestKitSlots(item)).includes(slot.key)));
                     return (
                       <Select key={slot.key} value={selected || (empty ? "_none" : "_manual")} disabled={busy || open}
                         onValueChange={(value) => {

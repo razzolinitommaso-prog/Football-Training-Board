@@ -1,3 +1,4 @@
+import { KitProductPhoto } from "@/components/warehouse-kit-catalog";
 import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,8 +9,9 @@ import { ScrollableSelect } from "@/components/ui/scrollable-select";
 import { useAuth } from "@/hooks/use-auth";
 import { euroCents, euroToCents, familyApi, shortDay } from "@/lib/family-actions";
 
-type Item = { id:number; name:string; code:string; size:string | null; unitCents:number };
+type Item = { id:number; name:string; code:string; size:string | null; unitCents:number; photo?:string | null };
 type Order = {
+  photo?:string | null;
   id:number; name:string; size:string | null; player:string; quantity:number; originalCents:number; proposedCents:number | null;
   dueDate:string | null; state:"processing" | "requote" | "accepted" | "ready" | "delivered" | "cancelled";
   canPrepare:boolean; canOrder:boolean; canReceive:boolean; canRestore:boolean;
@@ -148,6 +150,7 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
         </label>
         <label className="space-y-1 text-sm"><span>Quantità</span><Input type="number" min={1} max={100} step={1} required value={quantity} disabled={mutation.isPending} onChange={event => { setQuantity(Number(event.target.value)); changeDraft(); }} /></label>
       </div>
+      <KitProductPhoto photo={(selected ?? variants[0])?.photo} name={(selected ?? variants[0])?.name ?? ""} className="size-24" />
       {selected && <p className="text-sm">{euroCents(selected.unitCents)} per capo · <strong>{euroCents(selected.unitCents * quantity)} totale</strong></p>}
       <Button disabled={!selected || !Number.isInteger(quantity) || quantity < 1 || quantity > 100 || mutation.isPending}>Invia ordine</Button>
       {catalog.isError && <p role="alert" className="text-sm text-destructive">Listino Kit non disponibile.</p>}
@@ -160,9 +163,11 @@ export function FamilyKitOrders({ view }: { view:"parent" | "secretary" | "wareh
     {!!orders.data?.length && <ul className="divide-y border-t">
       {(canReview ? [...orders.data].sort((a,b) => Number(b.changeStatus === "pending") - Number(a.changeStatus === "pending")) : orders.data).map(order => <li key={order.id} className="space-y-2 py-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-3"><KitProductPhoto photo={order.photo} name={order.name} />
           <div className="min-w-0 break-words">
             <p className="font-medium">{order.name}{order.size && ` · ${order.size}`} · {order.quantity} pz</p>
             <p className="text-xs text-muted-foreground">{order.player}</p>
+          </div>
           </div>
           <Badge variant="outline">{labels[order.state]}</Badge>
         </div>

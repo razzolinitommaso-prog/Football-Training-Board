@@ -1,3 +1,4 @@
+import { KitAudienceEditor, KitProductPhoto, ZeusPhotoPreview, type KitAudience, type KitRecipients, type PhotoMatch } from "@/components/warehouse-kit-catalog";
 import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { WarehouseAnalytics } from "@/components/warehouse-analytics";
 import { Link } from "wouter";
@@ -42,11 +43,16 @@ type WarehouseItem = {
   supplier?: string | null;
   notes?: string | null;
   kitSlots?: string[] | null;
+  photo?: string | null;
+  audience?: KitAudience | null;
 };
 
 const LOW_STOCK_WARNING_THRESHOLD = 10;
 
 const emptyForm = {
+  applyToVariants: false,
+  photo: null as string | null,
+  audience: null as KitAudience | null,
   code: "",
   name: "",
   itemType: "inventory",
@@ -338,6 +344,8 @@ export default function WarehousePage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editing, setEditing] = useState<WarehouseItem | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [photoMatches, setPhotoMatches] = useState<PhotoMatch[] | null>(null);
+  const [readingPhotos, setReadingPhotos] = useState(false);
   const { toast } = useToast();
   const qc = useQueryClient();
   const categoryOptions = section === "apparel" ? APPAREL_CATEGORY_OPTIONS : FIELD_CATEGORY_OPTIONS;
@@ -346,6 +354,12 @@ export default function WarehousePage() {
   const { data: items = [], isLoading } = useQuery<WarehouseItem[]>({
     queryKey: ["/api/warehouse-items", club?.id, user?.id, section],
     queryFn: () => apiFetch(`/api/warehouse-items?section=${section}`),
+  });
+
+  const recipients = useQuery<KitRecipients>({
+    queryKey: ["/api/warehouse-kit-audience", club?.id, user?.id],
+    enabled: isDialogOpen && section === "apparel",
+    queryFn: () => apiFetch("/api/warehouse-kit-audience"),
   });
 
   const kitRequests = useQuery<KitRequestLine[]>({
@@ -429,6 +443,53 @@ export default function WarehousePage() {
     }).sort((a, b) => a.name.localeCompare(b.name, "it"));
   }, [items]);
 
+  async function previewZeus(file?: File) {
+    if (!file) return;
+    setReadingPhotos(true);
+    try {
+      const { readZeusPhotos } = await import("@/lib/warehouse-product-photo");
+      const photos = await readZeusPhotos(file);
+      if (!photos.length) throw new Error("Nessuna foto con un nome articolo leggibile nel PDF.");
+      const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+      const matches = photos.map(photo => {
+        const label = normalize(photo.name);
+        const exact = groupedItems.filter(group => normalize(group.name) === label);
+        const candidates = exact.length ? exact : groupedItems.filter(group => {
+          const article = normalize(group.name);
+          return article.length >= 5 && label.includes(article);
+        });
+        return { ...photo, key: candidates.length === 1 ? candidates[0].key : "" };
+      });
+      setPhotoMatches(matches.map(match => matches.filter(other => other.key === match.key).length === 1
+        ? match : { ...match, key: "" }));
+    } catch (error) {
+      toast({ title: "Anteprima Zeus non disponibile", description: (error as Error).message, variant: "destructive" });
+    } finally { setReadingPhotos(false); }
+  }
+
+  const savePhotos = useMutation({
+    mutationFn: (matches: PhotoMatch[]) => apiFetch("/api/warehouse-kit-photos", {
+      method: "PATCH",
+      body: JSON.stringify({ rows: matches.filter(match => match.key).map(match => ({
+        photo: match.photo, ids: groupedItems.find(group => group.key === match.key)?.items.map(item => item.id),
+      })) }),
+    }),
+    onSuccess: () => {
+      refreshKitCatalog();
+      setPhotoMatches(null);
+      toast({ title: "Foto del listino associate" });
+    },
+    onError: (error) => toast({ title: "Foto non salvate", description: error.message, variant: "destructive" }),
+  });
+
+  function refreshKitCatalog() {
+    void qc.invalidateQueries({ queryKey: ["/api/warehouse-items"] });
+    void qc.invalidateQueries({ queryKey: ["family-kit-catalog"] });
+    void qc.invalidateQueries({ queryKey: ["member-services"] });
+    void qc.invalidateQueries({ queryKey: ["/parent/kit-orders"] });
+    void qc.invalidateQueries({ queryKey: ["/family-kit-orders"] });
+  }
+
   const save = useMutation({
     mutationFn: async (payload: Record<string, unknown> | Record<string, unknown>[]) => {
       if (Array.isArray(payload)) {
@@ -443,7 +504,7 @@ export default function WarehousePage() {
       });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/warehouse-items"] });
+      refreshKitCatalog();
       setEditing(null);
       setForm(emptyForm);
       setIsDialogOpen(false);
@@ -475,6 +536,9 @@ export default function WarehousePage() {
     setEditing(item);
     setIsDialogOpen(true);
     setForm({
+      applyToVariants: false,
+      photo: item.photo ?? null,
+      audience: item.audience ?? null,
       code: item.code ?? "",
       name: item.name ?? "",
       itemType: item.itemType ?? "inventory",
@@ -507,6 +571,7 @@ export default function WarehousePage() {
       : [form.size];
     const payloads = selectedSizes.map((size) => ({
       section,
+      ...(section === "apparel" ? { photo: form.photo, audience: form.audience, applyToVariants: form.applyToVariants } : {}),
       code: selectedSizes.length > 1 ? automaticCode(section, form.category, size, cleanName) : cleanCode,
       name: cleanName,
       itemType: form.itemType || automaticItemType(section, `${form.category} ${cleanName}`),
@@ -584,6 +649,14 @@ export default function WarehousePage() {
               event.currentTarget.value = "";
             }}
           />
+          {section === "apparel" && <div>
+            <input id="warehouse-zeus" type="file" accept="application/pdf,.pdf" className="hidden"
+              onChange={event => { void previewZeus(event.target.files?.[0]); event.target.value = ""; }} />
+            <Button type="button" variant="outline" disabled={readingPhotos || isLoading}
+              onClick={() => document.getElementById("warehouse-zeus")?.click()}>
+              {readingPhotos ? "Lettura listino…" : "Carica foto da listino Zeus"}
+            </Button>
+          </div>}
           <Button type="button" variant="outline" className="gap-2" onClick={() => document.getElementById("warehouse-import")?.click()}>
             <Upload className="h-4 w-4" />
             Importa Excel
@@ -731,7 +804,8 @@ export default function WarehousePage() {
             <details key={group.key} className={cn("group rounded-lg border bg-card shadow-sm", group.hasWarning && "border-amber-300")}>
               <DisclosureSummary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3" indicator={false}>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{group.name}</p>
+                  <div className="flex items-center gap-2"><KitProductPhoto photo={group.items.find(item => item.photo)?.photo} name={group.name} />
+                    <p className="truncate text-sm font-semibold">{group.name}</p></div>
                   <p className="text-xs text-muted-foreground">{group.category} - {group.items.length} taglie/formati</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -845,6 +919,14 @@ export default function WarehousePage() {
         </>
       )}
 
+      <Dialog open={photoMatches !== null} onOpenChange={open => { if (!open && !savePhotos.isPending) setPhotoMatches(null); }}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Anteprima abbinamenti Zeus</DialogTitle></DialogHeader>
+          {photoMatches && <ZeusPhotoPreview rows={photoMatches} options={groupedItems.map(group => ({
+            key: group.key, name: group.category === group.name ? group.name : `${group.name} · ${group.category}`,
+          }))} onChange={setPhotoMatches} onSave={() => savePhotos.mutate(photoMatches)} pending={savePhotos.isPending} />}
+        </DialogContent>
+      </Dialog>
       <Dialog open={Boolean(kitMapping)} onOpenChange={(open) => { if (!open) setKitMapping(null); }}>
         <DialogContent className="flex max-h-[85dvh] max-w-md flex-col">
           <DialogHeader><DialogTitle>Collega al kit · {kitMapping?.title}</DialogTitle></DialogHeader>
@@ -873,6 +955,33 @@ export default function WarehousePage() {
             <DialogTitle>{editing ? "Modifica articolo" : "Nuovo articolo"} - {sectionLabel(section)}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4">
+            {section === "apparel" && <>
+              <div className="flex flex-wrap items-end gap-3">
+                <KitProductPhoto photo={form.photo} name={form.name || "Foto articolo"} className="size-24" />
+                <Label className="space-y-2">Foto articolo
+                  <Input type="file" accept="image/jpeg,image/png,image/webp" onChange={async event => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const { readKitProductPhoto } = await import("@/lib/warehouse-product-photo");
+                      const photo = await readKitProductPhoto(file);
+                      setForm(previous => ({ ...previous, photo }));
+                    } catch { toast({ title: "Foto non leggibile", variant: "destructive" }); }
+                  }} />
+                </Label>
+                {form.photo && <Button type="button" variant="outline" onClick={() => setForm(previous => ({ ...previous, photo: null }))}>Rimuovi foto</Button>}
+              </div>
+              <KitAudienceEditor value={form.audience} options={recipients.data} onChange={audience => setForm(previous => ({ ...previous, audience }))} />
+              {editing && groupedItems.some(group => group.items.length > 1 && group.items.some(item => item.id === editing.id)) && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.applyToVariants}
+                    onChange={event => setForm(previous => ({ ...previous, applyToVariants: event.target.checked }))} />
+                  Applica foto e destinatari a tutte le taglie
+                </label>
+              )}
+              {recipients.isError && <p role="alert" className="text-sm text-destructive">Destinatari non disponibili.</p>}
+            </>}
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Codice articolo</Label>

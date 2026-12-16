@@ -1,3 +1,4 @@
+import { ensureWarehouseCatalog, saveWarehouseDetails, warehousePhoto, warehouseAudience, playerCatalogScope } from "../lib/warehouse-catalog";
 import { isPlayerRequestNotification, PLAYER_REQUEST_PENDING } from "../lib/player-request-notifications";
 import { isForecastPlayer, standaloneAnnualBalance, standaloneQuoteRows, registrationAnnualAdjustment } from "@workspace/api-zod";
 import { supplementalTrainingTeam } from "../lib/training-roster-policy";
@@ -285,12 +286,15 @@ async function writeReceiptTime(tx: Pick<typeof db, "execute">, id: number, date
   }
 }
 
-async function paymentKitArticle(clubId: number, itemId: number) {
+async function paymentKitArticle(clubId: number, itemId: number, playerId?: number) {
+  await ensureWarehouseCatalog();
   const [article] = await db.select({
     id: warehouseItemsTable.id, name: warehouseItemsTable.name,
     code: warehouseItemsTable.code, size: warehouseItemsTable.size,
-  }).from(warehouseItemsTable).where(and(
+  }).from(warehouseItemsTable)
+    .leftJoin(sql`warehouse_catalog_details d`, sql`d.item_id=${warehouseItemsTable.id}`).where(and(
     eq(warehouseItemsTable.clubId, clubId), eq(warehouseItemsTable.id, itemId),
+    playerId === undefined ? undefined : playerCatalogScope(clubId, playerId),
     eq(warehouseItemsTable.section, "apparel"), eq(warehouseItemsTable.isActive, 1),
     sql`${warehouseItemsTable.itemType} NOT IN ('annual_fee', 'registration_fee', 'insurance_fee', 'shuttle_fee')`,
   ));
@@ -397,7 +401,7 @@ router.post("/player-payments", requireAuth, async (req, res): Promise<void> => 
   }
   const scope = kitItemId !== undefined ? await getScopedPlayerIds(req, clubId) : null;
   if (scope && !scope.includes(player.id)) { res.status(404).json({ error: "Giocatore non trovato." }); return; }
-  const article = kitItemId !== undefined ? await paymentKitArticle(clubId, kitItemId) : undefined;
+  const article = kitItemId !== undefined ? await paymentKitArticle(clubId, kitItemId, player.id) : undefined;
   if (kitItemId !== undefined && !article) { res.status(404).json({ error: "Articolo kit non più disponibile." }); return; }
   const kitDescription = article ? ["Kit", article.name, article.size, typeof description === "string" ? description.trim() : ""].filter(Boolean).join(" · ") : null;
   const values = {
@@ -1086,14 +1090,57 @@ router.get("/warehouse-items", requireAuth, async (req, res): Promise<void> => {
     res.status(403).json({ error: "Non autorizzato" });
     return;
   }
-  await ensureWarehouseKitSchema();
+  await Promise.all([ensureWarehouseKitSchema(), ensureWarehouseCatalog()]);
   const section = String(req.query.section ?? "");
   const clubId = req.session.clubId!;
   const where = section && section !== "all"
     ? and(eq(warehouseItemsTable.clubId, clubId), eq(warehouseItemsTable.section, section))
     : eq(warehouseItemsTable.clubId, clubId);
-  const records = await db.select().from(warehouseItemsTable).where(where).orderBy(asc(warehouseItemsTable.name), asc(warehouseItemsTable.size));
+  const records = await db.select({ ...getTableColumns(warehouseItemsTable), photo: sql<string | null>`d.photo`, audience: sql`d.audience` }).from(warehouseItemsTable)
+    .leftJoin(sql`warehouse_catalog_details d`, sql`d.item_id=${warehouseItemsTable.id}`).where(where).orderBy(asc(warehouseItemsTable.name), asc(warehouseItemsTable.size));
   res.json(records);
+});
+
+router.get("/warehouse-kit-audience", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  if (!club || !canEditWarehouse(req.session.role)) { res.sendStatus(403); return; }
+  const [teams, players, members] = await Promise.all([
+    db.execute(sql`SELECT id, name FROM teams WHERE club_id=${club} ORDER BY name`),
+    db.execute(sql`SELECT id, concat_ws(' ', last_name, first_name) AS name FROM players WHERE club_id=${club} ORDER BY last_name, first_name`),
+    db.execute(sql`SELECT m.id, concat_ws(' ', u.last_name, u.first_name) || ' · ' || m.role AS name
+      FROM club_memberships m JOIN users u ON u.id=m.user_id WHERE m.club_id=${club} AND m.role<>'parent'
+      ORDER BY u.last_name,u.first_name,m.role`),
+  ]);
+  res.json({ teamIds: teams.rows, playerIds: players.rows, memberIds: members.rows });
+});
+
+router.patch("/warehouse-kit-photos", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  if (!club || !canEditWarehouse(req.session.role)) { res.sendStatus(403); return; }
+  const rows = req.body?.rows;
+  if (!Array.isArray(rows) || !rows.length || rows.length > 50) { res.sendStatus(400); return; }
+  const photos = new Map<number, string>();
+  try {
+    for (const row of rows) {
+      const photo = warehousePhoto(row?.photo);
+      if (!photo || !Array.isArray(row?.ids) || !row.ids.length) throw new Error("Seleziona un articolo.");
+      for (const id of row.ids) {
+        if (!Number.isSafeInteger(id) || id < 1 || photos.has(id) || photos.size >= 1000) throw new Error("Controlla gli abbinamenti duplicati.");
+        photos.set(id, photo);
+      }
+    }
+  } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
+  await ensureWarehouseCatalog();
+  const saved = await db.transaction(async tx => {
+    const ids = [...photos.keys()];
+    const items = await tx.select({ id: warehouseItemsTable.id }).from(warehouseItemsTable)
+      .where(and(eq(warehouseItemsTable.clubId, club), eq(warehouseItemsTable.section, "apparel"), inArray(warehouseItemsTable.id, ids)))
+      .orderBy(asc(warehouseItemsTable.id)).for("update");
+    if (items.length !== ids.length) return false;
+    for (const item of items) await saveWarehouseDetails(tx, item.id, photos.get(item.id), undefined);
+    return true;
+  });
+  res.sendStatus(saved ? 204 : 409);
 });
 
 router.post("/warehouse-items", requireAuth, async (req, res): Promise<void> => {
@@ -1101,7 +1148,7 @@ router.post("/warehouse-items", requireAuth, async (req, res): Promise<void> => 
     res.status(403).json({ error: "Solo la segreteria puo modificare il magazzino" });
     return;
   }
-  await ensureWarehouseKitSchema();
+  await Promise.all([ensureWarehouseKitSchema(), ensureWarehouseCatalog()]);
   const { section, code, name, itemType, price, isActive, category, size, quantityAvailable, quantityReserved, reorderThreshold, supplier, notes } = req.body;
   const cleanSection = section === "field" ? "field" : "apparel";
   const cleanCategory = category ? String(category).trim() : null;
@@ -1114,24 +1161,36 @@ router.post("/warehouse-items", requireAuth, async (req, res): Promise<void> => 
     try { kitSlots = cleanKitSlots(req.body.kitSlots); }
     catch (error) { if (sendKitError(res, error)) return; throw error; }
   }
-  const [record] = await db.insert(warehouseItemsTable).values({
-    clubId: req.session.clubId!,
-    section: cleanSection,
-    kitSlots,
-    code: cleanCode,
-    name: cleanName,
-    itemType: makeWarehouseItemType(cleanSection, itemType, cleanName, cleanCategory),
-    price: cleanPrice(price),
-    isActive: isActive === 0 || isActive === false ? 0 : 1,
-    category: cleanCategory,
-    size: cleanSize,
-    quantityAvailable: cleanNumber(quantityAvailable),
-    quantityReserved: cleanNumber(quantityReserved),
-    reorderThreshold: cleanNumber(reorderThreshold),
-    supplier: supplier ? String(supplier).trim() : null,
-    notes: notes ? String(notes).trim() : null,
-  }).returning();
-  res.status(201).json(record);
+  let photo: ReturnType<typeof warehousePhoto> | undefined;
+  let audience: Awaited<ReturnType<typeof warehouseAudience>> | undefined;
+  try {
+    if (req.body.photo !== undefined) photo = warehousePhoto(req.body.photo);
+    if (req.body.audience !== undefined) audience = await warehouseAudience(req.session.clubId!, req.body.audience);
+  } catch (error) {
+    res.status(400).json({ error: (error as Error).message }); return;
+  }
+  const record = await db.transaction(async tx => {
+    const [row] = await tx.insert(warehouseItemsTable).values({
+      clubId: req.session.clubId!,
+      section: cleanSection,
+      kitSlots,
+      code: cleanCode,
+      name: cleanName,
+      itemType: makeWarehouseItemType(cleanSection, itemType, cleanName, cleanCategory),
+      price: cleanPrice(price),
+      isActive: isActive === 0 || isActive === false ? 0 : 1,
+      category: cleanCategory,
+      size: cleanSize,
+      quantityAvailable: cleanNumber(quantityAvailable),
+      quantityReserved: cleanNumber(quantityReserved),
+      reorderThreshold: cleanNumber(reorderThreshold),
+      supplier: supplier ? String(supplier).trim() : null,
+      notes: notes ? String(notes).trim() : null,
+    }).returning();
+    await saveWarehouseDetails(tx, row.id, photo, audience);
+    return row;
+  });
+  res.status(201).json({ ...record, photo, audience });
 });
 
 router.patch("/warehouse-items/:id", requireAuth, async (req, res): Promise<void> => {
@@ -1141,7 +1200,7 @@ router.patch("/warehouse-items/:id", requireAuth, async (req, res): Promise<void
   }
   const id = parseInt(String(req.params.id));
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await ensureWarehouseKitSchema();
+  await Promise.all([ensureWarehouseKitSchema(), ensureWarehouseCatalog()]);
   const updates: Record<string, unknown> = {};
   if (req.body.kitSlots !== undefined) {
     try { updates.kitSlots = cleanKitSlots(req.body.kitSlots); }
@@ -1172,8 +1231,32 @@ router.patch("/warehouse-items/:id", requireAuth, async (req, res): Promise<void
   if (req.body.quantityAvailable !== undefined) updates.quantityAvailable = cleanNumber(req.body.quantityAvailable);
   if (req.body.quantityReserved !== undefined) updates.quantityReserved = cleanNumber(req.body.quantityReserved);
   if (req.body.reorderThreshold !== undefined) updates.reorderThreshold = cleanNumber(req.body.reorderThreshold);
-  const [record] = await db.update(warehouseItemsTable).set(updates)
-    .where(and(eq(warehouseItemsTable.id, id), eq(warehouseItemsTable.clubId, req.session.clubId!))).returning();
+  let photo: ReturnType<typeof warehousePhoto> | undefined;
+  let audience: Awaited<ReturnType<typeof warehouseAudience>> | undefined;
+  try {
+    if (req.body.photo !== undefined) photo = warehousePhoto(req.body.photo);
+    if (req.body.audience !== undefined) audience = await warehouseAudience(req.session.clubId!, req.body.audience);
+  } catch (error) {
+    res.status(400).json({ error: (error as Error).message }); return;
+  }
+  const record = await db.transaction(async tx => {
+    const variants = req.body.applyToVariants === true && (photo !== undefined || audience !== undefined)
+      ? await tx.execute<{ id: number }>(sql`
+        SELECT variant.id FROM warehouse_items item JOIN warehouse_items variant
+          ON variant.club_id=item.club_id AND variant.section=item.section AND variant.name=item.name
+            AND coalesce(variant.category, '')=coalesce(item.category, '')
+        WHERE item.club_id=${req.session.clubId!} AND item.id=${id} AND item.section='apparel'
+        ORDER BY variant.id FOR UPDATE OF variant
+      `) : undefined;
+    const [row] = await tx.update(warehouseItemsTable).set(updates)
+      .where(and(eq(warehouseItemsTable.id, id), eq(warehouseItemsTable.clubId, req.session.clubId!))).returning();
+    if (row) {
+      for (const variant of variants?.rows.length ? variants.rows : [row]) {
+        await saveWarehouseDetails(tx, variant.id, photo, audience);
+      }
+    }
+    return row;
+  });
   if (!record) { res.status(404).json({ error: "Not found" }); return; }
   res.json(record);
 });

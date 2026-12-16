@@ -102,6 +102,7 @@ export type MemberKit = {
     slot: string;
     itemId: number;
     itemName: string;
+    photo?: string | null;
     size: string | null;
     quantity: number;
     revision: number;

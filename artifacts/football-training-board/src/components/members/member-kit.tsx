@@ -1,3 +1,4 @@
+import { KitProductPhoto } from "@/components/warehouse-kit-catalog";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { suggestKitSlots, describeKitVariant } from "@workspace/api-zod";
@@ -12,6 +13,7 @@ import {
   type MemberKitLine,
 } from "@/lib/member-services";
 type Item = {
+  photo?: string | null;
   id: number;
   name: string;
   size: string | null;
@@ -228,6 +230,7 @@ function MemberKitSlot({
         variant: "destructive",
       }),
   });
+  const selectedPhoto = variants.find(item => String(item.id) === itemId);
   const changed =
       itemId !== String(row?.itemId ?? "") ||
       Number(quantity) !== (row?.quantity ?? 1),
@@ -247,6 +250,7 @@ function MemberKitSlot({
               : "Non registrato"}
         </span>
       </div>
+      <KitProductPhoto photo={selectedPhoto?.photo ?? (String(row?.itemId) === itemId ? row?.photo : null)} name={selectedPhoto?.name ?? row?.itemName ?? ""} />
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6rem]">
         <label className="min-w-0 text-xs">
           Articolo e taglia
@@ -345,9 +349,11 @@ export function MemberKitPanel({
     queryKey: ["member-services", club?.id, user?.id, role, "kit", userId],
     queryFn: () => memberApi<MemberKit>(`/${userId}/kit`),
   });
+  const canLoadCatalog = role === "secretary" || user?.id === userId;
   const catalog = useQuery({
-    queryKey: ["member-services", club?.id, user?.id, role, "kit-catalog"],
-    queryFn: () => memberApi<Item[]>("/kit-catalog"),
+    enabled: canLoadCatalog,
+    queryKey: ["member-services", club?.id, user?.id, role, "kit-catalog", userId],
+    queryFn: () => memberApi<Item[]>(`/kit-catalog?userId=${userId}`),
   });
   return (
     <div className="space-y-4">
@@ -360,7 +366,7 @@ export function MemberKitPanel({
         <p role="alert" className="text-sm text-destructive">
           {kit.error?.message ?? catalog.error?.message}
         </p>
-      ) : kit.isPending || catalog.isPending ? (
+      ) : kit.isPending || (canLoadCatalog && catalog.isPending) ? (
         <p>Caricamento dotazione…</p>
       ) : (
         <>
@@ -373,7 +379,7 @@ export function MemberKitPanel({
                 label={slot.label}
                 row={kit.data.rows.find((r) => r.slot === slot.key)}
                 requests={kit.data.requests}
-                items={catalog.data}
+                items={catalog.data ?? []}
                 canEdit={kit.data.canEdit}
               />
             ))}

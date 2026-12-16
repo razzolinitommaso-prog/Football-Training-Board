@@ -1,10 +1,11 @@
+import { ensureWarehouseCatalog, playerCatalogScope } from "./warehouse-catalog";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 
 let schemaReady: Promise<unknown> | undefined;
 
 export function ensureWarehouseKitSchema() {
-  schemaReady ??= db.transaction(async tx => {
+  schemaReady ??= ensureWarehouseCatalog().then(() => db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(73319821)`);
     await tx.execute(sql`ALTER TABLE warehouse_items ADD COLUMN IF NOT EXISTS kit_slots JSONB`);
     await tx.execute(sql`
@@ -33,7 +34,7 @@ export function ensureWarehouseKitSchema() {
     await tx.execute(sql`DROP TRIGGER IF EXISTS release_warehouse_kit_reserve ON warehouse_kit_requests`);
     await tx.execute(sql`CREATE TRIGGER release_warehouse_kit_reserve BEFORE DELETE ON warehouse_kit_requests
       FOR EACH ROW EXECUTE FUNCTION release_warehouse_kit_reserve()`);
-  }).catch((error) => {
+  })).catch((error) => {
     schemaReady = undefined;
     throw error;
   });
@@ -125,8 +126,10 @@ export async function validateKitLinks(tx: Tx, clubId: number, playerId: number,
     const oldIds = itemIds(previous.find((entry) => entry.key === row.key));
     for (const id of itemIds(row).filter((id) => !oldIds.includes(id))) {
       if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) throw new KitRequestError(400, "Variante kit non valida");
-      const result = await tx.execute(sql`SELECT id FROM warehouse_items
-        WHERE club_id = ${clubId} AND id = ${id} AND section = 'apparel' AND is_active <> 0 AND price IS NOT NULL`);
+      const result = await tx.execute(sql`SELECT w.id FROM warehouse_items w
+        LEFT JOIN warehouse_catalog_details d ON d.item_id=w.id
+        WHERE w.club_id = ${clubId} AND w.id = ${id} AND w.section = 'apparel' AND w.is_active <> 0 AND w.price IS NOT NULL
+          AND (${Boolean(row.sourcePaymentId)} OR ${playerCatalogScope(clubId, playerId)})`);
       if (!result.rows.length) throw new KitRequestError(400, "Variante kit non disponibile nel listino della società");
     }
   }

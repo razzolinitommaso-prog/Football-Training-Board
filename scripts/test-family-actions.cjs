@@ -18,7 +18,7 @@ module.exports = async ({pg,base,call}) => {
       VALUES (401,1,'scuola_calcio','cena','Cena di prova','${eventDay}','${eventDay}','19:30','22:00','everyday','all','all',1,'[]','[]','[]'),
              (402,1,'scuola_calcio','cena','Evento privato','${eventDay}','${eventDay}','19:30','22:00','everyday','all','staff',0,'[]','[]','[]');
     INSERT INTO warehouse_items(id,club_id,section,code,name,item_type,price,size,is_active,quantity_available,quantity_reserved)
-      VALUES (401,1,'apparel','TEST-12','Tuta','inventory',45,'12',1,2,0),(402,2,'apparel','PRIVATE','Altra società','inventory',20,'12',1,1,0);
+      VALUES (401,1,'apparel','TEST-12','Tuta','inventory',45,'12',1,2,0),(402,2,'apparel','PRIVATE','Altra società','inventory',20,'12',1,1,0),(403,1,'apparel','TEST-14','Tuta','inventory',45,'14',1,2,0);
   `);
   const config = await send("/calendar-extra-events/401/family","PATCH",secretary,{familyReplyDeadline:tomorrow,familyPrices:{athlete:500,adult:1000,guestChild:0}});
   assert.equal(config.status,200,JSON.stringify(config.data));
@@ -35,16 +35,29 @@ module.exports = async ({pg,base,call}) => {
   await pg.exec("UPDATE calendar_extra_events SET family_reply_deadline='2020-01-01' WHERE id=401");
   assert.equal((await send(RSVP,"PUT",parent,{attending:true,counts:{adult:1}})).status,409);
 
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=";
+  const outsider = { "x-role":"parent", "x-child":"102" };
+  assert.equal((await send("/warehouse-kit-photos", "PATCH", secretary, { rows: [{ ids:[401,402], photo }] })).status,409);
+  assert.equal((await send("/warehouse-kit-photos", "PATCH", secretary, { rows: [{ ids:[401], photo }] })).status,204);
+  const target = { teamIds:[], playerIds:[101], memberIds:[] };
+  assert.equal((await send("/warehouse-items/401", "PATCH", secretary, { name:"Tuta", photo, audience:target, applyToVariants:true })).status,200);
+  assert.ok(!(await call("/parent/kit-catalog",outsider)).data.some(item=>item.id===401));
   const items = (await call("/parent/kit-catalog",parent)).data;
+  assert.equal(items.find(item=>item.id===401).photo, photo);
+  assert.equal(items.find(item=>item.id===403).photo, photo);
+  assert.ok(!(await call("/parent/kit-catalog",outsider)).data.some(item=>item.id===403));
   assert.equal(items.find(item=>item.id===401).unitCents,4500);
   assert.ok(!items.some(item=>item.id===402));
   const body = { itemId:401, unitCents:4500, quantity:1, requestKey:randomUUID() };
+  assert.equal((await send("/parent/kit-orders","POST",outsider,body)).status,409);
   assert.equal((await send("/parent/kit-orders","POST",parent,{...body,unitCents:1})).status,409);
   const first = await send("/parent/kit-orders","POST",parent,body);
   assert.equal(first.status,201,JSON.stringify(first.data));
   const id = first.data.id;
   assert.equal((await send("/parent/kit-orders","POST",parent,body)).data.id,id);
   assert.equal((await call("/family-kit-orders",warehouse)).data[0].state,"processing");
+  assert.equal((await call("/family-kit-orders",secretary)).data[0].photo,photo);
+  assert.equal((await call("/parent/kit-orders",parent)).data[0].photo,photo);
   assert.equal((await call("/parent/kit-orders",{"x-role":"parent","x-child":"102"})).data.length,0);
   const desk = "/family-kit-orders/"+id, family = "/parent/kit-orders/"+id;
   assert.equal((await send(desk,"PATCH",warehouse,{action:"review",amountCents:4700,dueDate:null})).status,403);

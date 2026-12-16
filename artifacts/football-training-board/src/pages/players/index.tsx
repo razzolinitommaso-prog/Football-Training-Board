@@ -5190,7 +5190,7 @@ export default function PlayersList({ section: pageSection }: PlayersListProps =
                       <Button type="button" size="sm" variant="outline" disabled={isSavingKit}
                         onClick={() => void saveKitLinks()}>Salva collegamenti</Button>
                     </div>
-                    <PlayerKitEditor rows={kitRows} items={kitListItems} requests={currentKitRequests} busy={isSavingKit || kitRequestsPending}
+                    <PlayerKitEditor playerId={editingPlayer?.id} teamId={editingPlayer?.teamId} rows={kitRows} items={kitListItems} requests={currentKitRequests} busy={isSavingKit || kitRequestsPending}
                       requestsUnavailable={kitRequestsError} updateRow={updateKitRow}
                       requestRow={(key) => { if (!kitRequestsPending) void saveKitLinks(key); }} formatEuro={formatEuro} rowTotal={kitRowTotal} parsePrice={parseEuroInput} />
                     {kitRows.some(row => row.sourcePaymentId) && <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">Gli articoli provenienti da Pagamenti sono già registrati e si gestiscono dal relativo movimento. Il piano qui sotto riguarda solo le altre voci kit: € {formatEuro(unregisteredKitTotal)}.</p>}

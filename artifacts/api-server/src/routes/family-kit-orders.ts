@@ -1,3 +1,4 @@
+import { ensureWarehouseCatalog, playerCatalogScope } from "../lib/warehouse-catalog";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db, playerPaymentsTable, playersTable, warehouseItemsTable } from "@workspace/db";
@@ -12,7 +13,7 @@ const router: IRouter = Router();
 const staffReaders = ["admin", "presidente", "director", "secretary", "sporting_director", "warehouse_keeper"];
 const readyRoles = ["secretary", "warehouse_keeper"];
 const catalog = warehouseItemsTable;
-const fields = { id:catalog.id, name:catalog.name, code:catalog.code, size:catalog.size, price:catalog.price };
+const fields = { id:catalog.id, name:catalog.name, code:catalog.code, size:catalog.size, price:catalog.price, photo:sql<string | null>`d.photo` };
 const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
@@ -43,6 +44,7 @@ function ensureStorage() {
       )`);
     await tx.execute(sql`
       ALTER TABLE family_kit_orders
+        ADD COLUMN IF NOT EXISTS item_photo text,
         ADD COLUMN IF NOT EXISTS cancelled_at timestamptz,
         ADD COLUMN IF NOT EXISTS change_kind text CHECK(change_kind IN ('cancel','return')),
         ADD COLUMN IF NOT EXISTS change_status text CHECK(change_status IN ('pending','approved','rejected')),
@@ -74,7 +76,9 @@ function sendError(res: Response, error: unknown) {
 
 router.get("/parent/kit-catalog", requireAuth, async (req, res) => {
   if (!req.session.clubId || !validId(childId(req))) { res.sendStatus(403); return; }
-  const items = await db.select(fields).from(catalog).where(catalogScope(req.session.clubId)).orderBy(asc(catalog.name), asc(catalog.size));
+  await ensureWarehouseCatalog();
+  const items = await db.select(fields).from(catalog).leftJoin(sql`warehouse_catalog_details d`, sql`d.item_id=${catalog.id}`)
+    .where(and(catalogScope(req.session.clubId), playerCatalogScope(req.session.clubId, childId(req)))).orderBy(asc(catalog.name), asc(catalog.size));
   res.json(items.map(({ price, ...item }) => ({ ...item, unitCents: Math.round(Number(price) * 100) })));
 });
 
@@ -84,10 +88,10 @@ router.get(["/parent/kit-orders", "/family-kit-orders"], requireAuth, async (req
   const playerId = childId(req);
   const role = normalizeSessionRole(req.session.role);
   if (!clubId || (parent ? !validId(playerId) : !staffReaders.includes(role))) { res.sendStatus(403); return; }
-  await Promise.all([ensureStorage(), ensureWarehouseKitSchema()]);
+  await Promise.all([ensureStorage(), ensureWarehouseKitSchema(), ensureWarehouseCatalog()]);
   const scope = parent ? sql`p.id=${playerId}` : await staffScope(req);
   const result = await db.execute(sql`
-    SELECT o.id, o.item_name AS name, o.size, o.quantity,
+    SELECT o.id, o.item_name AS name, o.size, o.quantity, coalesce(o.item_photo,d.photo) AS photo,
       o.original_cents AS "originalCents", o.proposed_cents AS "proposedCents", o.due_date::text AS "dueDate",
       concat(p.last_name,' ',p.first_name) AS player,
       o.change_kind AS "changeKind", o.change_status AS "changeStatus", o.change_reason AS "changeReason",
@@ -105,6 +109,7 @@ router.get(["/parent/kit-orders", "/family-kit-orders"], requireAuth, async (req
       (o.state='accepted' AND o.payment_id IS NOT NULL AND lines.total=0) AS "canRestore",
       o.created_at AS "createdAt"
     FROM family_kit_orders o JOIN players p ON p.id=o.player_id AND p.club_id=o.club_id
+    LEFT JOIN warehouse_catalog_details d ON d.item_id=o.item_id
     LEFT JOIN LATERAL (
       SELECT count(*) AS total, sum(quantity) FILTER (WHERE status='delivered') AS delivered,
         sum(quantity) FILTER (WHERE (archived_at IS NULL AND status IN ('reserved','arrived')) OR status='delivered') AS covered,
@@ -127,17 +132,18 @@ router.post("/parent/kit-orders", requireAuth, async (req, res) => {
     typeof requestKey !== "string" || !/^[0-9a-f-]{36}$/i.test(requestKey)) { res.sendStatus(400); return; }
   const [player] = await db.select({ id:playersTable.id }).from(playersTable).where(and(eq(playersTable.id, playerId),eq(playersTable.clubId, clubId)));
   if (!player) { res.sendStatus(403); return; }
-  await ensureStorage();
+  await Promise.all([ensureStorage(), ensureWarehouseCatalog()]);
   const prior = await db.execute<{id:number}>(sql`SELECT id FROM family_kit_orders
     WHERE club_id=${clubId} AND player_id=${playerId} AND request_key=${requestKey}`);
   if (prior.rows[0]) { res.json(prior.rows[0]); return; }
-  const [item] = await db.select(fields).from(catalog).where(and(catalogScope(clubId),eq(catalog.id,itemId)));
+  const [item] = await db.select(fields).from(catalog).leftJoin(sql`warehouse_catalog_details d`, sql`d.item_id=${catalog.id}`)
+    .where(and(catalogScope(clubId),eq(catalog.id,itemId),playerCatalogScope(clubId,playerId)));
   if (!item || Math.round(Number(item.price)*100) !== unitCents || unitCents * quantity > 2147483647) {
     res.status(409).json({ error:"Il prezzo o la disponibilità a catalogo sono cambiati. Aggiorna il listino." }); return;
   }
   const saved = await db.execute<{id:number}>(sql`
-    INSERT INTO family_kit_orders(club_id,player_id,request_key,item_id,item_name,item_code,size,quantity,original_cents)
-    VALUES (${clubId},${playerId},${requestKey},${item.id},${item.name},${item.code},${item.size},${quantity},${unitCents * quantity})
+    INSERT INTO family_kit_orders(club_id,player_id,request_key,item_id,item_name,item_code,size,quantity,original_cents,item_photo)
+    VALUES (${clubId},${playerId},${requestKey},${item.id},${item.name},${item.code},${item.size},${quantity},${unitCents * quantity},${item.photo})
     ON CONFLICT(club_id,player_id,request_key) DO UPDATE SET request_key=excluded.request_key
     RETURNING id`);
   res.status(201).json(saved.rows[0]);
