@@ -93,7 +93,7 @@ async function syncPreparedSession(params: {
   for (const session of sessions) {
     if ((params.status === "moved" || params.status === "joined") && params.newDate && params.newStartTime) {
       const label = params.status === "joined" ? "Allenamento congiunto" : "Allenamento spostato";
-      await db
+      await reader
         .update(trainingSessionsTable)
         .set({
           scheduledAt: romeCalendarTime(params.newDate, params.newStartTime),
@@ -109,7 +109,7 @@ async function syncPreparedSession(params: {
       continue;
     }
     if (params.status === "note") {
-      await db
+      await reader
         .update(trainingSessionsTable)
         .set({
           ...(params.restoreCancelled ? { status: "scheduled", location: params.location ?? session.location } : {}),
@@ -121,7 +121,7 @@ async function syncPreparedSession(params: {
         .where(eq(trainingSessionsTable.id, session.id));
       continue;
     }
-    await db
+    await reader
       .update(trainingSessionsTable)
       .set({
         status: "cancelled",
