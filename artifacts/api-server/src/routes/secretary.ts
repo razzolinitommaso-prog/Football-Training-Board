@@ -1,3 +1,4 @@
+import { ensureSocietyStorage } from "../lib/society-storage";
 import { ensureWarehouseCatalog, saveWarehouseDetails, warehousePhoto, warehouseAudience, playerCatalogScope } from "../lib/warehouse-catalog";
 import { isPlayerRequestNotification, PLAYER_REQUEST_PENDING } from "../lib/player-request-notifications";
 import { isForecastPlayer, standaloneAnnualBalance, standaloneQuoteRows, registrationAnnualAdjustment } from "@workspace/api-zod";
@@ -590,6 +591,242 @@ async function insertExtraTimeMovements(tx: PaymentTransaction, clubId: number, 
   `);
 }
 
+const activeExtraTimeCoach = (club: number, user: number | ReturnType<typeof sql>) => sql`
+  EXISTS (SELECT 1 FROM club_memberships m WHERE m.club_id=${club} AND m.user_id=${user} AND m.role='coach')
+  AND NOT EXISTS (SELECT 1 FROM member_dismissals m WHERE m.club_id=${club} AND m.user_id=${user}
+    AND m.role='coach' AND m.effective_date<=CURRENT_DATE)`;
+
+router.get("/extra-time/coaches/:id", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  const user = Number(req.params.id);
+  if (!club || normalizeSessionRole(req.session.role) !== "secretary") { res.sendStatus(403); return; }
+  if (!validKitId(user)) { res.sendStatus(400); return; }
+  await ensureExtraTimeStorage();
+  const result = await db.execute(sql`
+    SELECT t.id,t.name,t.club_section AS section, (a.team_id IS NOT NULL) AS assigned
+    FROM teams t LEFT JOIN extra_time_coach_teams a ON a.club_id=t.club_id AND a.team_id=t.id AND a.coach_id=${user}
+    WHERE t.club_id=${club} ORDER BY t.club_section,t.name
+  `);
+  res.json(result.rows);
+});
+
+router.put("/extra-time/coaches/:id", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  const user = Number(req.params.id);
+  if (!club || normalizeSessionRole(req.session.role) !== "secretary") { res.sendStatus(403); return; }
+  const ids = req.body?.teamIds;
+  if (!validKitId(user) || !Array.isArray(ids) || ids.length > 200 || ids.some(id => !validKitId(id)) || new Set(ids).size !== ids.length) {
+    res.sendStatus(400); return;
+  }
+  await Promise.all([ensureExtraTimeStorage(), ensureSocietyStorage()]);
+  const outcome = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"extra-time-coach:" + club + ":" + user}))`);
+    const { rows } = await tx.execute(sql`SELECT 1 WHERE ${activeExtraTimeCoach(club,user)}`);
+    if (!rows.length) return 404;
+    if (ids.length) {
+      const teams = await tx.select({ id: teamsTable.id }).from(teamsTable)
+        .where(and(eq(teamsTable.clubId,club),inArray(teamsTable.id,ids)));
+      if (teams.length !== ids.length) return 400;
+    }
+    await tx.execute(sql`DELETE FROM extra_time_coach_teams WHERE club_id=${club} AND coach_id=${user}`);
+    for (const team of ids) await tx.execute(sql`INSERT INTO extra_time_coach_teams VALUES (${club},${user},${team})`);
+    await tx.execute(sql`UPDATE extra_time_requests r SET coach_id=NULL FROM players p
+      WHERE r.club_id=${club} AND r.coach_id=${user} AND r.package_id IS NULL AND p.id=r.player_id
+        AND NOT EXISTS (SELECT 1 FROM extra_time_coach_teams a WHERE a.club_id=r.club_id AND a.coach_id=${user} AND a.team_id=p.team_id)`);
+    await tx.execute(sql`UPDATE extra_time_requests r SET target_coach_id=NULL,sent_at=NULL FROM players p
+      WHERE r.club_id=${club} AND r.target_coach_id=${user} AND r.package_id IS NULL AND p.id=r.player_id
+        AND NOT EXISTS (SELECT 1 FROM extra_time_coach_teams a WHERE a.club_id=r.club_id AND a.coach_id=${user} AND a.team_id=p.team_id)`);
+    return 204;
+  });
+  res.sendStatus(outcome);
+});
+
+router.get("/extra-time/coach/requests", requireAuth, async (req, res) => {
+  const { clubId: club, userId: user } = req.session;
+  if (!club || !user || normalizeSessionRole(req.session.role) !== "coach") { res.sendStatus(403); return; }
+  await Promise.all([ensureExtraTimeStorage(), ensureSocietyStorage()]);
+  const assignments = await db.execute(sql`SELECT 1 FROM extra_time_coach_teams a WHERE a.club_id=${club}
+    AND a.coach_id=${user} AND ${activeExtraTimeCoach(club,user)} LIMIT 1`);
+  if (!assignments.rows.length) { res.json({ enabled:false, requests:[] }); return; }
+  const result = await db.execute(sql`SELECT r.id,r.formula,r.availability,t.name AS "teamName",
+    concat_ws(' ',p.first_name,p.last_name) AS "playerName",(r.coach_id=${user}) AS confirmed, r.slot_day::text AS "slotDay",
+    to_char(r.slot_time,'HH24:MI') AS "slotTime",r.slot_space AS "slotSpace"
+    FROM extra_time_requests r JOIN players p ON p.id=r.player_id AND p.club_id=r.club_id
+    JOIN extra_time_coach_teams a ON a.club_id=r.club_id AND a.team_id=p.team_id AND a.coach_id=${user}
+    JOIN teams t ON t.id=a.team_id AND t.club_id=a.club_id
+    WHERE r.club_id=${club} AND r.sent_at IS NOT NULL AND r.package_id IS NULL AND r.cancelled_at IS NULL
+      AND (r.coach_id=${user} OR r.coach_id IS NULL) AND (r.target_coach_id IS NULL OR r.target_coach_id=${user})
+      AND NOT EXISTS (SELECT 1 FROM extra_time_coach_declines d WHERE d.request_id=r.id AND d.coach_id=${user})
+    ORDER BY r.created_at,r.id`);
+  res.json({ enabled:true, requests:result.rows });
+});
+
+router.patch("/extra-time/coach/requests/:id", requireAuth, async (req, res) => {
+  const { clubId: club, userId: user } = req.session;
+  const id = Number(req.params.id);
+  const available = req.body?.available;
+  if (!club || !user || normalizeSessionRole(req.session.role) !== "coach") { res.sendStatus(403); return; }
+  if (!validKitId(id) || typeof available !== "boolean") { res.sendStatus(400); return; }
+  await Promise.all([ensureExtraTimeStorage(), ensureSocietyStorage()]);
+  const saved = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"extra-time-coach:" + club + ":" + user}))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"extra-time-schedule:" + club}))`);
+    const result = await tx.execute(sql`UPDATE extra_time_requests r SET coach_id=${available ? user : null}
+      FROM players p WHERE r.id=${id} AND r.club_id=${club} AND p.id=r.player_id AND p.club_id=r.club_id
+        AND r.sent_at IS NOT NULL AND r.package_id IS NULL AND r.cancelled_at IS NULL AND (r.coach_id IS NULL OR r.coach_id=${user})
+        AND (r.target_coach_id IS NULL OR r.target_coach_id=${user})
+        AND ${activeExtraTimeCoach(club,user)}
+        AND EXISTS (SELECT 1 FROM extra_time_coach_teams a WHERE a.club_id=r.club_id AND a.coach_id=${user} AND a.team_id=p.team_id)
+        AND NOT EXISTS (SELECT 1 FROM extra_time_coach_declines d WHERE d.request_id=r.id AND d.coach_id=${user})
+        AND (NOT ${available} OR NOT EXISTS (
+          SELECT 1 FROM extra_time_requests other WHERE other.club_id=r.club_id AND other.id<>r.id
+            AND other.cancelled_at IS NULL AND (other.coach_id=${user} OR other.target_coach_id=${user})
+            AND other.slot_day=r.slot_day AND abs(extract(epoch FROM (other.slot_time-r.slot_time)))<3600
+        ))
+      RETURNING r.id`);
+    if (!result.rows.length) return false;
+    if (!available) await tx.execute(sql`INSERT INTO extra_time_coach_declines VALUES (${id},${user}) ON CONFLICT DO NOTHING`);
+    return true;
+  });
+  res.sendStatus(saved ? 204 : 409);
+});
+
+router.get(["/parent/extra-time-requests", "/extra-time/requests"], requireAuth, async (req, res) => {
+  const parent = req.path.startsWith("/parent/");
+  const club = req.session.clubId;
+  const player = Number(req.session.parentPlayerId);
+  if (!club || (parent ? normalizeSessionRole(req.session.role) !== "parent" || !validKitId(player)
+    : !canViewFinancials(req.session.role))) { res.sendStatus(403); return; }
+  const scope = parent ? [player] : await getScopedPlayerIds(req, club);
+  if (scope?.length === 0) { res.json([]); return; }
+  await Promise.all([ensureExtraTimeStorage(), ensureSocietyStorage()]);
+  const result = await db.execute(sql`
+    SELECT r.id,r.formula,r.availability,r.player_id AS "playerId",
+      concat_ws(' ',p.first_name,p.last_name) AS "playerName",
+      t.name AS "teamName",r.package_id AS "packageId",
+      CASE WHEN NOT ${parent} THEN NULLIF(concat_ws(' ',m.first_name,m.last_name),'') END AS "coachName",
+      r.coach_id AS "coachId",r.target_coach_id AS "targetCoachId",r.preferred_coach_id AS "preferredCoachId",
+      NULLIF(concat_ws(' ',preferred.first_name,preferred.last_name),'') AS "preferredCoachName",r.sent_at IS NOT NULL AS sent,r.slot_day::text AS "slotDay",
+      to_char(r.slot_time,'HH24:MI') AS "slotTime",r.slot_space AS "slotSpace",
+      CASE WHEN NOT ${parent} THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id',u.id,'name',concat_ws(' ',u.first_name,u.last_name),
+        'declined',EXISTS (SELECT 1 FROM extra_time_coach_declines d WHERE d.request_id=r.id AND d.coach_id=u.id))
+        ORDER BY u.last_name,u.first_name) FROM extra_time_coach_teams a JOIN users u ON u.id=a.coach_id
+        WHERE a.club_id=r.club_id AND a.team_id=p.team_id AND ${activeExtraTimeCoach(club, sql`u.id`)}), '[]'::jsonb) END AS coaches
+    FROM extra_time_requests r JOIN players p ON p.id=r.player_id AND p.club_id=r.club_id
+    LEFT JOIN teams t ON t.id=p.team_id AND t.club_id=p.club_id
+    LEFT JOIN users m ON m.id=r.coach_id
+    LEFT JOIN users preferred ON preferred.id=r.preferred_coach_id
+    WHERE r.club_id=${club} AND r.cancelled_at IS NULL
+      ${parent ? sql`` : sql`AND (r.package_id IS NULL OR r.slot_day IS NOT NULL)`}
+      ${scope ? sql`AND p.id IN (${sql.join(scope.map(id => sql`${id}`), sql`,`)})` : sql``}
+    ORDER BY r.created_at,r.id
+  `);
+  res.json(result.rows);
+});
+
+router.patch("/extra-time/requests/:id/schedule", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  if (!club || normalizeSessionRole(req.session.role) !== "secretary") { res.sendStatus(403); return; }
+  const id = Number(req.params.id);
+  const { targetCoachId, day, time, space } = req.body ?? {};
+  const slot = Boolean(day || time || space);
+  if (!validKitId(id) || (targetCoachId != null && !validKitId(targetCoachId)) ||
+      (slot && (!isPaymentPlanDate(day) || typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+        || typeof space !== "string" || !space.trim() || space.trim().length > 100))) {
+    res.status(400).json({ error: "Controlla data, orario, spazio e mister." }); return;
+  }
+  const scope = await getScopedPlayerIds(req,club);
+  await Promise.all([ensureExtraTimeStorage(),ensureSocietyStorage()]);
+  const outcome = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"extra-time-schedule:" + club}))`);
+    const { rows:[row] } = await tx.execute<{ player_id:number; team_id:number|null; coach_id:number|null; target_coach_id:number|null; slot_day:string|null; slot_time:string|null; slot_space:string|null }>(sql`
+      SELECT r.player_id,p.team_id,r.coach_id,r.target_coach_id,r.slot_day::text,to_char(r.slot_time,'HH24:MI') AS slot_time,r.slot_space
+      FROM extra_time_requests r JOIN players p ON p.id=r.player_id AND p.club_id=r.club_id
+      WHERE r.id=${id} AND r.club_id=${club} AND r.package_id IS NULL AND r.cancelled_at IS NULL FOR UPDATE OF r`);
+    if (!row || (scope && !scope.includes(row.player_id))) return 404;
+    if (targetCoachId != null) {
+      const match = await tx.execute(sql`SELECT 1 FROM extra_time_coach_teams a
+        WHERE a.club_id=${club} AND a.coach_id=${targetCoachId} AND a.team_id=${row.team_id}
+          AND ${activeExtraTimeCoach(club,targetCoachId)}
+          AND NOT EXISTS (SELECT 1 FROM extra_time_coach_declines d WHERE d.request_id=${id} AND d.coach_id=a.coach_id)`);
+      if (!match.rows.length) return 409;
+    }
+    const changedSlot = row.slot_day !== (slot ? day : null) || row.slot_time !== (slot ? time : null) || row.slot_space !== (slot ? space.trim() : null);
+    const keepCoach = !changedSlot && (targetCoachId == null || targetCoachId === row.coach_id);
+    if (slot) {
+      const conflict = await tx.execute(sql`SELECT 1 FROM extra_time_requests r
+        WHERE r.club_id=${club} AND r.id<>${id} AND r.cancelled_at IS NULL AND r.slot_day=${day}::date
+          AND abs(extract(epoch FROM (r.slot_time - ${time}::time))) < 3600
+          AND (lower(r.slot_space)=lower(${space.trim()}) OR
+            coalesce(r.coach_id,r.target_coach_id)=${targetCoachId ?? (keepCoach ? row.coach_id : null)}) LIMIT 1`);
+      if (conflict.rows.length) return 409;
+    }
+    await tx.execute(sql`UPDATE extra_time_requests SET target_coach_id=${targetCoachId ?? null},sent_at=now(),
+      coach_id=${keepCoach ? row.coach_id : null},slot_day=${slot ? day : null}::date,
+      slot_time=${slot ? time : null}::time,slot_space=${slot ? space.trim() : null} WHERE id=${id}`);
+    return 204;
+  });
+  if (outcome === 409) { res.status(outcome).json({ error: "Mister non disponibile o spazio già occupato." }); return; }
+  res.sendStatus(outcome);
+});
+
+router.get("/parent/extra-time-coaches", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  const player = Number(req.session.parentPlayerId);
+  if (!club || normalizeSessionRole(req.session.role) !== "parent" || !validKitId(player)) { res.sendStatus(403); return; }
+  await Promise.all([ensureExtraTimeStorage(),ensureSocietyStorage()]);
+  const { rows } = await db.execute(sql`SELECT u.id,concat_ws(' ',u.first_name,u.last_name) AS name
+    FROM players p JOIN extra_time_coach_teams a ON a.club_id=p.club_id AND a.team_id=p.team_id
+    JOIN users u ON u.id=a.coach_id WHERE p.club_id=${club} AND p.id=${player}
+      AND ${activeExtraTimeCoach(club,sql`u.id`)} ORDER BY u.last_name,u.first_name`);
+  res.json(rows);
+});
+
+router.post("/parent/extra-time-requests", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  const player = Number(req.session.parentPlayerId);
+  if (!club || normalizeSessionRole(req.session.role) !== "parent" || !validKitId(player)) { res.sendStatus(403); return; }
+  const formula = extraTimeCatalog.find(item => item.id === req.body?.formula);
+  const availability = typeof req.body?.availability === "string" ? req.body.availability.trim() : "";
+  const preferredCoachId = req.body?.preferredCoachId ?? null;
+  if (!formula || availability.length > 500 || (preferredCoachId !== null && !validKitId(preferredCoachId))) { res.status(400).json({ error: "Controlla formula e disponibilità." }); return; }
+  await Promise.all([ensureExtraTimeStorage(),ensureSocietyStorage()]);
+  const result = await db.transaction(async tx => {
+    const [child] = await tx.select({ id: playersTable.id, teamId: playersTable.teamId }).from(playersTable)
+      .where(and(eq(playersTable.clubId,club),eq(playersTable.id,player))).for("update");
+    if (!child) return undefined;
+    if (preferredCoachId !== null) {
+      const eligible = await tx.execute(sql`SELECT 1 FROM extra_time_coach_teams a WHERE a.club_id=${club}
+        AND a.team_id=${child.teamId} AND a.coach_id=${preferredCoachId} AND ${activeExtraTimeCoach(club,preferredCoachId)}`);
+      if (!eligible.rows.length) return false;
+    }
+    return tx.execute(sql`
+      INSERT INTO extra_time_requests (club_id,player_id,formula,availability,preferred_coach_id)
+      VALUES (${club},${player},${formula.id},${availability},${preferredCoachId})
+      ON CONFLICT (club_id,player_id,formula) WHERE package_id IS NULL AND cancelled_at IS NULL
+      DO UPDATE SET availability=excluded.availability, preferred_coach_id=excluded.preferred_coach_id
+      WHERE extra_time_requests.sent_at IS NULL RETURNING id
+    `);
+  });
+  if (result === undefined) { res.sendStatus(404); return; }
+  if (!result || !result.rows.length) { res.status(409).json({ error: "Mister non disponibile o richiesta già inoltrata." }); return; }
+  res.status(201).json(result.rows[0]);
+});
+
+router.delete("/parent/extra-time-requests/:id", requireAuth, async (req, res) => {
+  const club = req.session.clubId;
+  const player = Number(req.session.parentPlayerId);
+  const id = Number(req.params.id);
+  if (!club || normalizeSessionRole(req.session.role) !== "parent" || !validKitId(player)) { res.sendStatus(403); return; }
+  if (!validKitId(id)) { res.sendStatus(400); return; }
+  await ensureExtraTimeStorage();
+  const result = await db.execute(sql`
+    UPDATE extra_time_requests SET cancelled_at=now() WHERE id=${id} AND club_id=${club} AND player_id=${player}
+      AND package_id IS NULL AND cancelled_at IS NULL RETURNING id
+  `);
+  res.sendStatus(result.rows.length ? 204 : 404);
+});
+
 router.get("/extra-time", requireAuth, async (req, res): Promise<void> => {
   if (!canViewFinancials(req.session.role)) { res.sendStatus(403); return; }
   const clubId = req.session.clubId!;
@@ -645,6 +882,15 @@ router.post("/extra-time", requireAuth, async (req, res): Promise<void> => {
       .where(and(eq(playersTable.clubId, clubId), inArray(playersTable.id, ids), sql`${playersTable.status} <> 'training_trial'`))
       .orderBy(asc(playersTable.id)).for("update");
     if (players.length !== ids.length) return null;
+    const awaitingCoach = await tx.execute(sql`
+      SELECT r.id FROM extra_time_requests r JOIN players p ON p.id=r.player_id AND p.club_id=r.club_id
+      WHERE r.club_id=${clubId} AND r.formula=${formula.id} AND r.package_id IS NULL AND r.cancelled_at IS NULL
+        AND r.player_id IN (${sql.join(ids.map(playerId => sql`${playerId}`), sql`,`)})
+        AND (r.coach_id IS NULL OR NOT EXISTS (SELECT 1 FROM extra_time_coach_teams a
+          WHERE a.club_id=r.club_id AND a.team_id=p.team_id AND a.coach_id=r.coach_id))
+      LIMIT 1
+    `);
+    if (awaitingCoach.rows.length) return false;
     const pkg = await tx.execute(sql`
       INSERT INTO extra_time_packages (club_id, formula, agreement) VALUES (${clubId}, ${formula.id}, ${agreement}) RETURNING id
     `);
@@ -656,8 +902,12 @@ router.post("/extra-time", requireAuth, async (req, res): Promise<void> => {
       `);
       await insertExtraTimeMovements(tx, clubId, participant.playerId, Number(member.rows[0].id), formula.name, participant.movements);
     }
+    await tx.execute(sql`UPDATE extra_time_requests SET package_id=${id}
+      WHERE club_id=${clubId} AND formula=${formula.id} AND package_id IS NULL AND cancelled_at IS NULL
+        AND player_id IN (${sql.join(ids.map(playerId => sql`${playerId}`), sql`,`)})`);
     return id;
   });
+  if (packageId === false) { res.status(409).json({ error: "Attendi la conferma del mister per tutte le richieste del pacchetto." }); return; }
   if (packageId === null) { res.status(404).json({ error: "Uno o più giocatori non appartengono alla società." }); return; }
   for (const id of ids) await reconcilePaymentAvailability(clubId, id);
   res.status(201).json({ id: packageId });

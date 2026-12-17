@@ -1,3 +1,4 @@
+import { ExtraTimeCoachDashboard } from "@/components/extra-time-coaches";
 import { PlayerEventRequests } from "@/components/calendar/PlayerEventRequests";
 import { TrainingClosureDialog } from "@/components/calendar/TrainingClosureDialog";
 import {ExportFileLink} from "@/components/export-file-link";
@@ -2306,6 +2307,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
+      {nr === "coach" && <ExtraTimeCoachDashboard scope={`${club?.id}:${user?.id}`} />}
       {/* Header + Season Banner */}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <div>

@@ -1,3 +1,4 @@
+import { ExtraTimeCoachSettings } from "@/components/extra-time-coaches";
 import { compareTeamCategories } from "@workspace/api-zod";
 import {PasswordInput} from "@/components/ui/password-input";
 import { withApi } from "@/lib/api-base";
@@ -869,6 +870,9 @@ export default function MembersList() {
                   )}
                 </div>
               </div>
+              {role === "secretary" && editingMember?.role === "coach" && watchedEditRole === "coach" && (
+                <ExtraTimeCoachSettings key={editingMember.id} userId={editingMember.id} />
+              )}
               {showEditStaffRole && (
                 <StaffRoleBySectionFields
                   formApi={editForm}

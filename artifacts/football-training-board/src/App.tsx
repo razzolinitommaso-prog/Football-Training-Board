@@ -1,3 +1,4 @@
+import ParentExtraTime from "@/pages/parent/extra-time";
 import AvailabilityWorkflow from "@/pages/availability-workflow";
 import MatchDocumentsPage from "@/pages/secretary/match-documents";
 import { FamilyKitOrders } from "@/components/FamilyKitOrders";
@@ -269,6 +270,9 @@ function ProtectedAppRoutes() {
         </Route>
         <Route path="/parent/payments">
           <ProtectedRoute allowedRoles={["parent"]}><ParentPayments /></ProtectedRoute>
+        </Route>
+        <Route path="/parent/extra-time">
+          <ProtectedRoute allowedRoles={["parent"]}><ParentExtraTime /></ProtectedRoute>
         </Route>
         <Route path="/parent/kit">
           <ProtectedRoute allowedRoles={["parent"]}><ParentKit /></ProtectedRoute>

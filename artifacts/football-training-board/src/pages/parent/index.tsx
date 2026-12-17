@@ -5,7 +5,7 @@ import {ExportFileLink} from "@/components/export-file-link";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck } from "lucide-react";
+import { Timer, Users, Trophy, CalendarDays, Bell, ChevronRight, Banknote, MessageSquare, FileText, Package, User, UserCheck } from "lucide-react";
 import { parentPaymentStatus } from "@/lib/payment-summary";
 import { parentEventLink, shortDay } from "@/lib/family-actions";
 import { trainingLocalDate } from "@workspace/api-zod";
@@ -148,6 +148,7 @@ export default function ParentDashboard() {
         <DashboardShortcut href="/parent/kit" icon={Package} title="Kit" summary={readyKitOrders ? (readyKitOrders === 1 ? "1 ordine pronto per il ritiro" : `${readyKitOrders} ordini pronti per il ritiro`) : `${kitRows.length} ${kitRows.length === 1 ? "voce" : "voci"}`}
           tone={readyKitOrders ? "danger" : undefined} pulse={readyKitOrders > 0}
           iconColor={readyKitOrders ? "text-red-600 dark:text-red-400" : "text-purple-600 dark:text-purple-400"} />
+        <DashboardShortcut href="/parent/extra-time" icon={Timer} title="Extra Time" summary="Listino, prenotazioni e lista d’attesa" />
         <DashboardShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
           iconColor="text-amber-700 dark:text-amber-400" />
       </nav>

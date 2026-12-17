@@ -1,3 +1,4 @@
+import { ExtraTimeDispatch } from "@/components/extra-time-coaches";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { extraTimeCatalog, extraTimeShareCents } from "@workspace/api-zod";
@@ -51,7 +52,11 @@ function MovementFields({ value, onChange, settlement = false }: { value: Draft;
   </div>;
 }
 
-function Catalog() {
+export type ExtraTimeRequest = { id: number; playerId: number; playerName: string; teamName?: string; formula: string; availability: string; packageId: number | null;
+  coachName?: string; targetCoachId?: number; preferredCoachId?: number; preferredCoachName?: string;
+  sent?: boolean; coaches?: { id: number; name: string; declined?: boolean }[];
+  slotDay?: string; slotTime?: string; slotSpace?: string; };
+export function ExtraTimeCatalog({ select }: { select?: (formula: string) => void }) {
   return <section className="space-y-2">
     <h2 className="text-sm font-semibold">Listino Extra Time</h2>
     <div className="grid gap-2 sm:grid-cols-2">
@@ -60,16 +65,19 @@ function Catalog() {
         <p className="mt-1 tabular-nums">{euro(item.cents)} <span className="text-xs text-muted-foreground">{item.min > 1 ? "a gruppo" : "totali"}</span></p>
         <p className="text-xs text-muted-foreground">{item.id === "group-3-5" ? "60 min · da 14,00 € a 23,34 € a giocatore" :
           item.id === "group-2" ? "60 min · 25,00 € a giocatore" : `${item.lessons} × 60 min · ${euro(item.cents / item.lessons)} a lezione`}</p>
+        {select && <Button type="button" size="sm" className="mt-3" onClick={() => select(item.id)}>
+          {item.min > 1 ? "Iscriviti alla lista d’attesa" : "Richiedi prenotazione"}
+        </Button>}
       </div>)}
     </div>
   </section>;
 }
 
-function NewPackage({ players, fixedPlayer, onSave, busy }: { players: Player[]; fixedPlayer?: number; onSave: (body: unknown) => void; busy: boolean }) {
-  const [formulaId, setFormulaId] = useState<string>(extraTimeCatalog[0].id);
-  const [ids, setIds] = useState<number[]>(fixedPlayer ? [fixedPlayer] : []);
+function NewPackage({ players, fixedPlayer, booking, onSave, busy }: { players: Player[]; fixedPlayer?: number; booking?: ExtraTimeRequest; onSave: (body: unknown) => void; busy: boolean }) {
+  const [formulaId, setFormulaId] = useState<string>(booking?.formula ?? extraTimeCatalog[0].id);
+  const [ids, setIds] = useState<number[]>(booking ? [booking.playerId] : fixedPlayer ? [fixedPlayer] : []);
   const [drafts, setDrafts] = useState<Record<number, Draft[]>>({});
-  const [agreement, setAgreement] = useState("");
+  const [agreement, setAgreement] = useState(booking?.availability ?? "");
   const formula = extraTimeCatalog.find(item => item.id === formulaId) ?? extraTimeCatalog[0];
   const eligibleCount = ids.length >= formula.min && ids.length <= formula.max;
   const share = (index: number) => extraTimeShareCents(formula.cents, ids.length, index);
@@ -121,6 +129,7 @@ export function ExtraTime({ playerId, readOnly = false }: { playerId?: number; r
   const canEdit = role === "secretary" && !readOnly;
   const cache = useQueryClient();
   const [dialog, setDialog] = useState(false);
+  const [booking, setBooking] = useState<ExtraTimeRequest>();
   const [search, setSearch] = useState("");
   const [packageFilter, setPackageFilter] = useState("");
   const [balanceFilter, setBalanceFilter] = useState("");
@@ -129,6 +138,8 @@ export function ExtraTime({ playerId, readOnly = false }: { playerId?: number; r
   const [linkId, setLinkId] = useState("");
   const [error, setError] = useState("");
   const list = useQuery({ queryKey: ["/api/extra-time", club?.id, role, playerId], queryFn: () => request<Entry[]>(`/api/extra-time${playerId ? `?playerId=${playerId}` : ""}`) });
+  const bookings = useQuery({ queryKey: ["/api/extra-time/requests", club?.id, role], enabled: canEdit && !playerId,
+    queryFn: () => request<ExtraTimeRequest[]>("/api/extra-time/requests"), refetchInterval: 30000 });
   const playerList = useQuery({ queryKey: ["/api/players", "extra-time", club?.id], queryFn: () => request<Player[]>("/api/players"), enabled: canEdit && dialog });
   const recorded = useQuery({ queryKey: ["/api/player-payments", "extra-time-link", club?.id], queryFn: () => request<RecordedMovement[]>("/api/player-payments"), enabled: canEdit && !!linkEntry });
   const linkedIds = new Set((list.data ?? []).flatMap(entry => entry.movements.map(movement => movement.id)));
@@ -143,7 +154,7 @@ export function ExtraTime({ playerId, readOnly = false }: { playerId?: number; r
       setDialog(false);
       setMovementEditor(undefined);
       setLinkEntry(undefined);
-      await Promise.all(["/api/extra-time", "/api/player-payments", "/api/players"].map(key => cache.invalidateQueries({ queryKey: [key] })));
+      await Promise.all(["/api/extra-time", "/api/extra-time/requests", "/api/player-payments", "/api/players"].map(key => cache.invalidateQueries({ queryKey: [key] })));
     },
     onError: problem => setError(problem.message),
   });
@@ -164,8 +175,38 @@ export function ExtraTime({ playerId, readOnly = false }: { playerId?: number; r
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       {!playerId && <h1 className="text-2xl font-semibold">Extra Time</h1>}
-      {canEdit && <Button type="button" onClick={() => { setError(""); setDialog(true); }}>+ Aggiungi pacchetto</Button>}
+      {canEdit && <Button type="button" onClick={() => { setBooking(undefined); setError(""); setDialog(true); }}>+ Aggiungi pacchetto</Button>}
     </div>
+    {canEdit && !playerId && <section className="space-y-2 rounded-xl border bg-card p-3">
+      <h2 className="font-semibold">Prenotazioni e lista d’attesa</h2>
+      {bookings.isError && <p role="alert" className="text-sm text-destructive">Richieste non disponibili.</p>}
+      {bookings.data?.every(item => item.packageId) && <p className="text-sm text-muted-foreground">Nessuna richiesta aperta.</p>}
+      {bookings.data?.filter(item => !item.packageId).map(item => {
+        const formula = extraTimeCatalog.find(entry => entry.id === item.formula);
+        return <div key={item.id} className="space-y-2 border-t pt-2">
+          <div className="text-sm">
+            <p className="font-medium">{item.playerName}{item.teamName && ` · ${item.teamName}`}</p>
+            <p>{formula?.name}{formula && formula.min > 1 ? " · Lista d’attesa" : ""}</p>
+            {item.availability && <p className="whitespace-pre-wrap break-words text-muted-foreground">{item.availability}</p>}
+          </div>
+          <p className="text-sm">{item.preferredCoachName && `Preferenza della famiglia · ${item.preferredCoachName} · `}
+            {item.coachName ? `Disponibile · ${item.coachName}` : item.sent ? "In attesa del mister" : "Da inoltrare"}</p>
+          <ExtraTimeDispatch row={item} onSaved={() => { void bookings.refetch(); }} />
+          <Button size="sm" variant="outline" disabled={!item.coachName} onClick={() => { setBooking(item); setError(""); setDialog(true); }}>Prepara pacchetto</Button>
+        </div>;
+      })}
+    </section>}
+    {canEdit && !playerId && <section className="space-y-2 rounded-xl border bg-card p-3">
+      <h2 className="font-semibold">Calendario Extra Time</h2>
+      {!bookings.data?.some(item => item.slotDay) && <p className="text-sm text-muted-foreground">Nessuno spazio programmato.</p>}
+      {[...(bookings.data ?? [])].filter(item => item.slotDay)
+        .sort((a,b) => `${a.slotDay} ${a.slotTime}`.localeCompare(`${b.slotDay} ${b.slotTime}`)).map(item =>
+          <article key={item.id} className="border-t py-2 text-sm">
+            <p className="font-medium">{showDate(item.slotDay)} · {item.slotTime} · {item.slotSpace}</p>
+            <p>{item.playerName} · {item.coachName ?? item.coaches?.find(coach => coach.id === item.targetCoachId)?.name ?? "Mister da confermare"}</p>
+            <p className="text-muted-foreground">{item.packageId ? "Prenotazione confermata" : "In programmazione"}</p>
+          </article>)}
+    </section>}
     {!playerId && <>
       <div className="grid gap-2 sm:grid-cols-3">
         {[["Valore pacchetti", total], ["Incassato", collected], ["Da incassare", outstanding]].map(([label, amount]) =>
@@ -211,12 +252,12 @@ export function ExtraTime({ playerId, readOnly = false }: { playerId?: number; r
           </div>
         </details>;
       })}
-    {!playerId && <Catalog />}
+    {!playerId && <ExtraTimeCatalog />}
     <Dialog open={dialog} onOpenChange={open => { if (!mutation.isPending) setDialog(open); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>Aggiungi pacchetto Extra Time</DialogTitle></DialogHeader>
         {playerList.isError ? <p role="alert">Impossibile caricare i giocatori. <Button type="button" variant="outline" onClick={() => void playerList.refetch()}>Riprova</Button></p> :
-          playerList.isSuccess ? <NewPackage players={players} fixedPlayer={playerId} busy={mutation.isPending} onSave={body => { setError(""); mutation.mutate({ path: "/api/extra-time", body }); }} /> :
+          playerList.isSuccess ? <NewPackage booking={booking} players={players} fixedPlayer={playerId} busy={mutation.isPending} onSave={body => { setError(""); mutation.mutate({ path: "/api/extra-time", body }); }} /> :
           <p role="status">Caricamento giocatori…</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </DialogContent>
