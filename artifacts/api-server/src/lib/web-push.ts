@@ -6,6 +6,7 @@ import { ensureParentTournamentAvailability } from "./parent-tournament-availabi
 import { db, pool } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import webPush from "web-push";
+import { androidEndpointPrefix, androidPushConfigured, sendAndroidPush } from "./android-push";
 import { ensureCallupRulesStorage } from "./callup-rule-storage";
 import { ensureSocietyStorage } from './society-storage';
 import { ensureParentFamilyLinks, ensureParentDelegateSecurityColumns } from "./parent-delegate-access";
@@ -151,20 +152,22 @@ async function deliverPending() {
                 )
             )
         ) next
-        WHERE d.retry_at<=now() AND NOT EXISTS (
+        WHERE d.retry_at<=now() AND ($2::boolean OR d.endpoint NOT LIKE 'android-fcm:%') AND NOT EXISTS (
           SELECT 1 FROM web_push_deliveries x WHERE x.device_id=d.id AND x.source=next.source AND x.notification_id=next.notification_id
         )
         ORDER BY next.created_at, d.id
         LIMIT 100
-      `, [[PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED]]);
+      `, [[PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED], androidPushConfigured]);
       for (let offset = 0; offset < rows.length; offset += 10) {
         await Promise.all(rows.slice(offset, offset + 10).map(async row => {
           try {
-            await webPush.sendNotification(row, JSON.stringify({
+            const payload = {
               source: row.source,
               ...(row.source === "event" ? { eventId: row.notification_id } : {}),
               tag: `ftb-${row.id}-${row.source}-${row.notification_id}`,
-            }), {
+            };
+            if (row.endpoint.startsWith(androidEndpointPrefix)) await sendAndroidPush(row.endpoint, payload);
+            else await webPush.sendNotification(row, JSON.stringify(payload), {
               vapidDetails: { ...keys, subject: process.env.APP_ORIGIN || "https://football-training-board-static.onrender.com" },
               TTL: 3600, timeout: 5000,
             });

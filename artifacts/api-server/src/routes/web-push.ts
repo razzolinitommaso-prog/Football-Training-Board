@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { androidEndpointPrefix, androidPushConfigured } from "../lib/android-push";
 import { pushKeys } from "../lib/web-push";
 
 const router = Router();
@@ -38,12 +39,16 @@ router.get("/web-push/:id", async (req, res) => {
       AND role=${role} AND user_id IS NOT DISTINCT FROM ${userId || null}
       AND delegate_id IS NOT DISTINCT FROM ${parentDelegateId ?? null}
   `);
-  res.set("Cache-Control", "no-store").json({ publicKey, enabled: device.rows.length > 0 });
+  res.set("Cache-Control", "no-store").json({ publicKey, androidEnabled: androidPushConfigured, enabled: device.rows.length > 0 });
 });
 
 router.put("/web-push/:id", async (req, res) => {
-  const { endpoint, keys } = req.body ?? {};
-  if (!deviceIdPattern.test(req.params.id) || !validSubscription(endpoint, keys)) { res.sendStatus(400); return; }
+  const { endpoint: webEndpoint, keys, androidToken } = req.body ?? {};
+  const android = typeof androidToken === "string" && /^[\w:-]{20,1024}$/.test(androidToken);
+  if (!deviceIdPattern.test(req.params.id) || !(android || validSubscription(webEndpoint, keys))) { res.sendStatus(400); return; }
+  if (android && !androidPushConfigured) { res.sendStatus(503); return; }
+  const endpoint = android ? androidEndpointPrefix + androidToken : webEndpoint;
+  const subscriptionKeys = android ? {} : { p256dh: keys.p256dh, auth: keys.auth };
   await pushKeys();
   const { clubId, role, userId, parentDelegateId, parentAccessVersion } = req.session;
   const saved = await db.transaction(async tx => {
@@ -55,7 +60,7 @@ router.put("/web-push/:id", async (req, res) => {
     `);
     return tx.execute(sql`
     INSERT INTO web_push_devices (id, endpoint, keys, club_id, user_id, role, delegate_id, access_version)
-    VALUES (${req.params.id}, ${endpoint}, ${JSON.stringify({p256dh: keys.p256dh, auth: keys.auth})}::jsonb,
+    VALUES (${req.params.id}, ${endpoint}, ${JSON.stringify(subscriptionKeys)}::jsonb,
       ${clubId}, ${userId || null}, ${role}, ${parentDelegateId ?? null}, ${parentAccessVersion ?? null})
     ON CONFLICT (endpoint) DO UPDATE SET club_id=excluded.club_id, user_id=excluded.user_id,
       role=excluded.role, delegate_id=excluded.delegate_id, access_version=excluded.access_version,

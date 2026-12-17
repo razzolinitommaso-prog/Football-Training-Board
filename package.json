@@ -40,6 +40,7 @@
     "@babel/runtime": "^7.29.2",
     "@capacitor/android": "^7.4.4",
     "@capacitor/core": "^7.4.4",
+    "@capacitor/push-notifications": "^7.0.7",
     "@floating-ui/core": "^1.7.5",
     "@floating-ui/dom": "^1.7.6",
     "@floating-ui/react-dom": "^2.1.8",

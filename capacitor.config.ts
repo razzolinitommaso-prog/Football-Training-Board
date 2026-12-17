@@ -7,6 +7,9 @@ const config: CapacitorConfig = {
   android: {
     zoomEnabled: true,
   },
+  plugins: {
+    PushNotifications: { presentationOptions: ["alert", "sound"] },
+  },
   server: {
     url: "https://football-training-board-static.onrender.com",
     cleartext: false,
