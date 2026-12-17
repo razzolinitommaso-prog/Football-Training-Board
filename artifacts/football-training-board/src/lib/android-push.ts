@@ -34,6 +34,7 @@ export async function registerAndroidPush(): Promise<string> {
 export function androidNotificationPath(source: unknown, rawId: unknown) {
   const eventId = Number(rawId);
   switch (source) {
+    case "extra-time": return "/secretary/extra-time";
     case "member-availability": return "/disponibilita";
     case "event": return Number.isSafeInteger(eventId) && eventId > 0
       ? `/parent/attendance?event=${eventId}` : "/parent/notifications";

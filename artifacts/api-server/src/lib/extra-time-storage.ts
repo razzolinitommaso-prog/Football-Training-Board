@@ -43,6 +43,7 @@ export function ensureExtraTimeStorage() {
       ADD COLUMN IF NOT EXISTS target_coach_id integer REFERENCES users(id) ON DELETE SET NULL,
       ADD COLUMN IF NOT EXISTS preferred_coach_id integer REFERENCES users(id) ON DELETE SET NULL,
       ADD COLUMN IF NOT EXISTS sent_at timestamptz,
+      ADD COLUMN IF NOT EXISTS secretary_notified boolean NOT NULL DEFAULT false,
       ADD COLUMN IF NOT EXISTS slot_day date, ADD COLUMN IF NOT EXISTS slot_time time, ADD COLUMN IF NOT EXISTS slot_space text
   `)).then(() => db.execute(sql`
     CREATE TABLE IF NOT EXISTS extra_time_coach_declines (

@@ -782,6 +782,20 @@ router.get("/parent/extra-time-coaches", requireAuth, async (req, res) => {
   res.json(rows);
 });
 
+async function notifySecretaryOfExtraTime(reader: Pick<typeof db, "execute">, clubId: number, requestId?: number) {
+  await reader.execute(sql`
+    WITH incoming AS (
+      UPDATE extra_time_requests SET secretary_notified=true
+      WHERE club_id=${clubId} AND NOT secretary_notified AND package_id IS NULL AND cancelled_at IS NULL
+        AND sent_at IS NULL ${requestId === undefined ? sql`` : sql`AND id=${requestId}`}
+      RETURNING id
+    )
+    INSERT INTO club_notifications (club_id,title,message,type,target_audience,target_roles)
+    SELECT ${clubId},'Nuova richiesta Extra Time','Apri Extra Time per consultare la richiesta della famiglia.',
+      'extra-time','roles','["secretary"]'::jsonb FROM incoming
+  `);
+}
+
 router.post("/parent/extra-time-requests", requireAuth, async (req, res) => {
   const club = req.session.clubId;
   const player = Number(req.session.parentPlayerId);
@@ -790,7 +804,7 @@ router.post("/parent/extra-time-requests", requireAuth, async (req, res) => {
   const availability = typeof req.body?.availability === "string" ? req.body.availability.trim() : "";
   const preferredCoachId = req.body?.preferredCoachId ?? null;
   if (!formula || availability.length > 500 || (preferredCoachId !== null && !validKitId(preferredCoachId))) { res.status(400).json({ error: "Controlla formula e disponibilità." }); return; }
-  await Promise.all([ensureExtraTimeStorage(),ensureSocietyStorage()]);
+  await Promise.all([ensureExtraTimeStorage(),ensureSocietyStorage(),ensureClubNotificationTargetColumns()]);
   const result = await db.transaction(async tx => {
     const [child] = await tx.select({ id: playersTable.id, teamId: playersTable.teamId }).from(playersTable)
       .where(and(eq(playersTable.clubId,club),eq(playersTable.id,player))).for("update");
@@ -800,13 +814,15 @@ router.post("/parent/extra-time-requests", requireAuth, async (req, res) => {
         AND a.team_id=${child.teamId} AND a.coach_id=${preferredCoachId} AND ${activeExtraTimeCoach(club,preferredCoachId)}`);
       if (!eligible.rows.length) return false;
     }
-    return tx.execute(sql`
+    const saved = await tx.execute<{ id: number }>(sql`
       INSERT INTO extra_time_requests (club_id,player_id,formula,availability,preferred_coach_id)
       VALUES (${club},${player},${formula.id},${availability},${preferredCoachId})
       ON CONFLICT (club_id,player_id,formula) WHERE package_id IS NULL AND cancelled_at IS NULL
       DO UPDATE SET availability=excluded.availability, preferred_coach_id=excluded.preferred_coach_id
       WHERE extra_time_requests.sent_at IS NULL RETURNING id
     `);
+    if (saved.rows[0]) await notifySecretaryOfExtraTime(tx,club,saved.rows[0].id);
+    return saved;
   });
   if (result === undefined) { res.sendStatus(404); return; }
   if (!result || !result.rows.length) { res.status(409).json({ error: "Mister non disponibile o richiesta già inoltrata." }); return; }
@@ -1952,6 +1968,10 @@ router.patch("/club/platform-announcements/:id/read", requireAuth, async (req, r
 // GET /club/notifications — list notifications for current club with read status
 router.get("/club/notifications", requireAuth, async (req, res) => {
   await ensureClubNotificationTargetColumns();
+  if (req.session.clubId && normalizeSessionRole(req.session.role) === "secretary") {
+    await ensureExtraTimeStorage();
+    await notifySecretaryOfExtraTime(db,req.session.clubId);
+  }
   const clubId = req.session.clubId!;
   const userId = req.session.userId!;
   const notifications = await db

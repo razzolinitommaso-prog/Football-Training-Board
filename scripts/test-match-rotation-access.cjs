@@ -1387,6 +1387,8 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       const waiting = await wait.json();
       const retry = await send(requestPath, "POST", { formula: body.formula, availability: "Martedì", preferredCoachId: 1 }, parent);
       assert.equal((await retry.json()).id, waiting.id);
+      assert.equal((await call("/club/notifications",secretary)).data.filter(row => row.type === "extra-time").length,1);
+      assert.equal((await call("/club/notifications",coach1)).data.filter(row => row.type === "extra-time").length,0);
       assert.deepEqual((await call(requestPath, otherParent)).data, []);
       assert.equal((await send(requestPath + "/" + waiting.id, "DELETE", undefined, otherParent)).status, 404);
       assert.equal((await call("/extra-time/requests", secretary)).data[0].availability, "Martedì");

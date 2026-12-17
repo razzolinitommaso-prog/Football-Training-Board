@@ -71,7 +71,7 @@ async function deliverPending() {
         SELECT d.id, d.endpoint, d.keys, next.source, next.notification_id
         FROM web_push_devices d
         CROSS JOIN LATERAL (
-          SELECT n.id AS notification_id, CASE WHEN n.type='availability' THEN 'member-availability' ELSE 'staff' END AS source, n.created_at
+          SELECT n.id AS notification_id, CASE WHEN n.type='availability' THEN 'member-availability' WHEN n.type='extra-time' THEN 'extra-time' ELSE 'staff' END AS source, n.created_at
           FROM club_notifications n
           WHERE d.role <> 'parent' AND n.club_id = d.club_id AND n.created_at >= d.enabled_at
             AND n.created_at >= now() - interval '24 hours'

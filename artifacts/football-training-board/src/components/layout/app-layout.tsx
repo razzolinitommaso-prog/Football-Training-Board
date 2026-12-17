@@ -95,6 +95,7 @@ function dashboardNotificationsUrl(notification?: LayoutNotification) {
 function notificationDestinationUrl(notification: LayoutNotification, userSection?: string | null) {
   const title = String(notification.title ?? "").toLowerCase();
   const type = String(notification.type ?? "").toLowerCase();
+  if (type === "extra-time") return "/secretary/extra-time";
   if (notification.source === "platform") return "/club/platform-notifications";
   if (title.startsWith("nota giocatore") || title.startsWith("forza disponibilita")) return "/players";
   if (type.includes("calendar") || title.startsWith("calendario:")) {
