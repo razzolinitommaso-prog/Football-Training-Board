@@ -140,6 +140,7 @@ type TrainingCalendarOverridePayload = {
   targetEndTime?: string | null;
   location: string | null;
   notes: string | null;
+  restoreCancelled?: boolean;
 };
 
 type DashboardTrainingBand = "first" | "second";
@@ -1034,7 +1035,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
     const override = item.trainingOverride;
     setTrainingEditMode(
       override?.status === "cancelled"
-        ? "cancelled"
+        ? "note"
         : override?.status === "moved"
           ? "moved"
           : override?.status === "joined"
@@ -1045,7 +1046,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
     setTrainingEditStartTime(override?.newStartTime ?? item.originalStartTime ?? item.time.split("-")[0] ?? "");
     setTrainingEditEndTime(override?.newEndTime ?? item.originalEndTime ?? item.time.split("-")[1] ?? "");
     setTrainingEditLocation(override?.location ?? "");
-    setTrainingEditNotes(override?.notes ?? "");
+    setTrainingEditNotes(override?.status === "cancelled" ? "" : override?.notes ?? "");
     setTrainingJoinTargetKey(
       override?.targetTeamId
         ? String(override.targetTeamId)
@@ -3332,7 +3333,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
       </Card>
 
       <Dialog open={selectedCalendarItem !== null} onOpenChange={(open) => !open && setSelectedCalendarItem(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className={selectedCalendarItem?.kind === "training" ? "max-w-2xl" : "max-w-lg"}>
           <DialogHeader>
             <DialogTitle>
               {selectedCalendarItem?.kind === "training" &&
@@ -3570,24 +3571,25 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
 
               {selectedCalendarItem.kind === "training" && (
                 <>
-                  {canEditTrainingCalendar && selectedCalendarItem.trainingStatus !== "cancelled" && selectedCalendarItem.teamId && selectedCalendarItem.originalDate && (
+                  {(selectedCalendarItem.trainingStatus === "cancelled" ? canSuspendTraining : canEditTrainingCalendar) && selectedCalendarItem.teamId && selectedCalendarItem.originalDate && (
                     <div className="rounded-xl border p-3">
                       <p className="mb-3 text-sm font-semibold">Modifica allenamento</p>
-                      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="mb-3 grid grid-cols-2 gap-2" data-fixed-grid>
                         <Button
                           type="button"
                           variant={trainingEditMode === "note" ? "default" : "outline"}
                           onClick={() => setTrainingEditMode("note")}
                         >
-                          Solo nota
+                          {selectedCalendarItem.trainingStatus === "cancelled" ? "Ripristina" : "Solo nota"}
                         </Button>
                         <Button
                           type="button"
                           variant={trainingEditMode === "moved" ? "default" : "outline"}
                           onClick={() => setTrainingEditMode("moved")}
                         >
-                          Sposta / recupera
+                          {selectedCalendarItem.trainingStatus === "cancelled" ? "Ripristina e modifica" : "Sposta / recupera"}
                         </Button>
+                        {selectedCalendarItem.trainingStatus !== "cancelled" && <>
                         <Button
                           type="button"
                           variant={trainingEditMode === "joined" ? "default" : "outline"}
@@ -3602,12 +3604,13 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                         >
                           Elimina data
                         </Button>
+                        </>}
                       </div>
                       {(trainingEditMode === "moved" || trainingEditMode === "joined") && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div>
+                        <div className="grid grid-cols-2 gap-3" data-fixed-grid>
+                          <div className="col-span-2 min-w-0">
                             <Label htmlFor="training-edit-date">Nuova data</Label>
-                            <Input id="training-edit-date" type="date" value={trainingEditDate} onChange={(e) => setTrainingEditDate(e.target.value)} />
+                            <Input id="training-edit-date" type="date" className="w-full min-w-0" value={trainingEditDate} onChange={(e) => setTrainingEditDate(e.target.value)} />
                           </div>
                           <div>
                             <Label htmlFor="training-edit-start">Inizio</Label>
@@ -3637,12 +3640,12 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                               inputMode="numeric"
                             />
                           </div>
-                          <div className="sm:col-span-3">
+                          <div className="col-span-2">
                             <Label htmlFor="training-edit-location">Luogo</Label>
                             <Input id="training-edit-location" value={trainingEditLocation} onChange={(e) => setTrainingEditLocation(e.target.value)} placeholder="Es. Campo sportivo..." />
                           </div>
                           {trainingEditMode === "joined" && (
-                            <div className="sm:col-span-3">
+                            <div className="col-span-2">
                               <Label>Annata da congiungere</Label>
                               {trainingJoinTwinTeam ? (
                                 <label className="mt-1 flex items-center gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
@@ -3666,7 +3669,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                           )}
                         </div>
                       )}
-                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                      {selectedCalendarItem.trainingStatus !== "cancelled" && (<div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
                         <div>
                           <Label>Applica modifica</Label>
                           <Select value={trainingEditScope} onValueChange={(value) => setTrainingEditScope(value as "single" | "future" | "count")}>
@@ -3696,7 +3699,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                             />
                           </div>
                         )}
-                      </div>
+                      </div>)}
                       <div className="mt-3">
                         <Label htmlFor="training-edit-notes">Note per staff tecnico</Label>
                         <Textarea
@@ -3737,7 +3740,8 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                           const selectedBaseDate = new Date(`${selectedCalendarItem.originalDate}T00:00:00`);
                           const selectedNewDate = trainingEditDate ? new Date(`${trainingEditDate}T00:00:00`) : selectedBaseDate;
                           const dayDelta = Math.round((selectedNewDate.getTime() - selectedBaseDate.getTime()) / 86400000);
-                          const targetOccurrences = trainingEditTargetOccurrences.length > 0
+                          const restoring = selectedCalendarItem.trainingStatus === "cancelled";
+                          const targetOccurrences = !restoring && trainingEditTargetOccurrences.length > 0
                             ? trainingEditTargetOccurrences
                             : [selectedCalendarItem];
                           const payloads: TrainingCalendarOverridePayload[] = targetOccurrences.map((occurrence) => {
@@ -3749,6 +3753,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                               originalStartTime: occurrence.originalStartTime ?? selectedCalendarItem.originalStartTime!,
                               originalEndTime: occurrence.originalEndTime ?? selectedCalendarItem.originalEndTime ?? "",
                               status: effectiveStatus,
+                              restoreCancelled: restoring,
                               newDate: effectiveStatus === "moved" || effectiveStatus === "joined" ? shiftedDate : null,
                               newStartTime: effectiveStatus === "moved" || effectiveStatus === "joined" ? start : null,
                               newEndTime: effectiveStatus === "moved" || effectiveStatus === "joined" ? end : null,
@@ -3756,14 +3761,15 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                               targetDate: effectiveStatus === "joined" ? shiftedDate : null,
                               targetStartTime: effectiveStatus === "joined" ? start : null,
                               targetEndTime: effectiveStatus === "joined" ? end : null,
-                              location: effectiveStatus === "moved" || effectiveStatus === "joined" ? trainingEditLocation.trim() || null : null,
+                              location: needsTarget && (restoring || effectiveStatus !== "note") ? trainingEditLocation.trim() || null : null,
                               notes: trainingEditNotes.trim() || null,
                             };
                           });
                           updateDashboardTrainingMutation.mutate(payloads);
                         }}
                       >
-                        {trainingEditTargetOccurrences.length > 1
+                        {selectedCalendarItem.trainingStatus === "cancelled" ? (trainingEditMode === "moved" ? "Salva e ripristina" : "Ripristina allenamento")
+                          : trainingEditTargetOccurrences.length > 1
                           ? `Salva ${trainingEditTargetOccurrences.length} modifiche`
                           : "Salva modifica allenamento"}
                       </Button>

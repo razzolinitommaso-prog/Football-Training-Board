@@ -75,5 +75,32 @@ module.exports = async ({ pg, base, call }) => {
   assert.equal(moved.find(item => item.date === movedDate)?.status, "relocated");
   assert.equal(moved.find(item => item.date === movedDate)?.changeReason, "Allerta arancione");
   assert.equal(moved.find(item => item.date === destination)?.startTime, "16:00");
+  async function restore(role,slot) {
+    return fetch(base + "/training-calendar-overrides", {
+      method:"POST", headers:{ "content-type":"application/json","x-role":role },
+      body:JSON.stringify({ restoreCancelled:true, ...slot }),
+    });
+  }
+  const firstSlot = { teamId:11, originalDate:"2026-12-08", originalStartTime:"17:30", originalEndTime:"19:00", status:"note" };
+  assert.equal((await restore("coach",firstSlot)).status,403);
+  const reopened = await restore("secretary",firstSlot);
+  assert.equal(reopened.status,201,await reopened.clone().text());
+  assert.equal((await pg.query("SELECT status FROM training_sessions WHERE id=501")).rows[0].status,"scheduled");
+  assert.equal((await restore("secretary",firstSlot)).status,409);
+  const stillCancelled = (await call("/training-calendar-overrides?section=scuola_calcio&from=2026-12-08&to=2026-12-09", { "x-role":"secretary" })).data;
+  assert.equal(stillCancelled.filter(row => row.status === "cancelled").length,1);
+  await pg.query(
+    "INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,status,session_kind,duration_minutes) VALUES (505,1,11,'Preparata',($1::date + time '17:30') AT TIME ZONE 'Europe/Rome','cancelled','regular',90)",
+    [familyDate],
+  );
+  const movedRestore = await restore("sporting_director",{
+    teamId:11, originalDate:familyDate, originalStartTime:"17:30", originalEndTime:"19:00",
+    status:"moved", newDate:familyDate, newStartTime:"16:00", newEndTime:"17:00",
+  });
+  assert.equal(movedRestore.status,201,await movedRestore.clone().text());
+  const restoredSession = (await pg.query("SELECT status,duration_minutes FROM training_sessions WHERE id=505")).rows[0];
+  assert.deepEqual(restoredSession,{ status:"scheduled",duration_minutes:60 });
+  const restoredFamily = (await call("/parent/training")).data.filter(item => item.date === familyDate);
+  assert.ok(restoredFamily.some(item => item.status !== "cancelled" && item.startTime === "16:00"));
   console.log("PASS training closure: permission, preview, period, shared teams, atomic save, and safe retry");
 };

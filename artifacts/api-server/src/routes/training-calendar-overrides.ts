@@ -70,11 +70,13 @@ async function syncPreparedSession(params: {
   status: "note" | "moved" | "cancelled" | "joined";
   newDate?: string | null;
   newStartTime?: string | null;
+  newEndTime?: string | null;
+  restoreCancelled?: boolean;
   location?: string | null;
   notes?: string | null;
-}) {
+}, reader: Pick<typeof db, "select" | "update"> = db) {
   const start = romeCalendarTime(params.originalDate, params.originalStartTime);
-  const sessions = await db
+  const sessions = await reader
     .select()
     .from(trainingSessionsTable)
     .where(
@@ -82,6 +84,7 @@ async function syncPreparedSession(params: {
         eq(trainingSessionsTable.clubId, params.clubId),
         eq(trainingSessionsTable.teamId, params.teamId),
         eq(trainingSessionsTable.sessionKind, "regular"),
+        params.restoreCancelled ? inArray(trainingSessionsTable.status, ["cancelled", "canceled"]) : undefined,
         sql`date_trunc('minute', ${trainingSessionsTable.scheduledAt}) = ${start}`,
       ),
     );
@@ -94,6 +97,8 @@ async function syncPreparedSession(params: {
         .update(trainingSessionsTable)
         .set({
           scheduledAt: romeCalendarTime(params.newDate, params.newStartTime),
+          ...(params.newEndTime ? { durationMinutes: sql`extract(epoch FROM (${params.newEndTime}::time - ${params.newStartTime}::time)) / 60` } : {}),
+          ...(params.restoreCancelled ? { status: "scheduled" } : {}),
           location: params.location ?? session.location,
           notes: appendCalendarNote(
             session.notes,
@@ -107,9 +112,10 @@ async function syncPreparedSession(params: {
       await db
         .update(trainingSessionsTable)
         .set({
+          ...(params.restoreCancelled ? { status: "scheduled", location: params.location ?? session.location } : {}),
           notes: appendCalendarNote(
             session.notes,
-            `Nota segreteria calendario allenamento del ${params.originalDate} ${params.originalStartTime}.${params.notes ? ` Note: ${params.notes}` : ""}`,
+            `${params.restoreCancelled ? "Allenamento ripristinato dalla segreteria" : "Nota segreteria calendario"} allenamento del ${params.originalDate} ${params.originalStartTime}.${params.notes ? ` Note: ${params.notes}` : ""}`,
           ),
         })
         .where(eq(trainingSessionsTable.id, session.id));
@@ -213,7 +219,8 @@ router.get("/training-calendar-overrides", requireAuth, async (req, res): Promis
 router.post("/training-calendar-overrides", requireAuth, async (req, res): Promise<void> => {
   await ensureTrainingCalendarOverridesTable();
   const role = normalizeSessionRole(req.session.role);
-  if (!MANAGE_ROLES.includes(role)) {
+  const restoreCancelled = req.body?.restoreCancelled === true;
+  if (!(restoreCancelled ? CLOSURE_ROLES : MANAGE_ROLES).includes(role)) {
     res.status(403).json({ error: "Non autorizzato" });
     return;
   }
@@ -246,7 +253,7 @@ router.post("/training-calendar-overrides", requireAuth, async (req, res): Promi
     res.status(400).json({ error: "Dati allenamento non validi" });
     return;
   }
-  if (needsTarget && (!newDate || !newStartTime || !newEndTime)) {
+  if (needsTarget && (!newDate || !newStartTime || !newEndTime || (restoreCancelled && newEndTime <= newStartTime))) {
     res.status(400).json({ error: "Nuova data e orario sono obbligatori" });
     return;
   }
@@ -263,6 +270,13 @@ router.post("/training-calendar-overrides", requireAuth, async (req, res): Promi
   if (!team || team.clubId !== clubId) {
     res.status(404).json({ error: "Squadra non trovata" });
     return;
+  }
+  if (restoreCancelled) {
+    const sections = await resolveAllowedClubSections(req, undefined);
+    const [scope] = await db.select({ section:teamsTable.clubSection }).from(teamsTable).where(eq(teamsTable.id,teamId));
+    if ((status !== "note" && status !== "moved") || (sections && !sections.includes(scope.section))) {
+      res.status(403).json({ error:"Ripristino non autorizzato per questa annata." }); return;
+    }
   }
   if (status === "joined" && targetTeamId) {
     const [targetTeam] = await db
@@ -310,28 +324,23 @@ router.post("/training-calendar-overrides", requireAuth, async (req, res): Promi
     notes,
   };
 
-  const [row] = existing
-    ? await db
-        .update(trainingCalendarOverridesTable)
-        .set(values)
-        .where(eq(trainingCalendarOverridesTable.id, existing.id))
-        .returning()
-    : await db.insert(trainingCalendarOverridesTable).values(values).returning();
-
-  await syncPreparedSession({
-    clubId,
-    teamId,
-    originalDate,
-    originalStartTime,
-    status,
-    newDate,
-    newStartTime,
-    location,
-    notes,
+  const row = await db.transaction(async tx => {
+    const [saved] = existing
+      ? await tx.update(trainingCalendarOverridesTable).set(values)
+          .where(and(eq(trainingCalendarOverridesTable.id,existing.id),
+            restoreCancelled ? eq(trainingCalendarOverridesTable.status,"cancelled") : undefined)).returning()
+      : restoreCancelled ? [] : await tx.insert(trainingCalendarOverridesTable).values(values).returning();
+    if (!saved) return null;
+    await syncPreparedSession({
+      clubId, teamId, originalDate, originalStartTime, status, newDate, newStartTime,
+      newEndTime: restoreCancelled ? newEndTime : null, location, notes, restoreCancelled,
+    }, tx);
+    return saved;
   });
+  if (!row) { res.status(409).json({ error:"La seduta non risulta più annullata. Aggiorna il calendario." }); return; }
 
   const title =
-    status === "moved"
+    restoreCancelled ? "Allenamento ripristinato" : status === "moved"
       ? "Allenamento spostato"
       : status === "joined"
         ? "Allenamento congiunto"
@@ -345,8 +354,9 @@ router.post("/training-calendar-overrides", requireAuth, async (req, res): Promi
         ? `${team.name}: allenamento del ${originalDate} ${originalStartTime} congiunto al ${newDate} ${newStartTime}.${location ? ` Luogo: ${location}.` : ""}${notes ? ` Note: ${notes}` : ""}`
         : status === "cancelled"
           ? `${team.name}: allenamento del ${originalDate} ${originalStartTime} annullato.${notes ? ` Note: ${notes}` : ""}`
+          : restoreCancelled ? `${team.name}: allenamento del ${originalDate} alle ${originalStartTime} ripristinato.${notes ? ` Note: ${notes}` : ""}`
           : `${team.name}: nota sull'allenamento del ${originalDate} ${originalStartTime}.${notes ? ` Note: ${notes}` : ""}`;
-  const familyTeamIds = status === "note" ? [] : [...new Set([teamId, ...programParticipants(programTeams, teamId, originalDate, originalStartTime)])];
+  const familyTeamIds = status === "note" && !restoreCancelled ? [] : [...new Set([teamId, ...programParticipants(programTeams, teamId, originalDate, originalStartTime)])];
   if (familyTeamIds.length) await pushKeys();
   await db.transaction(tx => notifyClub(tx, clubId, title, message, familyTeamIds));
 
