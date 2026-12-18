@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'..'),web=createRequire(path.join(root,'artifacts/football-training-board/package.json'));
 const out=path.join(root,'.tools/tournament-reading-review.cjs');
 createRequire(web.resolve('vite'))('esbuild').buildSync({stdin:{contents:`export * from './artifacts/football-training-board/src/lib/tournament-ocr-table';export * from './artifacts/football-training-board/src/lib/tournament-ai-review';`,resolveDir:root,loader:'ts'},bundle:true,format:'cjs',platform:'node',outfile:out});
-const {tournamentTableTop,ocrFixtureTimeAnchors,readOcrFixtureTable,reviewTournamentVision,auditTournamentReading}=require(out);
+const {tournamentTableTop,ocrFixtureTimeAnchors,readOcrFixtureTable,recoverScannedFieldLabels,reviewTournamentVision,auditTournamentReading}=require(out);
 function table(scale,offset,header){
  const word=(text,x,y,width)=>({text,bbox:{x0:offset+x*scale,y0:y*scale,x1:offset+(x+width)*scale,y1:(y+12)*scale}});
  const lines=Array.from({length:12},(_,i)=>{const y=300+i*22,words=[word(String(i%3+1),30,y,10),word('14:'+String(i*5%60).padStart(2,'0'),120,y,42),word('ATLETICA_'+i,240,y,160),word('—',500,y,12),word('SPORT_'+i,560,y,160)];return {text:words.map(w=>w.text).join(' '),words,bbox:{x0:offset,y0:y*scale,x1:offset+800*scale,y1:(y+12)*scale}};});
@@ -12,6 +12,22 @@ function table(scale,offset,header){
 for(const scale of [.5,1,2.4])for(const offset of [0,150])for(const header of [null,'CAMPO ORA GARA','FIELD TIME MATCH']){
  const data=table(scale,offset,header);assert.equal(ocrFixtureTimeAnchors(data).length,12);assert.ok(tournamentTableTop(data)>0);const fixtures=readOcrFixtureTable(data);assert.equal(fixtures.length,12);assert.equal(fixtures[7].homeTeam,'ATLETICA_7');assert.equal(fixtures[7].awayTeam,'SPORT_7');assert.equal(fixtures[7].time,'14:35');
 }
+
+const fieldProgramme = table(1,0,'CAMPO ORA GARA');
+for(const [i,line] of fieldProgramme.lines.slice(1).entries()){
+  line.words[1].text='14:'+String(Math.floor(i/3)*15).padStart(2,'0');
+  line.words[0].confidence=99;
+}
+const scheduleRows=readOcrFixtureTable(fieldProgramme);
+assert.equal(scheduleRows.length,12);
+const damaged={...fieldProgramme,lines:fieldProgramme.lines.map(line=>({...line,words:line.words.map(word=>({...word}))}))};
+damaged.lines[11].words[0].text='73';
+damaged.lines[11].words[0].confidence=70;
+const repaired=recoverScannedFieldLabels(readOcrFixtureTable(damaged),damaged);
+assert.deepEqual(repaired.map(row=>row.field),scheduleRows.map(row=>row.field));
+damaged.lines[11].words[0].confidence=99;
+assert.equal(recoverScannedFieldLabels(readOcrFixtureTable(damaged),damaged)[10].field,'73');
+
 const dual={lines:[...table(1,0,null).lines,...table(1,1000,null).lines]};assert.equal(ocrFixtureTimeAnchors(dual).length,24);
 assert.equal(tournamentTableTop({lines:[table(1,0,null).lines[0]]}),null,'one isolated caption time is not a table');
 const local={recognized:[],tournamentProgram:[],discarded:0,totalDateLines:0,readingReview:{source:'ocr',expectedRows:2,complete:false,warnings:['Partial']}};

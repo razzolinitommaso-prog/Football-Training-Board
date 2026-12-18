@@ -1,7 +1,7 @@
 import { readSpatialTournamentSchedule, type SpatialTournamentFixture } from "./tournament-schedule-layout";
 import { readDatedTournamentColumns, readDatedTournamentBlocks } from "./tournament-dated-columns";
-import { recoverOcrFixtureTable, ocrFixtureTimeAnchors, type OcrTableData } from "./tournament-ocr-table";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { recoverOcrFixtureTable, ocrFixtureTimeAnchors, readOcrFixtureTable, recoverScannedFieldLabels, type OcrTableData } from "./tournament-ocr-table";
+import { getDocument, GlobalWorkerOptions, OPS } from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { MatchImportRow } from "./match-calendar-excel";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
@@ -45,6 +45,7 @@ type ParsePdfOptions = {
   ocrProgress?: OcrProgressCallback;
   /** Variante parser usata dal clone: non altera il flusso standard. */
   parserVariant?: "default" | "clone";
+  scannedPageRecovery?: boolean;
 };
 
 type ParserDebugInfo = {
@@ -3568,6 +3569,69 @@ function alignNativeTournamentLinesWithOcrDates(
   return { lines, ys };
 }
 
+/** Recover scanned pages at their embedded image resolution using the existing image parser. */
+async function recoverScannedTournamentPages(
+  pdf: Awaited<ReturnType<typeof getDocument>["promise"]>,
+  pageNumbers: number[],
+  file: File,
+  options: ParsePdfOptions,
+): Promise<MatchPdfImportResult | null> {
+  const results: MatchPdfImportResult[] = [];
+  for (const pageNumber of pageNumbers) {
+    options.ocrProgress?.({ phase: "processing", page: pageNumber, totalPages: pdf.numPages });
+    const page = await pdf.getPage(pageNumber);
+    const base = page.getViewport({ scale: 1 });
+    const operators = await page.getOperatorList();
+    const images = operators.argsArray.flatMap((args, index) => {
+      if (operators.fnArray[index] === OPS.paintImageXObject) {
+        return [{ width: Number(args[1]), height: Number(args[2]) }];
+      }
+      if (operators.fnArray[index] === OPS.paintInlineImageXObject) {
+        return [{ width: Number(args[0]?.width), height: Number(args[0]?.height) }];
+      }
+      return [];
+    }).filter(image => image.width > 0 && image.height > 0);
+    const largest = images.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    const nativeScale = largest
+      ? Math.max(largest.width / base.width, largest.height / base.height)
+      : 2;
+    const viewport = page.getViewport({ scale: Math.min(Math.max(1, nativeScale), Math.sqrt(19_000_000 / (base.width * base.height))) });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const context = canvas.getContext("2d");
+    if (!context) continue;
+    try {
+      await page.render({ canvasContext: context, viewport, canvas } as never).promise;
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+      if (!blob) continue;
+      results.push(await parseTournamentImageFile(new File([blob], file.name, { type: "image/png", lastModified: file.lastModified }), { ...options, scannedPageRecovery: true }));
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+      page.cleanup();
+    }
+  }
+  const schedules = results.filter(result => (result.tournamentProgram?.length ?? 0) > 0 || (result.readingReview?.expectedRows ?? 0) > 0);
+  if (!schedules.some(result => result.tournamentProgram?.length)) return null;
+  const program = [...new Map(schedules.flatMap(result => (result.tournamentProgram ?? []).map(row => [row.id, row] as const))).values()];
+  const recognized = [...new Map(schedules.flatMap(result => result.recognized.map(row => [JSON.stringify([row.date, row.opponent, row.homeAway, row.location]), row] as const))).values()];
+  const expectedRows = schedules.every(result => result.readingReview?.expectedRows != null)
+    ? schedules.reduce((total, result) => total + (result.readingReview?.expectedRows ?? 0), 0)
+    : null;
+  const warnings = [...new Set(schedules.flatMap(result => result.readingReview?.warnings ?? []))];
+  const complete = schedules.every(result => result.readingReview?.complete === true) && results.length === pageNumbers.length;
+  options.ocrProgress?.({ phase: "done", addedDateLines: program.length });
+  return {
+    recognized,
+    tournamentProgram: program,
+    tournamentScores: Object.assign({}, ...schedules.map(result => result.tournamentScores ?? {})),
+    discarded: schedules.reduce((total, result) => total + result.discarded, 0),
+    totalDateLines: program.length,
+    readingReview: { source: "ocr", expectedRows, complete, warnings },
+  };
+}
+
 export async function parseMatchCalendarPdfFile(
   file: File,
   options: ParsePdfOptions = {},
@@ -3609,8 +3673,19 @@ export async function parseMatchCalendarPdfFile(
   }
 
   const nativeFullText = perPage.map((p) => p.lines.join(" ")).join("\n");
+  let scannedRecovery: MatchPdfImportResult | null = null;
+  const scannedPages = perPage.flatMap((page, index) => page.lines.length === 0 ? [index + 1] : []);
+  // Additive recovery of scanned tournament programmes, including a cover and several schedule pages.
+  if (documentMode === "tournament" && options.unifiedTournamentProgram && ocrEnabled) {
+    try {
+      if (scannedPages.length) scannedRecovery = await recoverScannedTournamentPages(pdf, scannedPages, file, options);
+      if (scannedPages.length === pdf.numPages && scannedRecovery?.readingReview?.complete) return scannedRecovery;
+    } catch (error) {
+      if (import.meta.env.DEV) console.warn("[scanned-tournament-pages] recovery failed", error);
+    }
+  }
   // A single scanned poster has no native text: use the same image/table recovery.
-  // Text PDFs, federation calendars and multi-page documents keep their existing path.
+  // Legacy fallback for a single scanned page when the additive recovery is inconclusive.
   if(documentMode === "tournament" && options.unifiedTournamentProgram && pdf.numPages === 1 && perPage[0].lines.length === 0 && ocrEnabled) {
     const page=await pdf.getPage(1),viewport=page.getViewport({scale:1});
     const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
@@ -3622,7 +3697,7 @@ export async function parseMatchCalendarPdfFile(
         onOcr?.({phase:"processing",page:1,totalPages:1});
         const result=await parseTournamentImageFile(new File([blob],file.name,{type:"image/png",lastModified:file.lastModified}),options);
         onOcr?.({phase:"done",addedDateLines:result.totalDateLines});
-        return result;
+        return scannedRecovery && (scannedRecovery.tournamentProgram?.length ?? 0) > (result.tournamentProgram?.length ?? 0) ? scannedRecovery : result;
       }
     }
   }
@@ -3759,7 +3834,7 @@ export async function parseMatchCalendarPdfFile(
     clonePdfLayoutMeta = { allPageRecords, syntheticRecords };
   }
 
-  return parseMatchCalendarTextLines(allPageLines, pageBlobs, {
+  const nativeResult = parseMatchCalendarTextLines(allPageLines, pageBlobs, {
     ...options,
     fileName: file.name,
     lastModified: file.lastModified,
@@ -3770,6 +3845,22 @@ export async function parseMatchCalendarPdfFile(
       !/\b(final[ei]?|semifinal[ei]?|quarti|ottavi|spareggi)\b/i.test(nativeFullText)
       ? perPage.flatMap(page => page.datedColumnLines ?? []) : undefined,
   });
+  if (!scannedRecovery) return nativeResult;
+  if (scannedPages.length === pdf.numPages) {
+    return (scannedRecovery.tournamentProgram?.length ?? 0) > (nativeResult.tournamentProgram?.length ?? 0) ? scannedRecovery : nativeResult;
+  }
+  // Mixed documents retain their native-text fixtures and add only missing scanned fixtures.
+  const key = (row: TournamentProgramEntry) => JSON.stringify([row.date, normalizeName(row.homeTeam), normalizeName(row.awayTeam)]);
+  const existing = new Set((nativeResult.tournamentProgram ?? []).map(key));
+  const extra = (scannedRecovery.tournamentProgram ?? []).filter(row => !existing.has(key(row)));
+  if (!extra.length) return nativeResult;
+  const program = [...(nativeResult.tournamentProgram ?? []), ...extra];
+  const recognized = [...new Map([...nativeResult.recognized, ...scannedRecovery.recognized].map(row => [JSON.stringify([row.date, normalizeName(row.opponent), row.homeAway]), row] as const)).values()];
+  return { ...nativeResult, recognized, tournamentProgram: program, totalDateLines: program.length,
+    tournamentScores: { ...scannedRecovery.tournamentScores, ...nativeResult.tournamentScores },
+    readingReview: { source: "ocr", expectedRows: null, complete: false,
+      warnings: [...(scannedRecovery.readingReview?.warnings ?? []), "Programma misto: verifica le gare recuperate dalle pagine immagine."] },
+  };
 }
 
 export async function parseTournamentImageFile(
@@ -3819,7 +3910,10 @@ export async function parseTournamentImageFile(
       const review=(count:number)=>({source:'ocr' as const,expectedRows,complete:expectedRows!==null&&count===expectedRows,
         warnings:expectedRows!==null&&count<expectedRows?[`Lettura parziale: ${count} gare su almeno ${expectedRows} righe orario rilevate.`]:expectedRows===null?['Completezza del programma non verificata: controlla il documento.']:[]});
       try {
-        const table=await recoverOcrFixtureTable(imageDataUrl,result.data,worker);
+        const scannedTable = options.scannedPageRecovery ? recoverScannedFieldLabels(readOcrFixtureTable(result.data), result.data) : [];
+        const table = scannedTable.length > 0 && scannedTable.length === expectedRows && scannedTable.every(row => row.field)
+          ? scannedTable
+          : await recoverOcrFixtureTable(imageDataUrl, result.data, worker);
         const baseDate=inferTournamentImageDateIso(lines,fallbackYearHint);
         if(baseDate && table.length>(parsed.tournamentProgram?.length ?? 0)) {
           const program:TournamentProgramEntry[]=table.map(row=>{

@@ -80,3 +80,47 @@ export async function recoverOcrFixtureTable(imageUrl:string,initial:OcrTableDat
   const quality=(rows:typeof original)=>rows.length*100+rows.filter(row=>row.field).length;
   return quality(enlarged)>=quality(original)?enlarged:original;
 }
+
+/** Recover field labels only when repeated simultaneous rounds independently establish their order. */
+export function recoverScannedFieldLabels(rows: ReturnType<typeof readOcrFixtureTable>, data: OcrTableData) {
+  const anchors = new Set(ocrFixtureTimeAnchors(data));
+  const observations = ocrTableLines(data).flatMap(line => {
+    const time = line.words?.find(word => anchors.has(word));
+    if (!time) return [];
+    const field = line.words?.filter(word => word.bbox.x1 < time.bbox.x0).at(-1);
+    return [{ field: field?.text ?? "", confidence: (field as OcrWord & { confidence?: number } | undefined)?.confidence ?? 100 }];
+  });
+  const result = rows.map(row => ({ ...row }));
+  if (observations.length !== result.length) return rows;
+  for (const [index, row] of result.entries()) {
+    const observed = observations[index].field.match(/^([0-9]{1,2})[);,.]?$/);
+    if (!row.field && observed) row.field = observed[1];
+  }
+  const rounds: number[][] = [];
+  for (const [index, row] of result.entries()) {
+    if (index === 0 || result[index - 1].time !== row.time) rounds.push([]);
+    rounds.at(-1)!.push(index);
+  }
+  const sequences = new Map<string, number>();
+  for (const round of rounds) {
+    const fields = round.map(index => result[index].field);
+    if (fields.length < 2 || fields.some(field => !field) || new Set(fields).size !== fields.length) continue;
+    const key = JSON.stringify(fields);
+    sequences.set(key, (sequences.get(key) ?? 0) + 1);
+  }
+  for (const round of rounds) {
+    const candidates = [...sequences].filter(([key, count]) => count >= 3 && JSON.parse(key).length === round.length);
+    if (candidates.length !== 1) continue;
+    const expected: string[] = JSON.parse(candidates[0][0]);
+    const aligned = round.filter((index, position) => result[index].field === expected[position]).length;
+    if (aligned < Math.max(2, round.length - 2)) continue;
+    if (round.some((index, position) => {
+      const field = result[index].field;
+      return field && field !== expected[position] && (expected.includes(field) || observations[index].confidence >= 85);
+    })) continue;
+    for (const [position, index] of round.entries()) {
+      if (!result[index].field || !expected.includes(result[index].field)) result[index].field = expected[position];
+    }
+  }
+  return result;
+}

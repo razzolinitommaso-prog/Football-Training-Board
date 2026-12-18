@@ -72,3 +72,11 @@ Rimossi i vecchi programmi fissi Esordienti/Empoli-Tau dalla visualizzazione, da
 Il collaudo scripts/test-tournament-image-society.cjs supporta --browser-ocr per eseguire il worker Tesseract/WebAssembly direttamente in browser con risorse locali: verifica anche la scheda torneo completa chiamata WhatsApp Image e l'assenza di Empoli/Gavinana/Policras/Romaiano/Pecciolese estranee alla locandina. Il PDF Invito Audax trovato in Downloads è un invito e non il programma gare: non è stato usato come sorgente delle partite.
 
 Anche il tasto Carica immagine torneo usa il programma completo e la stessa scelta unica società; il suo precedente percorso senza unifiedTournamentProgram non attivava il recupero tabellare.
+
+## Recupero dei programmi torneo PDF con pagine immagine — 18 dicembre 2026
+
+Il programma può essere una locandina JPEG oppure un PDF contenente una o più immagini, anche precedute da una copertina. Per le pagine prive di testo estraibile viene aggiunto un recupero alla risoluzione dell'immagine originale, usando il lettore visivo già adoperato per JPG e PNG. Le pagine senza evidenza di gare non aggiungono eventi. I programmi multipagina raccolgono le gare delle pagine effettivamente lette; nei documenti misti vengono aggiunte soltanto le gare mancanti rispetto alla lettura esistente, con richiesta di verifica.
+
+La ricostruzione delle indicazioni di campo si applica al nuovo recupero PDF: usa l'ordine ricorrente dei campi negli incontri simultanei solo quando almeno tre turni indipendenti confermano la stessa sequenza e i dati leggibili del turno interessato sono coerenti. In caso di ambiguità conserva l'indicazione esistente o lascia il dato da verificare. Nessun nome, torneo o campo è preimpostato.
+
+Collaudo con i file reali Audax Winter Cup: JPG originale, PDF con la sola pagina programma e PDF completo con copertina. Il confronto verifica tutte le 28 gare, 8 società, coppie di squadre, campi e orari identici; le 7 gare del Borgo San Lorenzo sono incluse nel risultato completo. Il controllo OCR viene eseguito localmente in Chromium con Tesseract/WebAssembly. Il test esistente scripts/test-tournament-image-society.cjs confronta ora anche tutti gli abbinamenti e i campi del PDF con il JPG, oltre alle verifiche della scelta società. Nessun file privato è incluso nel repository.
