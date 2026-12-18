@@ -1755,7 +1755,7 @@ async function tournamentDayRecord(day:TournamentDay, reader:Pick<typeof db,"exe
 }
 
 function dayRevision(games:(typeof matchesTable.$inferSelect)[], record:DayRecord|null) {
-  return createHash("sha256").update(JSON.stringify([games.map(game=>[game.id,game.date,game.rescheduleDate,game.isPostponed,game.matchPlan,game.notes]),record?.updatedAt??null])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([games.map(game=>[game.id,game.date,game.rescheduleDate,game.isPostponed,game.result,game.matchPlan,game.notes]),record?.updatedAt??null])).digest("hex");
 }
 
 async function dayRoster(day:TournamentDay) {
@@ -1776,16 +1776,18 @@ router.get("/matches/:id/tournament-day", requireAuth, async(req,res)=>{
   const capacity=defaultRotationCapacity(team?.name,team?.category,team?.clubSection);
   const record=await tournamentDayRecord(day);
   const calls=await db.select().from(callUpsTable).where(inArray(callUpsTable.matchId,day.games.map(game=>game.id)));
-  const selected=record?.playerIds??[...new Set(uniqueCoachCallups(calls).map(row=>row.playerId))];
+  const editableGames=day.games.filter(game=>!tournamentGameLocked(game));
+  const selected=record?.playerIds??[...new Set(uniqueCoachCallups(calls.filter(row=>
+    !editableGames.length || editableGames.some(game=>game.id===row.matchId))).map(row=>row.playerId))];
   const roster=await dayRoster(day);
-  const eligibility=await Promise.all(day.games.map(activeMatchEligibility));
+  const eligibility=await Promise.all(editableGames.map(activeMatchEligibility));
   const loanBlocks=await matchLoanBlocks(clubId,day.teamId,day.day);
-  const unavailable=sqlRows<{playerId:number}>(await db.execute(sql`
-    SELECT DISTINCT player_id AS "playerId" FROM call_ups WHERE match_id IN (${sql.join(day.games.map(game=>sql`${game.id}`),sql`,`)})
+  const unavailable=editableGames.length?sqlRows<{playerId:number}>(await db.execute(sql`
+    SELECT DISTINCT player_id AS "playerId" FROM call_ups WHERE match_id IN (${sql.join(editableGames.map(game=>sql`${game.id}`),sql`,`)})
       AND coalesce(parent_availability_status,CASE WHEN lower(status) IN ('available','unavailable') THEN lower(status) END)='unavailable'
-  `));
+  `)):[];
   res.json({key:day.key,date:day.day,teamId:day.teamId,name:anchor.competition??"Torneo",capacity,
-    editable:await userCanManageAssignedTeamMatch(userId,clubId,role??"",day.teamId),
+    editable:editableGames.length>0&&await userCanManageAssignedTeamMatch(userId,clubId,role??"",day.teamId),
     revision:dayRevision(day.games,record),playerIds:selected,publishedAt:record?.publishedAt??null,
     meetingAt:record?.meetingAt??tournamentGamePlan(day.games[0]).convocationAt??null,
     meetingPlace:record?.meetingPlace??tournamentGamePlan(day.games[0]).convocationPlace??day.games[0].location??"",
@@ -1799,7 +1801,7 @@ router.get("/matches/:id/tournament-day", requireAuth, async(req,res)=>{
         blocked:reasons.length>0,reason:[...new Set(reasons)].join(" · ")};
     }),
     games:day.games.map(game=>({id:game.id,date:matchKickoff(game),opponent:game.opponent,location:game.location,homeAway:game.homeAway,
-      locked:tournamentGameLocked(tournamentGamePlan(game)),plan:tournamentGamePlan(game),draft:readTournamentGameDraft(game,capacity),
+      locked:tournamentGameLocked(game),plan:tournamentGamePlan(game),draft:readTournamentGameDraft(game,capacity),
       calledIds:uniqueCoachCallups(calls.filter(row=>row.matchId===game.id)).map(row=>row.playerId)}))});
 });
 
@@ -1822,7 +1824,8 @@ router.put("/matches/:id/tournament-day",requireAuth,async(req,res)=>{
       (publish&&!ids.length)||Date.parse(at)>matchKickoff(day.games[0])!.getTime()){
     res.status(400).json({error:"Controlla convocati, luogo e orario del ritrovo (prima della prima gara)."});return;
   }
-  const editableGames=day.games.filter(game=>!tournamentGameLocked(tournamentGamePlan(game)));
+  const editableGames=day.games.filter(game=>!tournamentGameLocked(game));
+  if(!editableGames.length){res.status(409).json({error:"Tutte le gare della giornata sono già iniziate o disputate."});return;}
   if(games.length!==editableGames.length||!games.every(game=>validTournamentGameDraft(game,ids,capacity))||
       new Set(games.map(game=>(game as TournamentGameDraft).matchId)).size!==games.length||
       !editableGames.every(game=>games.some(value=>(value as TournamentGameDraft).matchId===game.id))){
@@ -1832,7 +1835,7 @@ router.put("/matches/:id/tournament-day",requireAuth,async(req,res)=>{
   if(ids.some(playerId=>!roster.some(player=>player.id===playerId&&player.available!==false))){
     res.status(409).json({error:"Uno o più convocati non sono disponibili nella rosa."});return;
   }
-  for(const game of day.games){
+  for(const game of editableGames){
     const failure=await trainingOnlyCallupFailure(game,ids)??callupRuleFailure(await activeMatchEligibility(game),ids);
     if(failure){res.status(409).json({error:failure});return;}
     if(await parentUnavailableForMatch(game.id,ids)){res.status(409).json({error:"Un genitore ha indicato indisponibilità per questa giornata."});return;}
@@ -1847,18 +1850,14 @@ router.put("/matches/:id/tournament-day",requireAuth,async(req,res)=>{
     const record=await tournamentDayRecord(day,tx);
     if(dayRevision(current,record)!==req.body?.revision)return {error:"La giornata è cambiata. Ricarica prima di salvare."};
     const callups=await tx.select().from(callUpsTable).where(inArray(callUpsTable.matchId,current.map(game=>game.id)));
+    if(current.some(game=>tournamentGameLocked(game)&&games.some(value=>(value as TournamentGameDraft).matchId===game.id)))
+      return {error:"Una gara è iniziata o è stata disputata. Ricarica per aggiornare le gare ancora modificabili."};
     for(const game of current){
-      const plan=tournamentGamePlan(game);
-      if(tournamentGameLocked(plan)&&!isDeepStrictEqual(uniqueCoachCallups(callups.filter(row=>row.matchId===game.id)).map(row=>row.playerId).sort((a,b)=>a-b),[...ids].sort((a,b)=>a-b))){
-        return {error:"Una gara ha già un piano precedente o un resoconto. Mantieni i suoi convocati per proteggere lo storico."};
-      }
-    }
-    for(const game of current){
-      const old=tournamentGamePlan(game);
+      if(tournamentGameLocked(game))continue;
       const draft=(games as TournamentGameDraft[]).find(value=>value.matchId===game.id);
+      if(!draft)continue;
       const meeting={at,place,key:day.key,day:day.day};
-      const plan=draft?buildTournamentGamePlan(game,draft,ids,capacity,meeting):
-        {...old,tournamentDay:{key:day.key,date:day.day},convocationAt:at,convocationPlace:place};
+      const plan=buildTournamentGamePlan(game,draft,ids,capacity,meeting);
       await tx.update(matchesTable).set({matchPlan:plan,notes:splitPublicNotesAndPlan(game.notes).publicNotes}).where(and(eq(matchesTable.id,game.id),eq(matchesTable.clubId,clubId)));
       const prior=callups.filter(row=>row.matchId===game.id);
       await tx.execute(sql`UPDATE call_ups SET status='availability' WHERE match_id=${game.id} AND parent_availability_status IS NOT NULL
@@ -1879,7 +1878,9 @@ router.put("/matches/:id/tournament-day",requireAuth,async(req,res)=>{
         const name=player?player.firstName+" "+player.lastName:"Giocatore";
         const title=ids.includes(playerId)?"Convocazione giornata torneo":"Aggiornamento convocazione torneo";
         const description=`${team?.name??"Squadra"} · ${anchor.competition??"Torneo"} · ${day.day.split("-").reverse().join("/")}`;
-        const message=ids.includes(playerId)?`${name}: ${description}. Ritrovo ${new Date(at).toLocaleString("it-IT",{timeZone:"Europe/Rome"})} presso ${place}. Gare: ${current.map(game=>game.opponent).join(", ")}.`:`${name}: non convocato. ${description}.`;
+        const remaining=current.filter(game=>!tournamentGameLocked(game));
+        const partial=remaining.length!==current.length;
+        const message=ids.includes(playerId)?`${name}: ${description}. Ritrovo ${new Date(at).toLocaleString("it-IT",{timeZone:"Europe/Rome"})} presso ${place}. ${partial?"Gare rimanenti":"Gare"}: ${remaining.map(game=>game.opponent).join(", ")}.`:`${name}: non convocato${partial?" per le gare rimanenti":""}. ${description}.`;
         const decision={type:ids.includes(playerId)?"match_callup":"match_callup_status",title,message};
         if(isDeepStrictEqual(snapshot[playerId],decision))continue;
         snapshot[playerId]=decision;

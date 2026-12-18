@@ -54,11 +54,11 @@ export function tournamentGamePlan(match: Match): Record<string, any> {
   return (match.matchPlan ?? splitPublicNotesAndPlan(match.notes).plan ?? {}) as Record<string, any>;
 }
 
-export function tournamentGameLocked(plan: Record<string, any>) {
-  return Boolean(plan.postMatchReport || (!plan.tournamentDaySinglePeriod && Array.isArray(plan.periods) &&
-    plan.periods.some((period: any) => period.boardId || period.boardUrl || period.lineupPlayerIds?.length ||
-      period.secondPart?.lineupPlayerIds?.length || period.additionalParts?.some((part: any) => part.lineupPlayerIds?.length) ||
-      period.lineupAlternatives?.some((alternative: any) => alternative.lineupPlayerIds?.length))));
+export function tournamentGameLocked(match: Match) {
+  const plan = tournamentGamePlan(match);
+  const kickoff = matchKickoff(match);
+  return Boolean(plan.postMatchReport || plan.postMatchConfirmation || match.result?.trim() ||
+    (kickoff && kickoff.getTime() <= Date.now()));
 }
 
 export type TournamentGameDraft = { matchId: number; duration: number; fractions: number[][]; firstPartMinutes?: number };
@@ -66,7 +66,23 @@ export type TournamentGameDraft = { matchId: number; duration: number; fractions
 export function readTournamentGameDraft(match: Match, capacity: number): TournamentGameDraft {
   const plan = tournamentGamePlan(match);
   const p = plan.periods?.[0];
-  if (!plan.tournamentDaySinglePeriod || !p) return { matchId:match.id, duration:15, fractions:[[]] };
+  if (!p) return { matchId:match.id, duration:15, fractions:[[]] };
+  if (!plan.tournamentDaySinglePeriod) {
+    const periods = Array.isArray(plan.periods) ? plan.periods : [];
+    const existing = periods.flatMap((period: Record<string, any>) =>
+      matchPeriodParts(period, Boolean(plan.fourthTime)).map((minutes, index) => ({
+        minutes,
+        source: index === 0 ? period : index === 1 ? period.secondPart : period.additionalParts?.[index-2],
+      })));
+    const planned = existing.filter(part => Array.isArray(part.source?.lineupPlayerIds) &&
+      part.source.lineupPlayerIds.length);
+    if (!planned.length) return { matchId:match.id, duration:15, fractions:[[]] };
+    const fractions = planned.slice(0,20).map(part => part.source.lineupPlayerIds.slice(0,
+      Math.min(capacity, part.source.lineupStarterCount ?? capacity)));
+    const duration = Math.min(180, planned.slice(0,20).reduce((total,part)=>total+part.minutes,0));
+    return {matchId:match.id,duration,fractions,
+      ...(fractions.length===2 ? {firstPartMinutes:planned[0].minutes}: {})};
+  }
   const duration = Number.parseFloat(String(p.minutes));
   const parts = matchPeriodParts(p,false);
   const fractions = parts.map((_, index) => {
@@ -103,6 +119,9 @@ export function buildTournamentGamePlan(match: Match, game: TournamentGameDraft,
   };
   const { lineupSolutions, activeSolutionId, fourthPeriodDraft, ...rest } = old;
   return { ...rest, fourthTime:false, tournamentDay:{key:meeting.key,date:meeting.day}, tournamentDaySinglePeriod:true,
+    ...(!old.tournamentDaySinglePeriod && old.periods?.length ? {previousTournamentPlan:{
+      periods:old.periods,lineupSolutions,activeSolutionId,fourthPeriodDraft,fourthTime:old.fourthTime
+    }} : {}),
     convocationAt:meeting.at, convocationPlace:meeting.place, periods:[{...makePart(0),fractionCount:game.fractions.length,
       ...(game.fractions.length===2 ? {firstPartMinutes:game.firstPartMinutes??game.duration/2}:{}),
       ...(game.fractions.length>1 ? {secondPart:makePart(1)}:{}),

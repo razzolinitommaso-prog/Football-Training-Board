@@ -96,3 +96,7 @@ Per distinguere subito gli incontri distribuiti su più giorni, la riga compatta
 ### Convocazioni e schieramenti per giornata
 
 Ogni data del torneo ha una convocazione unica, con elenco convocati, luogo e orario di ritrovo. Le gare della giornata sono elencate insieme e ciascuna conserva il proprio avversario, orario, campo e minutaggio. I tornei articolati su più giornate hanno convocazioni indipendenti. Ogni gara può essere impostata come un tempo unico oppure suddivisa in frazioni, con una colonna T (titolare) e R (riserva) per ciascuna frazione. La scelta manuale non ricalcola gli altri schieramenti; la proposta automatica è un comando esplicito. Il riepilogo somma i minuti previsti e, dopo i resoconti, quelli effettivi. Le partite restano registrate singolarmente per presenze e storico. Le convocazioni già elaborate sono protette, e l'area genitori raggruppa le gare di ciascuna giornata.
+
+### Modifiche prima della disputa
+
+Un piano o una formazione salvati in precedenza non bloccano la convocazione della giornata. Le gare non ancora iniziate restano modificabili. I precedenti schieramenti vengono recuperati come frazioni e il piano originale viene conservato al primo salvataggio nel nuovo formato. Se durante un torneo una gara è già iniziata o ha un risultato o un resoconto, restano intatti i suoi convocati e il piano registrato. È possibile aggiornare le gare rimanenti e i minutaggi della giornata continuano a includere le gare già disputate.

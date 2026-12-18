@@ -79,9 +79,14 @@ module.exports = async ({ pg, base, call }) => {
       (9202,1,11,'Torneo B','${following}T11:00:00Z','Torneo: Giornata test'),
       (9203,1,11,'Torneo C','${day}T10:00:00Z','Torneo: Giornata test');
   `);
+  const legacyPlan={periods:[{key:"t1",minutes:"12",lineupPlayerIds:[101],lineupStarterCount:1}]};
+  await pg.query("UPDATE matches SET match_plan=$1::jsonb WHERE id=9201",[JSON.stringify(legacyPlan)]);
+  await pg.exec("INSERT INTO call_ups(match_id,player_id,status) VALUES(9201,101,'called')");
   const firstDay = await call("/matches/9201/tournament-day",primary);
   assert.equal(firstDay.status,200,JSON.stringify(firstDay.data));
   assert.deepEqual(firstDay.data.games.map(game=>game.id),[9201,9202]);
+  assert.equal(firstDay.data.games[0].locked,false);
+  assert.deepEqual(firstDay.data.games[0].draft.fractions,[[101]]);
   const payload = {revision:firstDay.data.revision,playerIds:[101],meetingAt:following+"T09:00:00Z",meetingPlace:"Campo test",
     games:[{matchId:9201,duration:12,fractions:[[101],[]]},{matchId:9202,duration:15,fractions:[[101]]}],publish:false};
   const saved = await send("/matches/9201/tournament-day","PUT",primary,payload);
@@ -91,5 +96,19 @@ module.exports = async ({ pg, base, call }) => {
   assert.deepEqual(secondGame.data.playerIds,[101]);
   assert.deepEqual((await call("/matches/9203/tournament-day",primary)).data.playerIds,[]);
   assert.equal((await send("/matches/9201/tournament-day","PUT",primary,payload)).status,409);
+  await pg.exec("UPDATE matches SET result='2-1' WHERE id=9201");
+  const partial=await call("/matches/9202/tournament-day",primary);
+  assert.equal(partial.data.games[0].locked,true);
+  assert.equal(partial.data.games[1].locked,false);
+  const historic=(await pg.query("SELECT match_plan,result FROM matches WHERE id=9201")).rows[0];
+  const changed=await send("/matches/9202/tournament-day","PUT",primary,{
+    ...payload,revision:partial.data.revision,playerIds:[],games:[{matchId:9202,duration:15,fractions:[[]]}],
+  });
+  assert.equal(changed.status,200,changed.text);
+  assert.deepEqual((await pg.query("SELECT match_plan,result FROM matches WHERE id=9201")).rows[0],historic);
+  assert.deepEqual((await pg.query("SELECT match_id,player_id FROM call_ups WHERE match_id IN (9201,9202) ORDER BY match_id")).rows,[{match_id:9201,player_id:101}]);
+  await pg.exec("UPDATE matches SET result='1-0' WHERE id=9202");
+  const completed=await call("/matches/9202/tournament-day",primary);
+  assert.equal(completed.data.editable,false);
   console.log("Player event requests: permissions, approvals, same-day match, and protected attendance passed");
 };

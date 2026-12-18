@@ -55,7 +55,9 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
   const [selected,setSelected]=useState(data.playerIds);
   const [meetingAt,setMeetingAt]=useState(localDateTime(data.meetingAt));
   const [place,setPlace]=useState(data.meetingPlace);
-  const [draft,setDraft]=useState(data.games.filter(game=>!game.locked).map(game=>game.draft));
+  const [draft,setDraft]=useState(data.games.filter(game=>!game.locked).map(game=>({
+    ...game.draft,fractions:game.draft.fractions.map(part=>part.filter(id=>data.playerIds.includes(id))),
+  })));
   const [notice,setNotice]=useState("");
   const save=useMutation({
     mutationFn:(publish:boolean)=>request<{notifications:number}>("/api/matches/"+matchId+"/tournament-day","PUT",{
@@ -68,9 +70,11 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
   });
   const roster=data.roster.filter(player=>selected.includes(player.id));
   const blockedSelected=roster.some(player=>player.blocked);
-  const totals=new Map(roster.map(player=>[player.id,{planned:0,actual:0,recorded:0}]));
+  const historicalIds=new Set(data.games.filter(game=>game.locked).flatMap(game=>game.calledIds));
+  const totalRoster=data.roster.filter(player=>selected.includes(player.id)||historicalIds.has(player.id));
+  const totals=new Map(totalRoster.map(player=>[player.id,{planned:0,actual:0,recorded:0}]));
   for(const game of data.games){
-    const saved=buildMatchRotationSummary(game.plan,roster,data.capacity);
+    const saved=buildMatchRotationSummary(game.plan,totalRoster,data.capacity);
     const editing=draft.find(item=>item.matchId===game.id);
     const planned=editing?buildMatchRotationSummary({periods:[plannedGame(editing,data.capacity,selected)]},roster,data.capacity):saved;
     for(const row of planned.rows){const total=totals.get(row.playerId);if(total)total.planned+=row.plannedMinutes;}
@@ -110,7 +114,7 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
         return <details key={game.id} className="rounded-lg border bg-background">
           <DisclosureSummary className="px-3 py-2 text-sm"><span className="min-w-0 break-words"><strong className="text-primary">{timeLabel(game.date)}</strong> · {game.opponent}{editing&&<span className="block text-xs text-muted-foreground">{editing.duration}′ · {editing.fractions.length} {editing.fractions.length===1?"frazione":"frazioni"}</span>}</span></DisclosureSummary>
           <div className="space-y-3 border-t p-3">
-            {!editing?<p className="text-sm text-muted-foreground">Piano partita già registrato. Schieramenti e resoconto originali restano consultabili nella scheda della singola gara.</p>:<>
+            {!editing?<p className="text-sm text-muted-foreground">Gara iniziata o disputata. Convocati e resoconto della gara restano nello storico.</p>:<>
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-xs">Durata (min)<Input type="number" min={1} max={180} step={.25} value={editing.duration} disabled={!data.editable||save.isPending} onChange={event=>{const duration=Number(event.target.value);if(duration>=1&&duration<=180&&editing.fractions.length<=Math.floor(duration*4))update(game.id,old=>({...old,duration,firstPartMinutes:undefined}));}}/></label>
                 <label className="text-xs">Frazioni<ScrollableSelect className="w-full" value={String(editing.fractions.length)} disabled={!data.editable||save.isPending} onValueChange={value=>update(game.id,old=>({...old,firstPartMinutes:undefined,fractions:Array.from({length:Number(value)},(_,i)=>old.fractions[i]??[])}))}>
@@ -128,7 +132,7 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
           </div>
         </details>;
       })}</div>
-      <section className="rounded-lg border p-3"><h4 className="font-semibold">Minutaggio complessivo della giornata</h4><div className="divide-y text-sm">{roster.map(player=>{const total=totals.get(player.id)!;return <div key={player.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 py-2"><span className="break-words">{player.lastName} {player.firstName}</span><span>{matchMinutesLabel(total.planned,true)} prev.</span><span className="text-muted-foreground">{total.recorded?matchMinutesLabel(total.actual,true)+" eff.":"— eff."}</span></div>;})}</div></section>
+      <section className="rounded-lg border p-3"><h4 className="font-semibold">Minutaggio complessivo della giornata</h4><div className="divide-y text-sm">{totalRoster.map(player=>{const total=totals.get(player.id)!;return <div key={player.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 py-2"><span className="break-words">{player.lastName} {player.firstName}</span><span>{matchMinutesLabel(total.planned,true)} prev.</span><span className="text-muted-foreground">{total.recorded?matchMinutesLabel(total.actual,true)+" eff.":"— eff."}</span></div>;})}</div></section>
     </>}
     {blockedSelected&&<p role="alert" className="text-sm text-destructive">Verifica i convocati con indisponibilità o regole non soddisfatte.</p>}
     {save.error&&<p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
