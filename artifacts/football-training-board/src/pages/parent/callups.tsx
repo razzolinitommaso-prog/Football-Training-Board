@@ -28,6 +28,7 @@ type ParentCallup = {
     rescheduleTbd: boolean;
     convocationAt: string | null;
     convocationPlace: string | null;
+    tournamentDay?: { key:string; date:string };
   };
 };
 
@@ -98,6 +99,13 @@ export default function ParentCallups() {
   ];
   const homeCount = visibleItems.filter(item => item.match.homeAway === "home").length;
   const awayCount = visibleItems.filter(item => item.match.homeAway === "away").length;
+  const grouped = [...visibleItems.reduce((map,item)=>{
+    const key=item.match.tournamentDay?.key??"match:"+item.match.id;
+    const group=map.get(key)??[];
+    group.push(item);
+    map.set(key,group);
+    return map;
+  },new Map<string,ParentCallup[]>()).values()];
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -131,7 +139,24 @@ export default function ParentCallups() {
         </div>
       ) : (
         <div className="space-y-3">
-          {visibleItems.map((item) => (
+          {grouped.map(group => {
+            const item=group[0];
+            if(item.match.tournamentDay){
+              const games=[...group].sort((a,b)=>Date.parse(scheduledDate(a.match)??a.match.date)-Date.parse(scheduledDate(b.match)??b.match.date));
+              const roster=group[0]?.calledPlayers??[];
+              return <div key={item.match.tournamentDay.key} className="rounded-2xl border bg-card p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2"><div><p className="font-semibold">{item.match.competition??"Torneo"}</p><p className="text-xs text-muted-foreground">{item.teamName} · {item.match.tournamentDay.date.split("-").reverse().join("/")} · {games.length} gare</p></div><Badge>Convocato</Badge></div>
+                <p className="text-sm"><strong>Ritrovo:</strong> {formatDate(item.match.convocationAt)} · {item.match.convocationPlace??"Luogo da indicare"}</p>
+                <Dialog><DialogTrigger asChild><Button variant="outline" className="w-full sm:w-auto">Visualizza convocazione giornata</Button></DialogTrigger>
+                  <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl">
+                    <DialogHeader><DialogTitle>Convocazione giornata</DialogTitle><DialogDescription>{item.match.competition} · {item.match.tournamentDay.date.split("-").reverse().join("/")}</DialogDescription></DialogHeader>
+                    <dl className="grid gap-3 sm:grid-cols-2"><CallupDetail label="Giorno e ora del ritrovo">{formatDate(item.match.convocationAt)}</CallupDetail><CallupDetail label="Luogo di ritrovo">{item.match.convocationPlace}</CallupDetail></dl>
+                    <section><h3 className="font-semibold mb-2">Gare della giornata</h3><div className="divide-y rounded-lg border px-3">{games.map(game=><div key={game.match.id} className="py-2 text-sm"><strong>{formatDate(scheduledDate(game.match))}</strong> · {game.match.opponent}{game.match.location&&<p className="text-xs text-muted-foreground">{game.match.location}</p>}{game.match.preMatchNotes&&<p className="text-xs text-muted-foreground">{game.match.preMatchNotes}</p>}</div>)}</div></section>
+                    <section><h3 className="font-semibold">Atleti convocati · {roster.length}</h3><ul className="divide-y text-sm">{roster.map((player,index)=><li key={index} className={"py-2 "+(player.isOwnChild?"text-primary":"")}>{player.firstName} {player.lastName}</li>)}</ul></section>
+                  </DialogContent></Dialog>
+              </div>;
+            }
+            return (
             <div key={item.id} className="rounded-2xl border bg-card p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -180,7 +205,7 @@ export default function ParentCallups() {
                 <p className="mt-2 flex items-center gap-1 text-xs text-amber-600"><Clock className="h-3.5 w-3.5" /> Conferma richiesta.</p>
               )}
             </div>
-          ))}
+          );})}
         </div>
       ))}
     </div>

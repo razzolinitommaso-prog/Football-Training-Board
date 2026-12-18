@@ -287,7 +287,7 @@ export function MatchRotationComparison({
             {timing}
             {onBenchAll && (
               <Button type="button" variant="outline" size="sm" className="mb-2" disabled={!summary.rows.length} onClick={onBenchAll}>
-                Tutti in panchina
+            Tutti riserve
               </Button>
             )}
             <p className="mb-2 text-[11px] text-muted-foreground">
@@ -378,7 +378,7 @@ export function MatchRotationComparison({
                             (cell.status === "T"
                               ? "titolare"
                               : cell.status === "P"
-                                ? "panchina"
+                              ? "riserva"
                                 : "non assegnato")
                           }
                           title={
@@ -402,7 +402,7 @@ export function MatchRotationComparison({
                               : "bg-muted/60 text-muted-foreground")
                           }
                         >
-                          {cell.status}
+                          {cell.status === "P" ? "R" : cell.status}
                           {hasActual && (
                             <small className="block text-[9px] font-normal">
                               {matchMinutesLabel(cell.actualMinutes ?? 0, true)} eff.

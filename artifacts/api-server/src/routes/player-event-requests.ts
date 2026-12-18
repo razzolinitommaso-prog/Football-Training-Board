@@ -1,4 +1,4 @@
-import { PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED } from "../lib/player-request-notifications";
+import { PLAYER_REQUEST_PENDING, PLAYER_REQUEST_APPROVED, PLAYER_REQUEST_REJECTED, PLAYER_REQUEST_REVOKED } from "../lib/player-request-notifications";
 import { ensureTrainingCalendarOverridesTable } from "../lib/training-calendar-storage";
 import { Router, type IRouter } from "express";
 import { and, eq, sql } from "drizzle-orm";
@@ -9,7 +9,9 @@ import { normalizeSessionRole } from "../lib/club-scope";
 import { ensurePlayerLoans } from "../lib/player-loans";
 import { supplementalTrainingTeam } from "../lib/training-roster-policy";
 import { matchKickoff } from "../lib/callup-rules";
-import { sqlRows } from "../lib/callup-rule-storage";
+import { ensureTournamentDayStorage, resolveTournamentDay, tournamentGamePlan } from "../lib/tournament-day-callups";
+import { ensureCallupRulesStorage, notifyChild, sqlRows } from "../lib/callup-rule-storage";
+import { splitPublicNotesAndPlan } from "../lib/match-plan-notes";
 import { sessionTeamScope } from "../lib/session-team-scope";
 
 const router: IRouter = Router();
@@ -22,7 +24,7 @@ const positive = (value: unknown) => Number.isSafeInteger(Number(value)) && Numb
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type RequestRow = {
   id: number; playerId: number; primaryTeamId: number; supplementalTeamId: number;
-  requesterId: number; kind: "training" | "match"; eventId: number; state: string; day: string; deadline: Date | string;
+  requesterId: number; kind: "training" | "match"; eventId: number; state: string; day: string; deadline: Date | string; primarySessionId?: number | null;
 };
 
 async function coaches(tx: Tx, club: number, teamId: number) {
@@ -160,7 +162,7 @@ router.post("/player-event-requests", requireAuth, async (req, res) => {
     const [created] = sqlRows<{ id: number }>(await tx.execute(sql`
       INSERT INTO player_event_requests (club_id,player_id,primary_team_id,supplemental_team_id,requester_id,kind,event_id,primary_session_id,event_day,deadline)
       VALUES (${clubId},${playerId},${event.primary.id},${event.supplemental},${userId},${kind},${eventId},${event.primarySessionId},${event.day}::date,${event.deadline.toISOString()}::timestamptz)
-      ON CONFLICT (club_id,kind,event_id,player_id) DO NOTHING RETURNING id
+      ON CONFLICT (club_id,kind,event_id,player_id) WHERE state <> 'revoked' DO NOTHING RETURNING id
     `));
     if (!created) return { code: 409, error: "Esiste già una richiesta per questo impegno." };
     await tx.insert(clubNotificationsTable).values({
@@ -173,18 +175,98 @@ router.post("/player-event-requests", requireAuth, async (req, res) => {
   res.status(result.code).json(result);
 });
 
+/** Preserve every other player's draft choices when the loan is revoked. */
+function removePlayerFromPlannedLineups(plan: Record<string, unknown>, playerId: number): typeof plan {
+  const clean = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(clean);
+    if (!value || typeof value !== "object") return value;
+    const input = value as Record<string, unknown>;
+    const result = Object.fromEntries(Object.entries(input).map(([key, item]) => [key, clean(item)]));
+    if (Array.isArray(input.lineupPlayerIds)) {
+      const index = input.lineupPlayerIds.indexOf(playerId);
+      result.lineupPlayerIds = input.lineupPlayerIds.filter(id => id !== playerId);
+      if (index >= 0 && typeof input.lineupStarterCount === "number" && index < input.lineupStarterCount) result.lineupStarterCount = input.lineupStarterCount - 1;
+    }
+    for (const key of ["lineupPositions", "rotationLocks"]) {
+      if (result[key] && typeof result[key] === "object") delete (result[key] as Record<string, unknown>)[String(playerId)];
+    }
+    for (const key of ["lineupGoalkeeperId", "matchGoalkeeperId"]) if (result[key] === playerId) result[key] = null;
+    return result;
+  };
+  return clean(plan) as typeof plan;
+}
+
 router.patch("/player-event-requests/:id", requireAuth, async (req, res) => {
   const { clubId, userId } = req.session;
   const id = Number(req.params.id), state = req.body?.state;
   if (!clubId || !userId || !reviewers.includes(normalizeSessionRole(req.session.role))) { res.sendStatus(403); return; }
-  if (!positive(id) || !(state === "approved" || state === "rejected")) { res.sendStatus(400); return; }
-  await Promise.all([ensurePlayerLoans(), ensureTrainingCalendarOverridesTable()]);
+  if (!positive(id) || !(state === "approved" || state === "rejected" || state === "revoked")) { res.sendStatus(400); return; }
+  await Promise.all([ensurePlayerLoans(), ensureTrainingCalendarOverridesTable(), ensureCallupRulesStorage()]);
+  if (state === "revoked") await ensureTournamentDayStorage();
+  const [revocationTarget] = state === "revoked" ? sqlRows<{eventId:number}>(await db.execute(sql`
+    SELECT event_id AS "eventId" FROM player_event_requests WHERE id=${id} AND club_id=${clubId} AND kind='match' AND state='approved'
+  `)) : [];
+  const [revocationMatch] = revocationTarget ? await db.select().from(matchesTable)
+    .where(and(eq(matchesTable.id,revocationTarget.eventId), eq(matchesTable.clubId,clubId))) : [];
+  const revocationDay = revocationMatch && tournamentGamePlan(revocationMatch).tournamentDay ? await resolveTournamentDay(revocationMatch) : null;
   const result = await db.transaction(async tx => {
     const [row] = sqlRows<RequestRow>(await tx.execute(sql`
       SELECT id, player_id AS "playerId", primary_team_id AS "primaryTeamId", supplemental_team_id AS "supplementalTeamId",
-        requester_id AS "requesterId", kind, event_id AS "eventId", state, event_day::text AS day, deadline
+        requester_id AS "requesterId", kind, event_id AS "eventId", state, event_day::text AS day, deadline, primary_session_id AS "primarySessionId"
       FROM player_event_requests WHERE id=${id} AND club_id=${clubId} FOR UPDATE
     `));
+    if (state === "revoked") {
+      if (!row || row.state !== "approved") return { code:409, error:"La richiesta non è approvata." };
+      if (row.day < trainingLocalDate(new Date())) return { code:409, error:"L’impegno è già passato. Lo storico resta disponibile." };
+      if (row.kind === "training") {
+        await tx.execute(sql`SELECT id FROM training_sessions WHERE id IN (${row.eventId}, ${row.primarySessionId ?? row.eventId}) FOR UPDATE`);
+        const [recorded] = sqlRows<{ id: number }>(await tx.execute(sql`SELECT id FROM training_attendances
+          WHERE club_id=${clubId} AND training_session_id=${row.eventId} AND player_id=${row.playerId}
+            AND coalesce(notes,'') NOT LIKE 'Genitore:%' LIMIT 1`));
+        if (recorded) return { code:409, error:"L’altro allenatore ha già registrato l’appello. Correggi il registro prima di revocare." };
+        if (row.primarySessionId) await tx.execute(sql`DELETE FROM training_attendances
+          WHERE club_id=${clubId} AND training_session_id=${row.primarySessionId} AND player_id=${row.playerId}
+            AND status='requested' AND notes='Richiesta squadra supplementare approvata'`);
+      } else {
+        const [anchor] = await tx.select().from(matchesTable).where(and(eq(matchesTable.id,row.eventId), eq(matchesTable.clubId,clubId)));
+        if (anchor && (tournamentGamePlan(anchor).postMatchReport || (matchKickoff(anchor)?.getTime() ?? Infinity) <= Date.now())) return {code:409,error:"La partita è già iniziata o ha un resoconto."};
+        const day = revocationDay;
+        const other = day ? sqlRows<{id:number}>(await tx.execute(sql`SELECT id FROM player_event_requests WHERE club_id=${clubId}
+          AND player_id=${row.playerId} AND supplemental_team_id=${row.supplementalTeamId} AND event_day=${row.day}::date
+          AND kind='match' AND state='approved' AND id<>${id} LIMIT 1`)) : [];
+        const targets = day ? other.length ? [] : day.games : anchor ? [anchor] : [];
+        for (const target of [...targets].sort((a,b)=>a.id-b.id)) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('match-callups'), ${target.id})`);
+        let published = false;
+        for (const target of targets) {
+          const [match] = await tx.select().from(matchesTable).where(and(eq(matchesTable.id,target.id), eq(matchesTable.clubId,clubId))).for("update");
+          if (!match) continue;
+          const parsed = splitPublicNotesAndPlan(match.notes);
+          const plan = (match.matchPlan ?? parsed.plan) as Record<string, unknown> | null;
+          const kickoff = matchKickoff(match);
+          if (plan?.postMatchReport || (kickoff && kickoff <= new Date())) continue;
+          if (plan) await tx.update(matchesTable).set({ matchPlan:removePlayerFromPlannedLineups(plan,row.playerId), notes:parsed.publicNotes })
+            .where(and(eq(matchesTable.id,match.id),eq(matchesTable.clubId,clubId)));
+          await tx.execute(sql`UPDATE call_ups SET status='not_called' WHERE match_id=${match.id} AND player_id=${row.playerId}
+            AND lower(coalesce(status,'')) NOT IN ('available','unavailable','availability','absent','declined','not_called')`);
+          const [publication] = sqlRows<{ snapshot: Record<string, unknown> }>(await tx.execute(sql`SELECT snapshot FROM match_callup_publications WHERE match_id=${match.id}`));
+          published ||= Boolean(publication?.snapshot?.[row.playerId]);
+        }
+        if (day && !other.length) {
+          const [record] = sqlRows<{playerIds:number[];snapshot:Record<string,unknown>}>(await tx.execute(sql`SELECT player_ids AS "playerIds",snapshot FROM tournament_day_callups
+            WHERE club_id=${clubId} AND team_id=${day.teamId} AND tournament_key=${day.key} AND day=${day.day}::date FOR UPDATE`));
+          if (record) {
+            published ||= Boolean(record.snapshot?.[row.playerId]);
+            await tx.execute(sql`UPDATE tournament_day_callups SET player_ids=${JSON.stringify(record.playerIds.filter(playerId=>playerId!==row.playerId))}::jsonb,
+              updated_at=now() WHERE club_id=${clubId} AND team_id=${day.teamId} AND tournament_key=${day.key} AND day=${day.day}::date`);
+          }
+        }
+        if (published) await notifyChild(tx,{clubId,playerId:row.playerId,type:"match_callup_status",title:"Aggiornamento convocazione",message:"La richiesta per la squadra supplementare è stata revocata. Consulta le convocazioni aggiornate."});
+      }
+      await tx.execute(sql`UPDATE player_event_requests SET state='revoked', revoked_by=${userId}, revoked_at=now() WHERE id=${id} AND club_id=${clubId}`);
+      const recipients = [...new Set([row.requesterId, ...await coaches(tx, clubId, row.primaryTeamId), ...await coaches(tx, clubId, row.supplementalTeamId)])];
+      await tx.insert(clubNotificationsTable).values({clubId,type:"calendar",createdByUserId:userId,targetAudience:"users",targetUserIds:recipients,targetRoles:["coach"],title:PLAYER_REQUEST_REVOKED,message:"Richiesta revocata. Il giocatore torna disponibile per la sua annata, salvo gli altri vincoli di disponibilità."});
+      return {code:200,state};
+    }
     if (!row || row.state !== "pending" || row.requesterId === userId) return { code: 409, error: "Richiesta non più in attesa." };
     const event = await eventContext(tx, clubId, row.playerId, row.kind, row.eventId);
     if (state === "approved" && (!event || event.deadline <= new Date() || new Date(row.deadline) <= new Date() || event.day !== row.day || event.primary.id !== row.primaryTeamId || event.supplemental !== row.supplementalTeamId)) {

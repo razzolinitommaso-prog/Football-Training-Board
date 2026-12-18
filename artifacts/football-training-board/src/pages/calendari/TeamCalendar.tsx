@@ -13,6 +13,7 @@ import {MatchSolutionComparison} from '@/components/calendar/MatchSolutionCompar
 import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
 import { TournamentFixtureDisclosure } from "@/components/calendar/TournamentFixtureDisclosure";
+import { TournamentDayCallups } from "@/components/calendar/TournamentDayCallups";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import {auditTournamentReading,reviewTournamentVision,type TournamentVisionResult} from '@/lib/tournament-ai-review';
 import { trainingSlotOnDate } from "@workspace/api-zod";
@@ -375,6 +376,8 @@ type MatchDisciplineCard = {
   suspensionGames?: number | null;
 };
 type MatchPlanData = MatchSolutions<MatchPlanPeriodRuntime> & {
+  tournamentDay?: { key:string; date:string };
+  tournamentDaySinglePeriod?:boolean;
   postMatchReport?: MatchReport;
   postMatchReportNeedsReview?: boolean;
   postMatchReportSolutionId?: MatchSolutionId;
@@ -1407,6 +1410,7 @@ function defaultPeriodsForTeam(section: MatchSection, teamName: string, teamCate
 }
 
 function ensurePlanPeriods(base: MatchPlanData | null | undefined, defaults: MatchPlanPeriodRuntime[]): MatchPlanData {
+  if (base?.tournamentDaySinglePeriod && base.periods?.length) return base;
   const map = new Map((base?.periods ?? []).map((p) => [p.key, p]));
   const templates=base?.fourthTime?[...defaults,{key:"t4",label:"4° tempo",minutes:String(periodMinutes(defaults[2]?.minutes??defaults[0]?.minutes??"12"))}]:defaults;
   const ordered=[...(base?.periods??[]).filter(p=>templates.some(d=>d.key===p.key)).map(p=>templates.find(d=>d.key===p.key)!),...templates.filter(d=>!(base?.periods??[]).some(p=>p.key===d.key))];
@@ -1445,6 +1449,7 @@ function ensurePlanPeriods(base: MatchPlanData | null | undefined, defaults: Mat
 }
 
 function normalizePlanPeriodsForSection(plan: MatchPlanData, section: MatchSection): MatchPlanData {
+  if (plan.tournamentDaySinglePeriod) return plan;
   if (section === "scuola_calcio") return {...plan,periods:plan.periods.map(p=>p.key!=="t3"?p:{...p,secondPart:p.secondPart??{key:"t3-second",label:"3° tempo · seconda parte",minutes:String(periodMinutes(p.minutes)/2),lineupPlayerIds:[]}})};
   const defaultFormat: MatchFormat = "11v11";
   const validModules = moduleOptionsForFormat(defaultFormat);
@@ -1837,6 +1842,7 @@ function MatchCard({
   const [postFilesLoading, setPostFilesLoading] = useState(false);
   const [postAttachments, setPostAttachments] = useState<PostAttachment[]>(() => splitPostNotesAndAttachments(match.postMatchNotes).attachments);
   const [workspaceSection, setWorkspaceSection] = useState<MatchWorkspaceSection>(workspace?.initialSection ?? "gara");
+  const tournamentDayMode = /^torneo\b/i.test(match.competition??"") || Boolean(match.matchPlan?.tournamentDay) || (match.notes??"").includes("[FTB_SHARED_TOURNAMENT:");
   const workspaceHeader = useRef<HTMLElement>(null);
   const activePanel = (section: MatchWorkspaceSection) => workspace ? workspaceSection === section : undefined;
   const workspaceSections = MATCH_WORKSPACE_SECTIONS.filter(section =>
@@ -2120,6 +2126,7 @@ function MatchCard({
   }
   const planUnsaved=!!savedSolutionsKey.current&&solutionsKey(planDraft,editingSolution)!==savedSolutionsKey.current;
   function canOpenSavedReport(){
+    if(tournamentDayMode)return true;
     if(matchSection!=='scuola_calcio'||!canManageMatchPlan||!planUnsaved)return true;
     toast({title:'Salva le modifiche prima di proseguire',description:'Il resoconto usa la soluzione attiva salvata. Torna a Schieramenti e premi Salva piano partita.',variant:'destructive'});
     return false;
@@ -2523,7 +2530,7 @@ function MatchCard({
     if (!next.fourthTime && hasFourth) {
       next.periods = next.periods.filter((p) => p.key !== "t4");
     }
-    if(matchSection==="scuola_calcio"){
+    if(matchSection==="scuola_calcio"&&!next.tournamentDaySinglePeriod){
       const initialized=hydrateMatchSolutions<MatchPlanPeriodRuntime,MatchPlanData>(next);
       savedSolutionsKey.current=solutionsKey(initialized,initialized.activeSolutionId!);
       const requested=new URLSearchParams(window.location.search).get("solutionId");
@@ -2990,7 +2997,17 @@ function MatchCard({
         </MatchWorkspacePanel>
 
         {/* Convocazioni / schieramenti */}
-        {canViewMatchPlan && (
+        {canViewMatchPlan && tournamentDayMode && workspaceSection !== "resoconto" && (
+          <div className="space-y-3">
+            {workspace && <PlayerEventRequests kind="match" eventId={match.id} teamId={match.teamId}
+              candidates={rosterForMatch.filter(player => player.teamId !== match.teamId && (("isSupplemental" in player && player.isSupplemental) || ("supplementalTeamId" in player && player.supplementalTeamId === match.teamId)))
+                .map(player => ({ id:player.id, name:`${player.lastName} ${player.firstName}` }))} />}
+            {workspace || !onOpenMatch
+              ? <TournamentDayCallups key={match.id+":"+workspaceSection} matchId={match.id} initialTab={workspaceSection==="schieramenti"?"lineups":"callups"} />
+              : <Button type="button" variant="outline" onClick={onOpenMatch}>Convocazione giornata</Button>}
+          </div>
+        )}
+        {canViewMatchPlan && !tournamentDayMode && (
           <div hidden={activePanel("resoconto")} className={workspace ? "space-y-3" : "pt-2 border-t border-border/40 space-y-2"}>
             <MatchWorkspacePanel active={activePanel("convocati")}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3245,10 +3262,10 @@ function MatchCard({
                 <Dialog open={resetLineupsMode !== null} onOpenChange={open => { if (!open) setResetLineupsMode(null); }}>
                   <DialogContent className="w-[calc(100%-1rem)] max-w-md">
                     <DialogHeader>
-                      <DialogTitle>{resetLineupsMode === "bench" ? "Tutti in panchina" : "Azzera schieramenti"}</DialogTitle>
+                      <DialogTitle>{resetLineupsMode === "bench" ? "Tutti riserve" : "Azzera schieramenti"}</DialogTitle>
                       <DialogDescription>
                         {resetLineupsMode === "bench"
-                          ? "Metti tutti i convocati in panchina in ogni tempo. Potrai scegliere i titolari dalla tabella nell’ordine che preferisci."
+                          ? "Metti tutti i convocati come riserve in ogni tempo. Potrai scegliere i titolari dalla tabella nell’ordine che preferisci."
                           : "Svuota gli slot e le scelte fissate di tutti i tempi. Potrai ripartire a mano."}
                         {" "}Convocati, durate, alternative e resoconto restano disponibili.
                       </DialogDescription>
@@ -6771,6 +6788,20 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
             !group.matches.every(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))).map(group => (
             <details key={group.competition} className="rounded-xl border bg-card p-3">
               <DisclosureSummary className="text-sm font-medium">{selectedSharedTournamentId ? "Risultati e classifica del torneo" : group.competition}</DisclosureSummary>
+              {Array.from(new Map(group.matches.map(game => {
+                const actual = matches.find(item => item.id === game.id);
+                const date = new Date(actual?.isPostponed && actual.rescheduleDate ? actual.rescheduleDate : game.date);
+                const day = date.toLocaleDateString("it-IT", { timeZone:"Europe/Rome" });
+                return [day, game.id] as const;
+              })).entries()).map(([day, id]) => (
+                <button key={day} type="button" className="mt-2 mr-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted"
+                  onClick={() => {
+                    const params = new URLSearchParams(search);
+                    params.set("openMatchId",String(id)); params.set("phase","tornei"); params.set("matchView","convocati");
+                    params.delete("matchTimeline");
+                    setLocation(calendarPath+"?"+params);
+                  }}>Convocazione giornata · {day}</button>
+              ))}
               <div className="mt-3"><TournamentGroupedCards
               groups={[group]}
               clubLabel={clubLabel}

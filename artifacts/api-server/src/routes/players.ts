@@ -340,7 +340,7 @@ async function playerRequestConflictsForMatch(clubId: number, matchId: number, p
       AND cu.player_id IN ${sql.raw(`(${cleanPlayerIds.join(",")})`)}
       AND m.id <> ${currentMatch.id}
       AND COALESCE(m.team_id, 0) <> COALESCE(${currentMatch.teamId ?? 0}, 0)
-      AND (cu.status IS NULL OR lower(cu.status) NOT IN ('declined', 'unavailable', 'absent', 'not_called'))
+      AND (cu.status IS NULL OR lower(cu.status) NOT IN ('declined', 'unavailable', 'absent', 'not_called', 'available', 'availability'))
       AND (m.date AT TIME ZONE 'Europe/Rome')::date = (${currentMatch.date}::timestamptz AT TIME ZONE 'Europe/Rome')::date
     ORDER BY m.date ASC, m.id ASC
   `);

@@ -134,7 +134,7 @@ export default function ParentDashboard() {
           tone={childTone} pulse={Boolean(childTone)}
           iconColor={childTone === "danger" ? "text-red-600 dark:text-red-400" : childTone === "warning" ? "text-amber-700 dark:text-amber-400" : undefined} />
         <DashboardShortcut href="/parent/callups" icon={UserCheck} title="Convocazioni"
-          summary={`${callups.length} totali`}
+          summary={`${new Set(callups.map(item=>item.match?.tournamentDay?.key??"match:"+item.match?.id)).size} totali`}
           tone={pendingCallups.length ? "warning" : undefined} />
         <DashboardShortcut href="/parent/presenze" icon={UserCheck} title="Presenze" summary="Riepilogo e totali della stagione" />
         <DashboardShortcut href="/parent/attendance" icon={CalendarDays} title="Calendario generale" summary="Allenamenti, partite e presenze" />

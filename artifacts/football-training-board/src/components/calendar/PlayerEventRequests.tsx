@@ -9,7 +9,7 @@ import { authHeadersFor } from "@/lib/auth-token";
 import { withApi } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
 
-type RequestState = "pending" | "approved" | "rejected" | "expired";
+type RequestState = "pending" | "approved" | "rejected" | "revoked" | "expired";
 type Entry = {
   id: number;
   kind: "training" | "match";
@@ -67,7 +67,7 @@ export function PlayerEventRequests({ kind, eventId, teamId, candidates = [] }: 
     refetchInterval: canRead ? 30_000 : false,
   });
   const mutation = useMutation({
-    mutationFn: (decision?: { id: number; state: "approved" | "rejected" }) => decision
+    mutationFn: (decision?: { id: number; state: "approved" | "rejected" | "revoked" }) => decision
       ? requestApi(`/api/player-event-requests/${decision.id}`, "PATCH", { state: decision.state })
       : requestApi("/api/player-event-requests", "POST", { kind, eventId, playerId: Number(playerId) }),
     onSuccess: async () => {
@@ -76,6 +76,9 @@ export function PlayerEventRequests({ kind, eventId, teamId, candidates = [] }: 
         client.invalidateQueries({ queryKey: ["player-event-requests"] }),
         client.invalidateQueries({ queryKey: ["/api/attendance"] }),
         client.invalidateQueries({ queryKey: ["/api/club/notifications"] }),
+        client.invalidateQueries({ queryKey: ["/api/matches"] }),
+        client.invalidateQueries({ queryKey: ["/api/players"] }),
+        client.invalidateQueries({ queryKey: ["/api/training-sessions"] }),
       ]);
     },
   });
@@ -83,7 +86,7 @@ export function PlayerEventRequests({ kind, eventId, teamId, candidates = [] }: 
   const rows = (Array.isArray(lookup.data) ? lookup.data : []).filter(row => !kind || (
     row.kind === kind && (kind === "training" || row.eventId === eventId || row.primaryTeamId === teamId)
   ));
-  const options = candidates.filter(item => !rows.some(row => row.eventId === eventId && row.playerId === item.id));
+  const options = candidates.filter(item => !rows.some(row => row.eventId === eventId && row.playerId === item.id && row.state !== "revoked"));
   const pending = rows.filter(row => row.state === "pending").length;
 
   return (
@@ -108,7 +111,7 @@ export function PlayerEventRequests({ kind, eventId, teamId, candidates = [] }: 
         {!!rows.length && <ul className="divide-y">
           {rows.map(row => {
             const receiving = teamId === row.primaryTeamId;
-            const label = row.state === "pending" ? "In attesa" : row.state === "approved" ? "Approvata" : row.state === "rejected" ? "Non approvata" : "Scaduta";
+            const label = row.state === "pending" ? "In attesa" : row.state === "approved" ? "Approvata" : row.state === "rejected" ? "Non approvata" : row.state === "revoked" ? "Revocata" : "Scaduta";
             const tone = row.state === "pending" ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
               : row.state === "approved" ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
               : row.state === "rejected" && !receiving ? "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200"
@@ -126,6 +129,10 @@ export function PlayerEventRequests({ kind, eventId, teamId, candidates = [] }: 
                 <Button type="button" size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ id:row.id,state:"rejected" })}>Non approvare</Button>
                 <Button type="button" size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate({ id:row.id,state:"approved" })}>Approva</Button>
               </div>}
+              {canDecide && row.state === "approved" && <Button type="button" size="sm" variant="outline" className="text-destructive" disabled={mutation.isPending}
+                onClick={() => { if (window.confirm("Revocare l’approvazione? Il giocatore torna disponibile per la sua annata, salvo gli altri vincoli di disponibilità.")) mutation.mutate({ id:row.id,state:"revoked" }); }}>
+                Revoca approvazione
+              </Button>}
             </li>;
           })}
         </ul>}

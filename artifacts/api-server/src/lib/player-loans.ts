@@ -4,7 +4,9 @@ import { sqlRows } from "./callup-rule-storage";
 
 let storage: Promise<unknown> | undefined;
 export function ensurePlayerLoans() {
-  return storage ??= db.execute(sql`
+  return storage ??= db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ftb-player-loans-storage'))`);
+    await tx.execute(sql`
     CREATE TABLE IF NOT EXISTS player_event_requests (
       id SERIAL PRIMARY KEY,
       club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
@@ -23,7 +25,16 @@ export function ensurePlayerLoans() {
       reviewed_at timestamptz,
       UNIQUE (club_id, kind, event_id, player_id)
     )
-  `).catch(error => { storage = undefined; throw error; });
+  `);
+    await tx.execute(sql`ALTER TABLE player_event_requests ADD COLUMN IF NOT EXISTS revoked_by integer REFERENCES users(id) ON DELETE SET NULL`);
+    await tx.execute(sql`ALTER TABLE player_event_requests ADD COLUMN IF NOT EXISTS revoked_at timestamptz`);
+    await tx.execute(sql`ALTER TABLE player_event_requests DROP CONSTRAINT IF EXISTS player_event_requests_state_check`);
+    await tx.execute(sql`ALTER TABLE player_event_requests ADD CONSTRAINT player_event_requests_state_check CHECK (state IN ('pending','approved','rejected','revoked'))`);
+    await tx.execute(sql`ALTER TABLE player_event_requests DROP CONSTRAINT IF EXISTS player_event_requests_club_id_kind_event_id_player_id_key`);
+    await tx.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS player_event_requests_active_event_unique
+      ON player_event_requests(club_id,kind,event_id,player_id) WHERE state <> 'revoked'
+  `);
+  }).catch(error => { storage = undefined; throw error; });
 }
 
 export async function matchLoanBlocks(clubId: number, teamId: number, day: string) {

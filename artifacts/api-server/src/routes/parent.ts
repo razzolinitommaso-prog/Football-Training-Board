@@ -799,6 +799,7 @@ router.get("/parent/callups", requireParentSession, async (req, res): Promise<vo
       teamName = team?.name ?? null;
     }
     const plan = match.matchPlan;
+    const tournamentDay = plan?.tournamentDay as { key?:unknown;date?:unknown } | undefined;
     const rosterRows = await db.select({ playerId: playersTable.id, firstName: playersTable.firstName,
       lastName: playersTable.lastName, status: callUpsTable.status }).from(callUpsTable)
       .innerJoin(playersTable, and(eq(playersTable.id, callUpsTable.playerId), eq(playersTable.clubId, clubId)))
@@ -813,6 +814,9 @@ router.get("/parent/callups", requireParentSession, async (req, res): Promise<vo
       isPostponed: match.isPostponed, rescheduleDate: match.rescheduleDate, rescheduleTbd: match.rescheduleTbd,
       convocationAt: typeof plan?.convocationAt === "string" ? plan.convocationAt : null,
       convocationPlace: typeof plan?.convocationPlace === "string" ? plan.convocationPlace : null,
+      ...(typeof tournamentDay?.key==="string" && typeof tournamentDay?.date==="string" && match.teamId ? {
+        tournamentDay: { key: String(match.teamId)+":"+tournamentDay.key+":"+tournamentDay.date, date: tournamentDay.date },
+      } : {}),
     } };
   }));
 

@@ -28,7 +28,8 @@ module.exports = async ({ pg, base, call }) => {
       (9102,1,12,'Altra gara','${day}T10:00:00Z'),
       (9103,1,11,'Giorno successivo','${following}T14:00:00Z');
   `);
-  assert.equal((await send(request, "POST", primary, { kind:"match", eventId:9102, playerId:101 })).status, 409);
+  const invalidRequest = await send(request, "POST", primary, { kind:"match", eventId:9102, playerId:101 });
+  assert.equal(invalidRequest.status, 409, invalidRequest.text);
   const created = await send(request, "POST", supplemental, { kind:"match", eventId:9102, playerId:101 });
   assert.equal(created.status, 201, created.text);
   assert.ok((await titles(reviewer)).includes("Richiesta giocatore da approvare"));
@@ -57,5 +58,38 @@ module.exports = async ({ pg, base, call }) => {
   const recorded = await pg.query("SELECT status FROM training_attendances WHERE player_id=101 AND training_session_id=9101");
   assert.deepEqual(recorded.rows, [{ status:"requested" }]);
   assert.equal((await send("/attendance", "POST", primary, { trainingSessionId:9101, playerId:101, status:"absent" })).status, 409);
+  assert.equal((await send(request + "/" + id, "PATCH", supplemental, { state:"revoked" })).status, 403);
+  assert.equal((await send(request + "/" + id, "PATCH", {...reviewer,"x-club":"2"}, { state:"revoked" })).status, 409);
+  assert.equal((await send(request + "/" + id, "PATCH", reviewer, { state:"revoked" })).status, 200);
+  assert.equal((await call(path, primary)).data[0]?.blocked ?? false, false);
+  assert.ok((await titles(primary)).includes("Richiesta giocatore revocata"));
+  assert.ok((await titles(supplemental)).includes("Richiesta giocatore revocata"));
+  assert.equal((await send(request + "/" + id, "PATCH", reviewer, { state:"revoked" })).status, 409);
+  const renewed = await send(request,"POST",supplemental,{kind:"match",eventId:9102,playerId:101});
+  assert.equal(renewed.status,201,renewed.text);
+  assert.notEqual(JSON.parse(renewed.text).id,id);
+  assert.equal((await send(request + "/" + JSON.parse(practice.text).id,"PATCH",reviewer,{state:"revoked"})).status,200);
+  assert.deepEqual((await pg.query("SELECT status FROM training_attendances WHERE player_id=101 AND training_session_id=9101")).rows,[]);
+  const restored = await send("/attendance","POST",primary,{trainingSessionId:9101,playerId:101,status:"present"});
+  assert.ok([200,201].includes(restored.status),restored.text);
+  await pg.exec(`
+    SELECT setval(pg_get_serial_sequence('call_ups','id'), (SELECT max(id) FROM call_ups));
+    INSERT INTO matches (id,club_id,team_id,opponent,date,competition) VALUES
+      (9201,1,11,'Torneo A','${following}T10:00:00Z','Torneo: Giornata test'),
+      (9202,1,11,'Torneo B','${following}T11:00:00Z','Torneo: Giornata test'),
+      (9203,1,11,'Torneo C','${day}T10:00:00Z','Torneo: Giornata test');
+  `);
+  const firstDay = await call("/matches/9201/tournament-day",primary);
+  assert.equal(firstDay.status,200,JSON.stringify(firstDay.data));
+  assert.deepEqual(firstDay.data.games.map(game=>game.id),[9201,9202]);
+  const payload = {revision:firstDay.data.revision,playerIds:[101],meetingAt:following+"T09:00:00Z",meetingPlace:"Campo test",
+    games:[{matchId:9201,duration:12,fractions:[[101],[]]},{matchId:9202,duration:15,fractions:[[101]]}],publish:false};
+  const saved = await send("/matches/9201/tournament-day","PUT",primary,payload);
+  assert.equal(saved.status,200,saved.text);
+  const secondGame = await call("/matches/9202/tournament-day",primary);
+  assert.deepEqual(secondGame.data.games[0].draft.fractions,[[101],[]]);
+  assert.deepEqual(secondGame.data.playerIds,[101]);
+  assert.deepEqual((await call("/matches/9203/tournament-day",primary)).data.playerIds,[]);
+  assert.equal((await send("/matches/9201/tournament-day","PUT",primary,payload)).status,409);
   console.log("Player event requests: permissions, approvals, same-day match, and protected attendance passed");
 };
