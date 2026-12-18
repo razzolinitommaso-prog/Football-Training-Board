@@ -171,7 +171,7 @@ export default function SharedTournamentHub({
         const bPast = (b.endDate ?? b.startDate) < today;
         return Number(aPast) - Number(bPast) || (aPast ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate)) || a.name.localeCompare(b.name, "it");
       }).map((t) => (
-        <details key={t.id} className="rounded-xl border px-3 py-2" open={selected?.id === t.id || undefined}>
+        <details key={t.id} className="rounded-xl border px-3 py-2">
           <DisclosureSummary className="items-start">
             <span className="min-w-0 break-words text-sm font-semibold">
               {t.name}
@@ -195,7 +195,7 @@ export default function SharedTournamentHub({
                 key={participant.id}
                 onClick={inlineNavigation?e=>{e.preventDefault();setLocalTeamId(participant.id);setLocalTournament(t.id);}:undefined}
                 href={`${base(participant.id)}?phase=tornei&sharedTournament=${t.id}`}
-                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-3 text-sm font-medium hover:bg-muted ${selected?.id === t.id && participant.id === teamId ? "border-primary bg-primary/5" : ""}`}
+                className="flex items-center justify-between gap-2 rounded-lg border px-3 py-3 text-sm font-medium hover:bg-muted"
               >
                 <span>
                   {participant.name}
