@@ -2,13 +2,13 @@ import { Router, type IRouter, type Request } from "express";
 import { db, teamsTable, teamStaffAssignmentsTable, tournamentDocumentsTable, tournamentStatesTable } from "@workspace/db";
 import { eq, and, desc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { isClubWideListRole, normalizeSessionRole } from "../lib/club-scope";
 
 const router: IRouter = Router();
 
-const UPLOAD_ROLES = ["admin", "director", "secretary", "presidente"];
+const UPLOAD_ROLES = ["admin", "director", "secretary", "presidente", "technical_director", "sporting_director"];
 const STATE_UPDATE_ROLES = [
   ...UPLOAD_ROLES,
-  "technical_director",
   "coach",
   "fitness_coach",
   "athletic_director",
@@ -176,12 +176,13 @@ async function assertTeamAccessibleInSession(req: Request, teamId: number): Prom
     .where(eq(teamsTable.id, teamId))
     .limit(1);
   if (!team || team.clubId !== clubId) return false;
+  if (isClubWideListRole(req.session.role)) return true;
   if (!sectionFilter) return true;
   return (team.clubSection ?? "").trim() === String(sectionFilter).trim();
 }
 
 async function canUpdateTournamentState(req: Request, teamId: number): Promise<boolean> {
-  const role = req.session.role ?? "";
+  const role = normalizeSessionRole(req.session.role);
   if (!STATE_UPDATE_ROLES.includes(role)) return false;
   if (!ASSIGNED_TEAM_STATE_UPDATE_ROLES.includes(role)) return true;
 
@@ -270,8 +271,8 @@ router.get("/tournament-documents", requireAuth, async (req, res): Promise<void>
 });
 
 router.post("/tournament-documents", requireAuth, async (req, res): Promise<void> => {
-  if (!UPLOAD_ROLES.includes(req.session.role ?? "")) {
-    res.status(403).json({ error: "Solo segreteria o ruoli equivalenti possono caricare allegati torneo" });
+  if (!UPLOAD_ROLES.includes(normalizeSessionRole(req.session.role))) {
+    res.status(403).json({ error: "Caricamento allegati riservato alla gestione societaria e alla direzione tecnica o sportiva" });
     return;
   }
   const clubId = req.session.clubId!;
@@ -466,7 +467,7 @@ router.put("/tournament-documents/state", requireAuth, async (req, res): Promise
 });
 
 router.delete("/tournament-documents/state", requireAuth, async (req, res): Promise<void> => {
-  if (![...UPLOAD_ROLES, "technical_director", "sporting_director"].includes(req.session.role ?? "")) {
+  if (!UPLOAD_ROLES.includes(normalizeSessionRole(req.session.role))) {
     res.status(403).json({ error: "Eliminazione torneo riservata alla gestione societaria e alla direzione tecnica o sportiva" });
     return;
   }
@@ -503,8 +504,8 @@ router.delete("/tournament-documents/state", requireAuth, async (req, res): Prom
 });
 
 router.patch("/tournament-documents/:id", requireAuth, async (req, res): Promise<void> => {
-  if (!UPLOAD_ROLES.includes(req.session.role ?? "")) {
-    res.status(403).json({ error: "Solo segreteria o ruoli equivalenti possono rinominare allegati torneo" });
+  if (!UPLOAD_ROLES.includes(normalizeSessionRole(req.session.role))) {
+    res.status(403).json({ error: "Rinomina allegati riservata alla gestione societaria e alla direzione tecnica o sportiva" });
     return;
   }
   const id = Number.parseInt(String(req.params.id ?? ""), 10);

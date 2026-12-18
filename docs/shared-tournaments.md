@@ -100,3 +100,7 @@ Ogni data del torneo ha una convocazione unica, con elenco convocati, luogo e or
 ### Modifiche prima della disputa
 
 Un piano o una formazione salvati in precedenza non bloccano la convocazione della giornata. Le gare non ancora iniziate restano modificabili. I precedenti schieramenti vengono recuperati come frazioni e il piano originale viene conservato al primo salvataggio nel nuovo formato. Se durante un torneo una gara è già iniziata o ha un risultato o un resoconto, restano intatti i suoi convocati e il piano registrato. È possibile aggiornare le gare rimanenti e i minutaggi della giornata continuano a includere le gare già disputate.
+
+### Permessi sui programmi e allegati
+
+Il Direttore Tecnico e il Direttore Sportivo possono compilare e importare i programmi dei tornei, modificare informazioni comuni e caricare o rinominare documenti, sia per i tornei condivisi sia per le schede torneo precedenti. L'accesso è limitato alla propria società e vale per tutti i suoi settori. Anche il salvataggio dei dati del programma precedente è consentito a entrambe le direzioni.

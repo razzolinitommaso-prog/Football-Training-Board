@@ -31,7 +31,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
    CREATE TABLE players(id int PRIMARY KEY,club_id int,team_id int);
    CREATE TABLE call_ups(id serial PRIMARY KEY,match_id int REFERENCES matches(id) ON DELETE CASCADE,player_id int REFERENCES players(id),status text DEFAULT 'availability');
    CREATE TABLE tournament_states(id serial PRIMARY KEY,club_id int,team_id int,competition text,normalized_competition text,program jsonb,scores jsonb DEFAULT '{}',pdf_reference_date text,updated_at timestamptz DEFAULT now());
-   CREATE TABLE tournament_documents(id serial PRIMARY KEY,club_id int,team_id int,competition text,normalized_competition text);
+   CREATE TABLE tournament_documents(id serial PRIMARY KEY,club_id int,team_id int,competition text,normalized_competition text,file_name text NOT NULL,file_type text NOT NULL,file_size int NOT NULL,data_url text NOT NULL,uploaded_by_user_id int,created_at timestamptz NOT NULL DEFAULT now());
    CREATE FUNCTION pg_advisory_xact_lock(integer) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
    CREATE FUNCTION pg_advisory_xact_lock(integer,integer) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
    INSERT INTO matches(club_id,team_id,opponent,date,competition) VALUES(1,11,'Storico','2026-10-01','Torneo precedente');`);
@@ -256,7 +256,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         await call(`/shared-tournaments/${id}/program`, "PUT", {
           teamId: 11,
           program, planning,
-        })
+        }, {"x-role":"technical_director"})
       ).status,
       200,
     );
@@ -386,7 +386,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
           name: "Primavera aggiornata",
           location: "Campo nuovo",
           information: { ...body.information, restaurant: { address: "Via Roma 21" } },
-        })
+        }, {"x-role":"sporting_director"})
       ).status,
       200,
     );
@@ -433,6 +433,20 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       document,
     );
     assert.equal(doc.status, 201);
+    for (const role of ["technical_director","sporting_director"]) {
+      const headers = {"x-role":role,"x-section":"settore_giovanile"};
+      const sharedDoc=await call(`/shared-tournaments/${id}/documents`,"POST",document,headers);
+      assert.equal(sharedDoc.status,201,JSON.stringify(sharedDoc.data));
+      assert.equal((await call(`/shared-tournaments/${id}/documents/${sharedDoc.data.id}`,"DELETE",undefined,headers)).status,200);
+      const legacyDoc={teamId:11,competition:"Torneo test direzione "+role,fileName:document.name,fileType:"application/pdf",fileSize:16,dataUrl:document.dataUrl};
+      const uploaded=await call("/tournament-documents","POST",legacyDoc,headers);
+      assert.equal(uploaded.status,201,JSON.stringify(uploaded.data));
+      assert.equal((await call(`/tournament-documents/${uploaded.data.id}`,"PATCH",{fileName:"programma aggiornato.pdf"},headers)).status,200);
+      assert.equal((await call("/tournament-documents/state","PUT",{teamId:11,competition:legacyDoc.competition,program},headers)).status,200);
+      assert.equal((await call("/tournament-documents","POST",legacyDoc,{...headers,"x-club":"2"})).status,403);
+      assert.equal((await call("/tournament-documents","POST",legacyDoc,coachHeaders)).status,403);
+      assert.equal((await call("/tournament-documents/state?teamId=11&competition="+encodeURIComponent(legacyDoc.competition),"DELETE",undefined,headers)).status,200);
+    }
     assert.equal(
       (
         await call(
