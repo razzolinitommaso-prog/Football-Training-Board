@@ -178,14 +178,16 @@ function sanitizeParentDelegates(raw: unknown): ParentDelegateInput[] {
 
 type DelegateWithActivation = typeof playerParentDelegatesTable.$inferSelect & { activationStatus?: string | null };
 
-async function listParentDelegates(clubId: number, playerId: number): Promise<DelegateWithActivation[]> {
+async function listParentDelegates(clubId: number, playerId: number | number[]): Promise<DelegateWithActivation[]> {
+  const playerIds = Array.isArray(playerId) ? playerId : [playerId];
+  if (!playerIds.length) return [];
   await ensureParentDelegateSecurityColumns();
   await ensureAccountActivations();
   const rows = await db.select({ delegate: playerParentDelegatesTable, status: activations.status, usedAt: activations.usedAt })
     .from(playerParentDelegatesTable)
     .leftJoin(activations, and(eq(activations.kind, "parent"), eq(activations.clubId, clubId),
       eq(activations.subjectId, playerParentDelegatesTable.id)))
-    .where(and(eq(playerParentDelegatesTable.clubId, clubId), eq(playerParentDelegatesTable.playerId, playerId)))
+    .where(and(eq(playerParentDelegatesTable.clubId, clubId), inArray(playerParentDelegatesTable.playerId, playerIds)))
     .orderBy(asc(playerParentDelegatesTable.id));
   return rows.map(({ delegate, status, usedAt }) => ({ ...delegate, activationStatus: usedAt ? "active" : status }));
 }
@@ -726,7 +728,13 @@ async function notifyParentAvailabilityOverride(clubId: number, player: typeof p
   }
 }
 
-async function enrichPlayer(player: typeof playersTable.$inferSelect, role: unknown) {
+type PlayerListLookups = {
+  teamNames: Map<number, string>;
+  delegates: Map<number, DelegateWithActivation[]>;
+  compact: boolean;
+};
+
+async function enrichPlayer(player: typeof playersTable.$inferSelect, role: unknown, lookups?: PlayerListLookups) {
   const availabilityOverride = player as PlayerWithAvailabilityOverride;
   const playerContact = player as typeof player & {
     phone?: string | null;
@@ -745,16 +753,20 @@ async function enrichPlayer(player: typeof playersTable.$inferSelect, role: unkn
   };
   let teamName: string | null = null;
   let supplementalTeamName: string | null = null;
-  if (player.teamId) {
+  if (player.teamId && lookups) {
+    teamName = lookups.teamNames.get(player.teamId) ?? null;
+  } else if (player.teamId) {
     const [team] = await db.select().from(teamsTable).where(and(eq(teamsTable.id, player.teamId), eq(teamsTable.clubId, player.clubId)));
     if (team) teamName = team.name;
   }
   const meta = extractPlayerMeta(player.notes);
-  if (meta.supplementalTeamId) {
+  if (meta.supplementalTeamId && lookups) {
+    supplementalTeamName = lookups.teamNames.get(meta.supplementalTeamId) ?? null;
+  } else if (meta.supplementalTeamId) {
     const [supplementalTeam] = await db.select().from(teamsTable).where(and(eq(teamsTable.id, meta.supplementalTeamId), eq(teamsTable.clubId, player.clubId)));
     if (supplementalTeam) supplementalTeamName = supplementalTeam.name;
   }
-  const parentDelegates = (await listParentDelegates(player.clubId, player.id))
+  const parentDelegates = (lookups ? lookups.delegates.get(player.id) ?? [] : await listParentDelegates(player.clubId, player.id))
     .map(delegate => parentDelegateView(delegate, PLAYER_MANAGE_ROLES.includes(normalizeSessionRole(role))));
   return {
     ...player,
@@ -766,10 +778,12 @@ async function enrichPlayer(player: typeof playersTable.$inferSelect, role: unkn
     jerseyNumber: player.jerseyNumber ?? null,
     height: player.height ?? null,
     weight: player.weight ?? null,
-    notes: player.notes ?? null,
+    notes: lookups?.compact && player.notes?.trim().startsWith(PLAYER_META_MARKER)
+      ? player.notes.trim().split("\n").slice(1).join("\n").trim() || null
+      : player.notes ?? null,
     squad: meta.squad ?? null,
     supplementalSquad: meta.supplementalSquad ?? null,
-    imageUrl: meta.imageUrl ?? null,
+    imageUrl: lookups?.compact ? null : meta.imageUrl ?? null,
     supplementalTeamId: meta.supplementalTeamId ?? null,
     supplementalTeamName,
     primarySpecificRole: meta.primarySpecificRole ?? null,
@@ -819,6 +833,7 @@ router.get(["/players", "/players/unavailable-alerts"], requireAuth, async (req,
     res.status(400).json({ error: "Club context required" });
     return;
   }
+  const compact = alertsOnly || req.query.view === "dashboard";
   await Promise.all([ensurePlayerMeasurementStorage(), ensureMotorTestStorage()]);
   await reconcileExistingPlayerMeasurements(ids.clubId);
   const { clubId, userId } = ids;
@@ -871,7 +886,7 @@ router.get(["/players", "/players/unavailable-alerts"], requireAuth, async (req,
   const playerWhere = requestedTeamId || needsAssignmentFiltering
     ? eq(playersTable.clubId, clubId)
     : sections
-      ? eq(playersTable.clubId, clubId)
+      ? and(eq(playersTable.clubId, clubId), or(sql`${playersTable.teamId} IS NULL`, inArray(playersTable.teamId, sectionTeamIds)))
       : and(...conditions);
   const players = await db.select().from(playersTable).where(playerWhere);
   const filtered = players.filter((player) => {
@@ -897,8 +912,22 @@ router.get(["/players", "/players/unavailable-alerts"], requireAuth, async (req,
   const disciplinarySuspensions = requestedMatchId
     ? await suspendedPlayerIdsForMatch(clubId, requestedMatchId, filtered.map((player) => player.id))
     : new Set<number>();
+  const [teamRows, delegateRows] = await Promise.all([
+    db.select({ id: teamsTable.id, name: teamsTable.name }).from(teamsTable).where(eq(teamsTable.clubId, clubId)),
+    compact ? Promise.resolve([]) : listParentDelegates(clubId, filtered.map(player => player.id)),
+  ]);
+  const lookups: PlayerListLookups = {
+    teamNames: new Map(teamRows.map(team => [team.id, team.name])),
+    delegates: new Map(),
+    compact,
+  };
+  for (const delegate of delegateRows) {
+    const group = lookups.delegates.get(delegate.playerId) ?? [];
+    group.push(delegate);
+    lookups.delegates.set(delegate.playerId, group);
+  }
   const enriched = await Promise.all(filtered.map(async (player) => {
-    const row = await enrichPlayer(player, req.session.role);
+    const row = await enrichPlayer(player, req.session.role, lookups);
     const conflict = requestConflicts.get(player.id);
     if (disciplinarySuspensions.has(player.id)) {
       return {

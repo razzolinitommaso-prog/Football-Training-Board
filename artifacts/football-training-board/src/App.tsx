@@ -1,80 +1,86 @@
-import ParentExtraTime from "@/pages/parent/extra-time";
-import AvailabilityWorkflow from "@/pages/availability-workflow";
-import MatchDocumentsPage from "@/pages/secretary/match-documents";
+import { lazy, Suspense } from "react";
 import { FamilyKitOrders } from "@/components/FamilyKitOrders";
 import { FITNESS_RESULTS_ROLES } from "@workspace/api-zod";
 import { AttendanceRegister } from "@/components/training/AttendanceRegister";
 import { Link, Redirect, Switch, Route, useLocation } from "wouter";
-import TeamManagerArea from "@/pages/team-manager";
 import NotFound from "@/pages/not-found";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { AppLayout } from "@/components/layout/app-layout";
 
-import Register from "@/pages/register";
-import PlatformLoginPage from "@/pages/platform-login/index";
-import PlatformAdminPage from "@/pages/platform-admin/index";
 import LandingPage from "@/pages/landing/index";
 import LoginClubPage from "@/pages/login-club/index";
-import WorkspacePage from "@/pages/workspace/index";
-import WorkspaceSectionAreasPage from "@/pages/workspace/section-areas";
 import { CoachLoginPage, SecretaryLoginPage, SportingDirectorLoginPage, TechnicalLoginPage, DirectorLoginPage, AdminLoginPage, ParentLoginPage, MemberLoginPage, FitnessLoginPage, TeamManagerLoginPage } from "@/pages/area-login/index";
 import { ActivateAccess, DirectParentLogin } from "@/pages/area-login/direct-access";
-import AccountProfile from "@/pages/account-profile";
-import ParentDashboard from "@/pages/parent/index";
-import ParentChildren from "@/pages/parent/children";
-import ParentTeamInfo from "@/pages/parent/team";
-import ParentCommunications from "@/pages/parent/communications";
-import ParentCallups from "@/pages/parent/callups";
-import ParentAttendance from "@/pages/parent/attendance";
-import ParentMatches from "@/pages/parent/matches";
 import {ExportDownloadReady} from "@/components/export-download-ready";
-import ParentDocuments from "@/pages/parent/documents";
-import ParentPayments from "@/pages/parent/payments";
-import ParentKit from "@/pages/parent/kit";
-import ParentPlayerCard from "@/pages/parent/player-card";
-import ParentNotifications from "@/pages/parent/notifications";
-import ParentAccess from "@/pages/parent/access";
-import ParentAdminManagement from "@/pages/parent/admin-management";
-import Dashboard from "@/pages/dashboard";
-import TechnicalDashboard from "@/pages/technical-dashboard";
 import { unifiedStaffRoles } from "@/components/technical-scope";
-import TeamsList from "@/pages/teams/index";
-import TeamDetail from "@/pages/teams/detail";
-import PlayersList from "@/pages/players/index";
-import TrainingList from "@/pages/training/index";
-import TrainingOperationsPage from "@/pages/training/operations";
-import TrainingCallupsPage from "@/pages/training/callups";
-import ClubSettings from "@/pages/club/index";
-import MembersList from "@/pages/members/index";
-import TacticalBoard from "@/pages/tactical-board/index";
-import FitnessDashboard from "@/pages/fitness-dashboard/index";
-import FitnessPrograms from "@/pages/fitness-programs/index";
-import PlayerPerformance from "@/pages/player-performance/index";
-import SeasonsPage from "@/pages/seasons/index";
-import MatchesPage from "@/pages/matches/index";
-import AttendancePage from "@/pages/attendance/index";
-import ExercisesPage from "@/pages/exercises/index";
-import RegistrationsPage from "@/pages/secretary/registrations";
-import PaymentsPage from "@/pages/secretary/payments";
 import { ExtraTime } from "@/components/extra-time";
-import ShuttlePage from "@/pages/secretary/shuttle";
-import DocumentsPage from "@/pages/secretary/documents";
-import EquipmentPage from "@/pages/secretary/equipment";
-import WarehousePage from "@/pages/secretary/warehouse";
-import FeeListPage from "@/pages/secretary/fee-list";
 import { feeListRoles } from "@/lib/fee-list";
 import { paymentViewRoles } from "@/lib/payment-summary";
-import SecretaryParentApp from "@/pages/secretary/parent-app";
-import BillingPage from "@/pages/billing/index";
-import CredentialsPage from "@/pages/club/credentials";
-import PlatformNotificationsPage from "@/pages/club/platform-notifications";
-import SettoreGiovanilePage from "@/pages/settore-giovanile/index";
-import PrimaSquadraPage from "@/pages/prima-squadra/index";
-import SectionCalendar from "@/pages/calendar/SectionCalendar";
-import SeasonTransitionPage from "@/pages/season-transition/index";
-import TeamCalendar from "@/pages/calendari/TeamCalendar";
-import TechnicalChampionshipsPage from "@/pages/championships/TechnicalChampionshipsPage";
 import { useAuth } from "@/hooks/use-auth";
+
+const ParentExtraTime = lazy(() => import("@/pages/parent/extra-time"));
+const AvailabilityWorkflow = lazy(() => import("@/pages/availability-workflow"));
+const MatchDocumentsPage = lazy(() => import("@/pages/secretary/match-documents"));
+const TeamManagerArea = lazy(() => import("@/pages/team-manager"));
+const Register = lazy(() => import("@/pages/register"));
+const PlatformLoginPage = lazy(() => import("@/pages/platform-login/index"));
+const PlatformAdminPage = lazy(() => import("@/pages/platform-admin/index"));
+const WorkspacePage = lazy(() => import("@/pages/workspace/index"));
+const WorkspaceSectionAreasPage = lazy(() => import("@/pages/workspace/section-areas"));
+const AccountProfile = lazy(() => import("@/pages/account-profile"));
+const ParentDashboard = lazy(() => import("@/pages/parent/index"));
+const ParentChildren = lazy(() => import("@/pages/parent/children"));
+const ParentTeamInfo = lazy(() => import("@/pages/parent/team"));
+const ParentCommunications = lazy(() => import("@/pages/parent/communications"));
+const ParentCallups = lazy(() => import("@/pages/parent/callups"));
+const ParentAttendance = lazy(() => import("@/pages/parent/attendance"));
+const ParentMatches = lazy(() => import("@/pages/parent/matches"));
+const ParentDocuments = lazy(() => import("@/pages/parent/documents"));
+const ParentPayments = lazy(() => import("@/pages/parent/payments"));
+const ParentKit = lazy(() => import("@/pages/parent/kit"));
+const ParentPlayerCard = lazy(() => import("@/pages/parent/player-card"));
+const ParentNotifications = lazy(() => import("@/pages/parent/notifications"));
+const ParentAccess = lazy(() => import("@/pages/parent/access"));
+const ParentAdminManagement = lazy(() => import("@/pages/parent/admin-management"));
+const Dashboard = lazy(() => import("@/pages/dashboard"));
+const TechnicalDashboard = lazy(() => import("@/pages/technical-dashboard"));
+const TeamsList = lazy(() => import("@/pages/teams/index"));
+const TeamDetail = lazy(() => import("@/pages/teams/detail"));
+const PlayersList = lazy(() => import("@/pages/players/index"));
+const TrainingList = lazy(() => import("@/pages/training/index"));
+const TrainingOperationsPage = lazy(() => import("@/pages/training/operations"));
+const TrainingCallupsPage = lazy(() => import("@/pages/training/callups"));
+const ClubSettings = lazy(() => import("@/pages/club/index"));
+const MembersList = lazy(() => import("@/pages/members/index"));
+const TacticalBoard = lazy(() => import("@/pages/tactical-board/index"));
+const FitnessDashboard = lazy(() => import("@/pages/fitness-dashboard/index"));
+const FitnessPrograms = lazy(() => import("@/pages/fitness-programs/index"));
+const PlayerPerformance = lazy(() => import("@/pages/player-performance/index"));
+const SeasonsPage = lazy(() => import("@/pages/seasons/index"));
+const MatchesPage = lazy(() => import("@/pages/matches/index"));
+const AttendancePage = lazy(() => import("@/pages/attendance/index"));
+const ExercisesPage = lazy(() => import("@/pages/exercises/index"));
+const RegistrationsPage = lazy(() => import("@/pages/secretary/registrations"));
+const PaymentsPage = lazy(() => import("@/pages/secretary/payments"));
+const ShuttlePage = lazy(() => import("@/pages/secretary/shuttle"));
+const DocumentsPage = lazy(() => import("@/pages/secretary/documents"));
+const EquipmentPage = lazy(() => import("@/pages/secretary/equipment"));
+const WarehousePage = lazy(() => import("@/pages/secretary/warehouse"));
+const FeeListPage = lazy(() => import("@/pages/secretary/fee-list"));
+const SecretaryParentApp = lazy(() => import("@/pages/secretary/parent-app"));
+const BillingPage = lazy(() => import("@/pages/billing/index"));
+const CredentialsPage = lazy(() => import("@/pages/club/credentials"));
+const PlatformNotificationsPage = lazy(() => import("@/pages/club/platform-notifications"));
+const SettoreGiovanilePage = lazy(() => import("@/pages/settore-giovanile/index"));
+const PrimaSquadraPage = lazy(() => import("@/pages/prima-squadra/index"));
+const SectionCalendar = lazy(() => import("@/pages/calendar/SectionCalendar"));
+const SeasonTransitionPage = lazy(() => import("@/pages/season-transition/index"));
+const TeamCalendar = lazy(() => import("@/pages/calendari/TeamCalendar"));
+const TechnicalChampionshipsPage = lazy(() => import("@/pages/championships/TechnicalChampionshipsPage"));
+
+function PageLoading() {
+  return <div role="status" className="p-6 text-sm text-muted-foreground">Caricamento…</div>;
+}
 
 const teamManagerPaths = ["/dirigenti", "/dirigenti/calendario", "/dirigenti/convocazioni", "/dirigenti/squadra",
   "/dirigenti/presenze", "/dirigenti/referti", "/dirigenti/distinte"];
@@ -98,6 +104,7 @@ function ProtectedAppRoutes() {
   if (!isLoading && role === "team_manager" && location !== "/profilo" && !teamManagerPaths.includes(location)) return <Redirect to="/dirigenti" />;
   return (
     <AppLayout>
+      <Suspense fallback={<PageLoading />}>
       <Switch>
         <Route path="/technical/dashboard"><ProtectedRoute allowedRoles={["technical_director"]}><Dashboard /></ProtectedRoute></Route>
         <Route path="/technical/matches"><ProtectedRoute allowedRoles={["technical_director"]}><TechnicalDashboard matches /></ProtectedRoute></Route>
@@ -427,6 +434,7 @@ function ProtectedAppRoutes() {
         </Route>
         <Route component={NotFound} />
       </Switch>
+      </Suspense>
     </AppLayout>
   );
 }
@@ -477,7 +485,7 @@ function Router() {
 }
 
 function App() {
-  return <><Router /><ExportDownloadReady /></>;
+  return <><Suspense fallback={<PageLoading />}><Router /></Suspense><ExportDownloadReady /></>;
 }
 
 export default App;

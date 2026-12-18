@@ -1945,6 +1945,7 @@ router.get("/club/platform-announcements", requireAuth, async (req, res): Promis
     .where(and(
       eq(platformAnnouncementsTable.targetClubId, req.session.clubId!),
       eq(platformAnnouncementsTable.source, "platform"),
+      req.query.unread === "1" ? eq(platformAnnouncementsTable.isRead, false) : undefined,
     ))
     .orderBy(desc(platformAnnouncementsTable.sentAt));
   res.json(records);
@@ -1965,34 +1966,54 @@ router.patch("/club/platform-announcements/:id/read", requireAuth, async (req, r
 
 // --- Club Internal Notifications ---
 
+// Legacy requests created before notifications were introduced need one backfill per club.
+const extraTimeNotificationBackfills = new Map<number, Promise<void>>();
+
+async function backfillExtraTimeNotifications(clubId: number) {
+  let pending = extraTimeNotificationBackfills.get(clubId);
+  if (!pending) {
+    pending = (async () => {
+      await ensureExtraTimeStorage();
+      await notifySecretaryOfExtraTime(db, clubId);
+    })();
+    extraTimeNotificationBackfills.set(clubId, pending);
+  }
+  try {
+    await pending;
+  } catch (error) {
+    extraTimeNotificationBackfills.delete(clubId);
+    throw error;
+  }
+}
+
 // GET /club/notifications — list notifications for current club with read status
 router.get("/club/notifications", requireAuth, async (req, res) => {
   await ensureClubNotificationTargetColumns();
   if (req.session.clubId && normalizeSessionRole(req.session.role) === "secretary") {
-    await ensureExtraTimeStorage();
-    await notifySecretaryOfExtraTime(db,req.session.clubId);
+    await backfillExtraTimeNotifications(req.session.clubId);
   }
   const clubId = req.session.clubId!;
   const userId = req.session.userId!;
-  const notifications = await db
-    .select()
-    .from(clubNotificationsTable)
-    .where(eq(clubNotificationsTable.clubId, clubId))
+  const unreadOnly = req.query.unread === "1";
+  const rows = await db.select({
+    notification: clubNotificationsTable,
+    state: clubNotificationReadsTable,
+  }).from(clubNotificationsTable)
+    .leftJoin(clubNotificationReadsTable, and(
+      eq(clubNotificationReadsTable.notificationId, clubNotificationsTable.id),
+      eq(clubNotificationReadsTable.userId, userId),
+    ))
+    .where(and(eq(clubNotificationsTable.clubId, clubId),
+      unreadOnly ? sql`${clubNotificationReadsTable.id} IS NULL` : undefined))
     .orderBy(desc(clubNotificationsTable.createdAt));
 
-  const reads = await db
-    .select()
-    .from(clubNotificationReadsTable)
-    .where(eq(clubNotificationReadsTable.userId, userId));
-
-  const stateByNotificationId = new Map(reads.map((r) => [r.notificationId, r]));
-
-  const result = notifications
-    .filter((n) => notificationVisibleToUser(n, userId, req.session.role))
-    .map((n) => ({
+  const uniqueRows = [...new Map(rows.map(row => [row.notification.id, row])).values()];
+  const result = uniqueRows
+    .filter(({ notification }) => notificationVisibleToUser(notification, userId, req.session.role))
+    .map(({ notification: n, state }) => ({
       ...n,
-      isRead: stateByNotificationId.has(n.id),
-      isTrashed: stateByNotificationId.get(n.id)?.isTrashed ?? false,
+      isRead: state !== null,
+      isTrashed: state?.isTrashed ?? false,
       isSent: n.createdByUserId === userId && !isPlayerRequestNotification(n.type, n.title),
     }));
   res.json(result);

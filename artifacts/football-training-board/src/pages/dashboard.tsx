@@ -533,8 +533,8 @@ export default function Dashboard({ sectionOverride }: DashboardProps = {}) {
     queryKey: ["/api/players", clubIdNum, nr, dashboardSectionsKey || "club", "dashboard"],
     queryFn: async () => {
       const urls = dashboardSections.length
-        ? dashboardSections.map((s) => `/api/players?section=${encodeURIComponent(s)}`)
-        : ["/api/players"];
+        ? dashboardSections.map((s) => `/api/players?view=dashboard&section=${encodeURIComponent(s)}`)
+        : ["/api/players?view=dashboard"];
       const results = await Promise.all(urls.map((url) => fetchJsonOrThrow<any[]>(url)));
       const byId = new Map<number, any>();
       results.flat().forEach((player) => {

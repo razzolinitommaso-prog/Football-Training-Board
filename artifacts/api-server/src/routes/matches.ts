@@ -642,9 +642,9 @@ async function userCanViewMatchPlan(userId: number, clubId: number, role: string
   return userIsAssignedToMatchTeam(userId, clubId, teamId);
 }
 
-async function enrichMatch(match: typeof matchesTable.$inferSelect) {
-  let teamName: string | null = null;
-  if (match.teamId) {
+async function enrichMatch(match: typeof matchesTable.$inferSelect, knownTeamName?: string | null) {
+  let teamName: string | null = knownTeamName ?? null;
+  if (knownTeamName === undefined && match.teamId) {
     const [team] = await db.select().from(teamsTable).where(and(eq(teamsTable.id, match.teamId), eq(teamsTable.clubId, match.clubId)));
     if (team) teamName = team.name;
   }
@@ -742,8 +742,10 @@ router.get("/matches", requireAuth, async (req, res): Promise<void> => {
     const ids = sectionTeams.map(t => t.id);
     conditions.push((ids.length > 0 ? inArray(matchesTable.teamId, ids) : sql`false`) as any);
   }
-  const matches = await db.select().from(matchesTable).where(and(...conditions)).orderBy(desc(matchesTable.date));
-  const enriched = await Promise.all(matches.map(enrichMatch));
+  const matches = await db.select({ match: matchesTable, teamName: teamsTable.name }).from(matchesTable)
+    .leftJoin(teamsTable, and(eq(teamsTable.id, matchesTable.teamId), eq(teamsTable.clubId, matchesTable.clubId)))
+    .where(and(...conditions)).orderBy(desc(matchesTable.date));
+  const enriched = await Promise.all(matches.map(({ match, teamName }) => enrichMatch(match, teamName)));
   res.json(req.session.role === "secretary" ? enriched.map(({matchPlan, preMatchNotes, postMatchNotes, result, ...schedule})=>schedule) : enriched);
 });
 

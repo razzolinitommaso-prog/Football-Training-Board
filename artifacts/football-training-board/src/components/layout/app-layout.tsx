@@ -135,7 +135,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     [unreadNotifications],
   );
 
-  const fetchLayoutNotifications = useCallback(async () => {
+  const fetchLayoutNotifications = useCallback(async (signal?: AbortSignal) => {
     if (!canWatchClubNotifications) {
       setUnreadNotifications([]);
       seenNotificationKeysRef.current = null;
@@ -144,8 +144,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
     try {
       const [internalRes, platformRes] = await Promise.all([
-        fetch(withApi("/api/club/notifications"), { credentials: "include" }),
-        fetch(withApi("/api/club/platform-announcements"), { credentials: "include" }),
+        fetch(withApi("/api/club/notifications?unread=1"), { credentials: "include", signal }),
+        fetch(withApi("/api/club/platform-announcements?unread=1"), { credentials: "include", signal }),
       ]);
 
       const internal: LayoutNotification[] = internalRes.ok
@@ -175,6 +175,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           }))
         : [];
 
+      if (signal?.aborted) return;
       const current = [...platform, ...internal]
         .filter((n) => Number.isFinite(n.id) && !n.isRead && !n.isTrashed)
         .sort((a, b) => notificationTimestamp(b) - notificationTimestamp(a));
@@ -199,7 +200,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     } catch (error) {
       if (import.meta.env.DEV) console.error("[layout] notifications watch failed", error);
     }
-  }, [canWatchClubNotifications, toast]);
+  }, [canWatchClubNotifications, activeClub?.id, user?.id, toast]);
 
   const markLayoutNotificationRead = useCallback(async (notification: LayoutNotification) => {
     const key = notificationKey(notification);
@@ -257,12 +258,35 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [fetchLayoutNotifications, toast, unreadNotifications]);
 
   useEffect(() => {
-    void fetchLayoutNotifications();
-    if (!canWatchClubNotifications) return;
-    const interval = window.setInterval(() => {
+    if (!canWatchClubNotifications) {
       void fetchLayoutNotifications();
-    }, NOTIFICATION_POLL_MS);
-    return () => window.clearInterval(interval);
+      return;
+    }
+    const controller = new AbortController();
+    seenNotificationKeysRef.current = null;
+    let timeout: number;
+    let running = false;
+    const poll = async () => {
+      if (running || controller.signal.aborted) return;
+      running = true;
+      window.clearTimeout(timeout);
+      try {
+        if (!document.hidden) await fetchLayoutNotifications(controller.signal);
+      } finally {
+        running = false;
+        if (!controller.signal.aborted) timeout = window.setTimeout(poll, NOTIFICATION_POLL_MS);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) void poll();
+    };
+    void poll();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [canWatchClubNotifications, fetchLayoutNotifications]);
 
   const style = {
