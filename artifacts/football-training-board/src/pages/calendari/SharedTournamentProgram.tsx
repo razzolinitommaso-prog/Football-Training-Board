@@ -1,6 +1,7 @@
 import { useGetMyClub } from "@workspace/api-client-react";
 import { parseMatchCalendarPdfFile, parseMatchCalendarPdfFileClone, parseTournamentImageFile, parseTournamentImageFileClone, buildPdfImportSearchTerms } from "@/lib/match-calendar-pdf";
 import { mergeSharedTournamentImport } from "@/lib/shared-tournament-import";
+import { TournamentFixtureDisclosure } from "@/components/calendar/TournamentFixtureDisclosure";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import { misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentInformation, type TournamentPlanning } from "@workspace/api-zod";
 import { tournamentInformationSections } from "./TournamentInformationFields";
@@ -350,15 +351,11 @@ export default function SharedTournamentProgram({
             {invalidPlanning && <p role="alert" className="text-sm text-destructive">Verifica i nomi e il numero di squadre e campi. Puoi inserire fino a 100 invitate e 50 campi manuali.</p>}
             <TournamentFieldBoard layout={planning.layout} onChange={layout => setPlanning({ ...planning, layout })} />
             <datalist id={`tournament-pitches-${teamId}`}>{draftFields.map(name => <option key={name} value={name} />)}</datalist>
+            <div className="space-y-2">
             {draft.map((entry, i) => (
-              <fieldset
-                key={entry.id}
-                disabled={save.isPending || importProgram.isPending}
-                className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
-              >
-                <legend className="px-1 text-sm font-medium">
-                  Gara {i + 1}
-                </legend>
+              <TournamentFixtureDisclosure key={entry.id} homeTeam={entry.homeTeam} awayTeam={entry.awayTeam} time={localInput(entry.date).slice(11, 16)}>
+                <fieldset disabled={save.isPending || importProgram.isPending} className="grid gap-3 sm:grid-cols-2">
+                  <legend className="sr-only">Gara {i + 1}</legend>
                 <div>
                   <Label htmlFor={`program-date-${entry.id}`}>Data e ora</Label>
                   <Input
@@ -462,7 +459,9 @@ export default function SharedTournamentProgram({
                   Rimuovi gara
                 </Button>
               </fieldset>
+              </TournamentFixtureDisclosure>
             ))}
+            </div>
             <Button
               type="button"
               variant="outline"

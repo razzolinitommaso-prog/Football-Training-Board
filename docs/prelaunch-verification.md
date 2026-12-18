@@ -38,3 +38,9 @@ I confronti pixel con baseline sono opzionali (`FTB_VISUAL_BASELINES=1`); le bas
 - La matrice copre i percorsi/stati elencati nei risultati, non ogni schermata secondaria, ogni dialogo o tutte le combinazioni di dati. Restano da validare sul campione reale i percorsi di allegati/import, stampe dei diversi documenti, tastiera fisica mobile e lavagne con dati complessi. Le regressioni API già presenti restano indipendenti dalle prove di layout.
 
 Il capitolo 9 rimane il registro dei controlli per il lancio: non deve essere marcato come certificazione totale dell'app sulla sola base di questa matrice.
+
+## Prestazioni generali — 18 dicembre 2026
+
+Il commit 713e202 ha raggruppato le interrogazioni per giocatori, squadre, delegati e partite; il cruscotto richiede una proiezione leggera dei dati dei giocatori, senza trasferire inutilmente le fotografie. Le richieste periodiche delle notifiche vengono eseguite senza sovrapposizioni e la verifica delle richieste Extra Time precedenti viene effettuata una volta per società. Le pagine dell'app vengono caricate quando richieste.
+
+Il file JavaScript iniziale compresso è passato da circa 1,30 MB a 0,29 MB, con verifica del file pubblicato su Render. Compilazione di produzione e test di integrazione sono stati eseguiti. La misurazione dei tempi delle schermate autenticate in produzione resta una verifica distinta.

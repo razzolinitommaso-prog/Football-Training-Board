@@ -12,6 +12,7 @@ import {activeMatchSolution,editMatchSolution,hydrateMatchSolutions,matchSolutio
 import {MatchSolutionComparison} from '@/components/calendar/MatchSolutionComparison';
 import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
+import { TournamentFixtureDisclosure } from "@/components/calendar/TournamentFixtureDisclosure";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import {auditTournamentReading,reviewTournamentVision,type TournamentVisionResult} from '@/lib/tournament-ai-review';
 import { trainingSlotOnDate } from "@workspace/api-zod";
@@ -7270,7 +7271,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                 const groupOptions = tournamentGroupSelectOptions(manualTournamentForm.groups, row.group);
                 const teamOptions = tournamentTeamsForInput(manualTournamentForm.groups, row.group);
                 return (
-                  <div key={row.id} className="rounded-lg border border-border/70 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+                  <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input type="date" value={row.date} onChange={(e) => setManualTournamentForm((p) => ({ ...p, matches: p.matches.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) }))} />
                     <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setManualTournamentForm((p) => ({ ...p, matches: p.matches.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) }))} />
                     <Select value={row.group} onValueChange={(value) => setManualTournamentForm((p) => ({ ...p, matches: p.matches.map((item) => item.id === row.id ? { ...item, group: value, homeTeam: "", awayTeam: "" } : item) }))}>
@@ -7288,7 +7289,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                     <datalist id={teamListId}>
                       {teamOptions.map((teamName) => <option key={teamName} value={teamName} />)}
                     </datalist>
-                  </div>
+                  </TournamentFixtureDisclosure>
                 );
               })}
             </div>
@@ -7311,13 +7312,13 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                 </Button>
               </div>
               {manualTournamentForm.finals.map((row) => (
-                <div key={row.id} className="rounded-lg border border-border/70 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input type="date" value={row.date} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) }))} />
                   <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) }))} />
                   <Input list="manual-final-labels" placeholder="Nome finale" value={row.label} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, label: e.target.value } : item) }))} />
                   <Input list="manual-final-teams" placeholder="Squadra 1" value={row.homeTeam} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, homeTeam: e.target.value } : item) }))} />
                   <Input list="manual-final-teams" placeholder="Squadra 2" value={row.awayTeam} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, awayTeam: e.target.value } : item) }))} />
-                </div>
+                  </TournamentFixtureDisclosure>
               ))}
               <datalist id="manual-final-labels">
                 {["Finale 1° - 2° posto", "Finale 3° - 4° posto", "Finale 5° - 6° posto", "Finali"].map((label) => <option key={label} value={label} />)}
@@ -7565,7 +7566,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                   const groupOptions = tournamentGroupSelectOptions(editingTournament.groups, row.group);
                   const teamOptions = tournamentTeamsForInput(editingTournament.groups, row.group);
                   return (
-                    <div key={row.id} className="rounded-lg border border-border/70 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_0.8fr_1fr_1fr_1fr_auto] gap-2">
+                    <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <Input type="date" value={row.date} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, matches: prev.matches.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) } : prev)} />
                       <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, matches: prev.matches.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) } : prev)} />
                       <Select value={row.group} onValueChange={(value) => setEditingTournament((prev) => prev ? { ...prev, matches: prev.matches.map((item) => item.id === row.id ? { ...item, group: value, homeTeam: "", awayTeam: "" } : item) } : prev)}>
@@ -7592,7 +7593,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                       <datalist id={teamListId}>
                         {teamOptions.map((teamName) => <option key={teamName} value={teamName} />)}
                       </datalist>
-                    </div>
+                  </TournamentFixtureDisclosure>
                   );
                 })}
               </div>
@@ -7614,7 +7615,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                   </Button>
                 </div>
                 {editingTournament.finals.map((row) => (
-                  <div key={row.id} className="rounded-lg border border-border/70 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_0.8fr_1fr_1fr_1fr_auto] gap-2">
+                  <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input type="date" value={row.date} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, finals: prev.finals.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) } : prev)} />
                     <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, finals: prev.finals.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) } : prev)} />
                     <Input list="edit-final-labels" placeholder="Nome finale" value={row.label} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, finals: prev.finals.map((item) => item.id === row.id ? { ...item, label: e.target.value } : item) } : prev)} />
@@ -7629,7 +7630,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
-                  </div>
+                  </TournamentFixtureDisclosure>
                 ))}
                 <datalist id="edit-final-labels">
                   {["Finale 1° - 2° posto", "Finale 3° - 4° posto", "Finale 5° - 6° posto", "Finali"].map((label) => <option key={label} value={label} />)}
