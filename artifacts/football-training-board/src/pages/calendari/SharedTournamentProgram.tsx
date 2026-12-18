@@ -353,7 +353,7 @@ export default function SharedTournamentProgram({
             <datalist id={`tournament-pitches-${teamId}`}>{draftFields.map(name => <option key={name} value={name} />)}</datalist>
             <div className="space-y-2">
             {draft.map((entry, i) => (
-              <TournamentFixtureDisclosure key={entry.id} homeTeam={entry.homeTeam} awayTeam={entry.awayTeam} time={localInput(entry.date).slice(11, 16)}>
+              <TournamentFixtureDisclosure key={entry.id} homeTeam={entry.homeTeam} awayTeam={entry.awayTeam} date={localInput(entry.date).slice(0, 10)} time={localInput(entry.date).slice(11, 16)} field={entry.field || entry.group}>
                 <fieldset disabled={save.isPending || importProgram.isPending} className="grid gap-3 sm:grid-cols-2">
                   <legend className="sr-only">Gara {i + 1}</legend>
                 <div>

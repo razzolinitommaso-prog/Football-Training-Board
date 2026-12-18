@@ -88,3 +88,7 @@ Il parser PDF con recupero della risoluzione originale è stato pubblicato su Re
 Nell'anteprima e nelle finestre di creazione e modifica dei programmi torneo, comprese le finali e i programmi per annata, ogni gara occupa una riga di riepilogo con orario, squadra 1 e squadra 2. Aprendo la riga si ritrovano data, campo, girone, fasi, assegnazione e tutti i controlli previsti dall'editor interessato. I nomi lunghi possono andare a capo su schermi piccoli. Aprire o chiudere una riga non registra alcuna modifica; resta necessaria la conferma di salvataggio. Gli errori di validazione possono aprire automaticamente la riga interessata.
 
 Collaudo locale con il foglio di stile della build di produzione: 12 e 25 gare importate da due programmi PDF testuali, righe inizialmente chiuse, apertura e richiusura dei dettagli, dimensioni compatte su desktop e mobile, nessuna scrittura in apertura, salvataggi separati per annata, reimportazione e protezione delle date. Nessun overflow del dialogo verificato nel caso mobile.
+
+### Data e campo nel riepilogo delle gare
+
+Per distinguere subito gli incontri distribuiti su più giorni, la riga compatta mostra anche la data completa e il campo disponibile (o il girone nei programmi precedenti che conservano quel dato nello stesso campo). Nelle finali o nelle gare senza campo assegnato viene mostrato un trattino. Su schermi stretti data, ora e campo si dispongono sopra le due squadre; sui formati più ampi restano sulla stessa riga. L'apertura della riga conserva tutti i dettagli e il salvataggio in uso.

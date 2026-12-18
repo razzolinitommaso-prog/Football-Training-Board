@@ -7271,7 +7271,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                 const groupOptions = tournamentGroupSelectOptions(manualTournamentForm.groups, row.group);
                 const teamOptions = tournamentTeamsForInput(manualTournamentForm.groups, row.group);
                 return (
-                  <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} date={row.date} time={row.time} field={row.group} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input type="date" value={row.date} onChange={(e) => setManualTournamentForm((p) => ({ ...p, matches: p.matches.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) }))} />
                     <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setManualTournamentForm((p) => ({ ...p, matches: p.matches.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) }))} />
                     <Select value={row.group} onValueChange={(value) => setManualTournamentForm((p) => ({ ...p, matches: p.matches.map((item) => item.id === row.id ? { ...item, group: value, homeTeam: "", awayTeam: "" } : item) }))}>
@@ -7312,7 +7312,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                 </Button>
               </div>
               {manualTournamentForm.finals.map((row) => (
-                <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} date={row.date} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input type="date" value={row.date} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) }))} />
                   <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) }))} />
                   <Input list="manual-final-labels" placeholder="Nome finale" value={row.label} onChange={(e) => setManualTournamentForm((p) => ({ ...p, finals: p.finals.map((item) => item.id === row.id ? { ...item, label: e.target.value } : item) }))} />
@@ -7566,7 +7566,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                   const groupOptions = tournamentGroupSelectOptions(editingTournament.groups, row.group);
                   const teamOptions = tournamentTeamsForInput(editingTournament.groups, row.group);
                   return (
-                    <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} date={row.date} time={row.time} field={row.group} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <Input type="date" value={row.date} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, matches: prev.matches.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) } : prev)} />
                       <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, matches: prev.matches.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) } : prev)} />
                       <Select value={row.group} onValueChange={(value) => setEditingTournament((prev) => prev ? { ...prev, matches: prev.matches.map((item) => item.id === row.id ? { ...item, group: value, homeTeam: "", awayTeam: "" } : item) } : prev)}>
@@ -7615,7 +7615,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
                   </Button>
                 </div>
                 {editingTournament.finals.map((row) => (
-                  <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <TournamentFixtureDisclosure key={row.id} homeTeam={row.homeTeam} awayTeam={row.awayTeam} date={row.date} time={row.time} contentClassName="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input type="date" value={row.date} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, finals: prev.finals.map((item) => item.id === row.id ? { ...item, date: e.target.value } : item) } : prev)} />
                     <Input placeholder="Ora" inputMode="numeric" value={row.time} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, finals: prev.finals.map((item) => item.id === row.id ? { ...item, time: formatTimeInputLive(e.target.value) } : item) } : prev)} />
                     <Input list="edit-final-labels" placeholder="Nome finale" value={row.label} onChange={(e) => setEditingTournament((prev) => prev ? { ...prev, finals: prev.finals.map((item) => item.id === row.id ? { ...item, label: e.target.value } : item) } : prev)} />
