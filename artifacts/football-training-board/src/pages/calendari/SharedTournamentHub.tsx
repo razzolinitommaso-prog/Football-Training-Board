@@ -22,7 +22,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { ChevronRight, Trophy, Plus } from "lucide-react";
-import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 
 type Team = {
   id: number;
@@ -63,6 +62,8 @@ export default function SharedTournamentHub({
   open,
   onOpenChange,
   inlineNavigation = false,
+  resultsPanel,
+  callupsPanel,
 }: {
   teamId: number;
   inlineNavigation?: boolean;
@@ -70,6 +71,8 @@ export default function SharedTournamentHub({
   canManage: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  resultsPanel?: React.ReactNode;
+  callupsPanel?: React.ReactNode;
 }) {
   const [localTeamId,setLocalTeamId]=useState(initialTeamId);
   const [localTournament,setLocalTournament]=useState(0);
@@ -171,41 +174,18 @@ export default function SharedTournamentHub({
         const bPast = (b.endDate ?? b.startDate) < today;
         return Number(aPast) - Number(bPast) || (aPast ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate)) || a.name.localeCompare(b.name, "it");
       }).map((t) => (
-        <details key={t.id} className="rounded-xl border px-3 py-2">
-          <DisclosureSummary className="items-start">
-            <span className="min-w-0 break-words text-sm font-semibold">
-              {t.name}
-              <span className="block text-xs font-normal text-muted-foreground">
-                {t.startDate.split("-").reverse().join("/")}
-                {t.endDate && t.endDate !== t.startDate ? ` – ${t.endDate.split("-").reverse().join("/")}` : ""}
-                {` · ${t.teams.length} ${t.teams.length === 1 ? "annata" : "annate"}`}
-              </span>
+        <a key={t.id} href={`${base(teamId)}?phase=tornei&sharedTournament=${t.id}`}
+          onClick={inlineNavigation?event=>{event.preventDefault();setLocalTournament(t.id);}:undefined}
+          className="flex items-center justify-between gap-3 rounded-xl border bg-background px-3 py-3 hover:bg-muted">
+          <span className="min-w-0 break-words">
+            <strong className="text-sm">{t.name}</strong>
+            <span className="block text-xs text-muted-foreground">
+              {t.startDate.split("-").reverse().join("/")}{t.endDate&&t.endDate!==t.startDate?` – ${t.endDate.split("-").reverse().join("/")}`:""}
+              {t.location?` · ${t.location}`:""} · {t.teams.length} {t.teams.length===1?"annata":"annate"}
             </span>
-          </DisclosureSummary>
-          <div className="mt-2 space-y-2">
-          {t.location && <p className="text-xs text-muted-foreground">{t.location}</p>}
-          {t.phases?.map((p) => (
-            <p key={p.id} className="text-sm">
-              <strong>{p.name}</strong>: {p.startDate} — {p.endDate}
-            </p>
-          ))}
-          <div className="grid gap-2 sm:grid-cols-2">
-            {t.teams.map((participant) => (
-              <a
-                key={participant.id}
-                onClick={inlineNavigation?e=>{e.preventDefault();setLocalTeamId(participant.id);setLocalTournament(t.id);}:undefined}
-                href={`${base(participant.id)}?phase=tornei&sharedTournament=${t.id}`}
-                className="flex items-center justify-between gap-2 rounded-lg border px-3 py-3 text-sm font-medium hover:bg-muted"
-              >
-                <span>
-                  {participant.name}
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0" />
-              </a>
-            ))}
-          </div>
-          </div>
-        </details>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0"/>
+        </a>
       ))}
       {selected && (
         <section id={`tournament-programme-${selected.id}`} className="scroll-mt-24 space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
@@ -219,12 +199,12 @@ export default function SharedTournamentHub({
               </p>
             </div>
           </div>
-          {selected.teams.length > 1 && <details className="text-sm">
-            <DisclosureSummary>Cambia annata</DisclosureSummary>
-            <div className="mt-2 flex flex-wrap gap-2">{selected.teams.filter(participant => participant.id !== teamId).map(participant => <Button key={participant.id} size="sm" variant="outline" asChild>
-              <a href={`${base(participant.id)}?phase=tornei&sharedTournament=${selected.id}`} onClick={inlineNavigation ? event => { event.preventDefault(); setLocalTeamId(participant.id); } : undefined}>{participant.name}</a>
-            </Button>)}</div>
-          </details>}
+          {selected.teams.length > 1 && <label className="block text-sm max-w-sm">Annata
+            <select className="block w-full rounded-md border bg-background p-2" value={teamId} onChange={event=>{
+              const next=Number(event.target.value);
+              if(inlineNavigation)setLocalTeamId(next);else window.location.assign(`${base(next)}?phase=tornei&sharedTournament=${selected.id}`);
+            }}>{selected.teams.map(participant=><option key={participant.id} value={participant.id}>{participant.name}</option>)}</select>
+          </label>}
           <SharedTournamentProgram
             key={selected.id + ":" + teamId}
             id={selected.id}
@@ -239,6 +219,8 @@ export default function SharedTournamentHub({
             canManage={canManage}
             basePath={base(teamId)}
             informationPanel={<SharedTournamentCommon key={selected.id} tournament={selected} canManage={canManage} />}
+            resultsPanel={resultsPanel}
+            callupsPanel={callupsPanel}
           />
         </section>
       )}

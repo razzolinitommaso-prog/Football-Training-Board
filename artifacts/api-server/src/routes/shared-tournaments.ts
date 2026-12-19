@@ -540,13 +540,23 @@ router.get(
       res.status(403).json({ error: "Torneo non accessibile" });
       return;
     }
+    const metadataOnly=req.query.metadata==="1";
     const { rows } = await pool.query(
+      metadataOnly ? 'SELECT id,file_name AS name FROM shared_tournament_documents WHERE tournament_id=$1 ORDER BY id' :
       'SELECT id,file_name AS name,data_url AS "dataUrl" FROM shared_tournament_documents WHERE tournament_id=$1 ORDER BY id',
       [id],
     );
-    res.json(rows);
+    res.json(metadataOnly?rows.map(row=>({...row,dataUrl:`/api/shared-tournaments/${id}/documents/${row.id}/content`})):rows);
   },
 );
+router.get("/shared-tournaments/:id/documents/:documentId/content",requireAuth,async(req,res)=>{
+  await ensureTables();
+  const id=Number(req.params.id),documentId=Number(req.params.documentId);
+  if(!Number.isSafeInteger(documentId)||!await documentAccess(req,id)){res.sendStatus(403);return;}
+  const {rows:[row]}=await pool.query('SELECT data_url AS "dataUrl" FROM shared_tournament_documents WHERE tournament_id=$1 AND id=$2',[id,documentId]);
+  if(!row){res.sendStatus(404);return;}
+  res.json(row);
+});
 router.post(
   "/shared-tournaments/:id/documents",
   requireAuth,

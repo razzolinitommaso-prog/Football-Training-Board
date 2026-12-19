@@ -52,7 +52,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as trainingClosure} from '../../artifacts/api-server/src/routes/training-calendar-overrides';");
     }
     if (process.argv.includes("--player-event-requests")) {
-      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as eventRequests} from '../../artifacts/api-server/src/routes/player-event-requests';");
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as eventRequests} from '../../artifacts/api-server/src/routes/player-event-requests';export {repairGeneratedTournamentFixtures,generatedDuplicateEntries} from '../../artifacts/api-server/src/lib/repair-generated-tournament-fixtures';");
     }
     if (process.argv.includes("--player-archive")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as playerArchive} from '../../artifacts/api-server/src/routes/player-archive';");
@@ -471,7 +471,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       return;
     }
     if (process.argv.includes("--player-event-requests")) {
-      await require("./test-player-event-requests.cjs")({ pg, base, call });
+      await require("./test-player-event-requests.cjs")({ pg, base, call, routes });
       return;
     }
     if(process.argv.includes("--training-closure")){await require("./test-training-closure.cjs")({pg,base,call,routes});return;}

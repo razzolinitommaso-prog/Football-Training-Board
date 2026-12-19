@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request } from "express";
 import { db, teamsTable, teamStaffAssignmentsTable, tournamentDocumentsTable, tournamentStatesTable } from "@workspace/db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { isClubWideListRole, normalizeSessionRole } from "../lib/club-scope";
 
@@ -221,8 +221,14 @@ router.get("/tournament-documents", requireAuth, async (req, res): Promise<void>
     if (norm) {
       conditions.push(eq(tournamentDocumentsTable.normalizedCompetition, norm));
     }
+    const metadataOnly=req.query.metadata==="1";
     const rows = await db
-      .select()
+      .select({
+        id:tournamentDocumentsTable.id,teamId:tournamentDocumentsTable.teamId,competition:tournamentDocumentsTable.competition,
+        normalizedCompetition:tournamentDocumentsTable.normalizedCompetition,fileName:tournamentDocumentsTable.fileName,
+        fileType:tournamentDocumentsTable.fileType,fileSize:tournamentDocumentsTable.fileSize,createdAt:tournamentDocumentsTable.createdAt,
+        dataUrl:metadataOnly ? sql<string>`''` : tournamentDocumentsTable.dataUrl,
+      })
       .from(tournamentDocumentsTable)
       .where(and(...conditions))
       .orderBy(desc(tournamentDocumentsTable.createdAt));
@@ -244,7 +250,7 @@ router.get("/tournament-documents", requireAuth, async (req, res): Promise<void>
         fileName: r.fileName,
         fileType: r.fileType,
         fileSize: r.fileSize,
-        dataUrl: r.dataUrl,
+        dataUrl: metadataOnly ? `/api/tournament-documents/${r.id}/content` : r.dataUrl,
         createdAt: r.createdAt?.toISOString?.() ?? String(r.createdAt),
       })),
       states: stateRows.map((r) => ({
@@ -268,6 +274,15 @@ router.get("/tournament-documents", requireAuth, async (req, res): Promise<void>
     }
     throw err;
   }
+});
+
+router.get("/tournament-documents/:id/content", requireAuth, async (req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(400);return;}
+  const [document]=await db.select({teamId:tournamentDocumentsTable.teamId,dataUrl:tournamentDocumentsTable.dataUrl})
+    .from(tournamentDocumentsTable).where(and(eq(tournamentDocumentsTable.id,id),eq(tournamentDocumentsTable.clubId,req.session.clubId!)));
+  if(!document||!await assertTeamAccessibleInSession(req,document.teamId)){res.sendStatus(404);return;}
+  res.json({dataUrl:document.dataUrl});
 });
 
 router.post("/tournament-documents", requireAuth, async (req, res): Promise<void> => {

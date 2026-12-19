@@ -104,7 +104,7 @@ export default function SharedTournamentCommon({
   });
   const docs = useQuery({
     queryKey: ["shared-tournament-documents", t.id, club?.id, user?.id, role],
-    queryFn: () => api<Document[]>(`/api/shared-tournaments/${t.id}/documents`),
+    queryFn: () => api<Document[]>(`/api/shared-tournaments/${t.id}/documents?metadata=1`),
   });
   const upload = useMutation({
     mutationFn: (file: File) =>

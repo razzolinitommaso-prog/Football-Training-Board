@@ -1,7 +1,7 @@
 import { archiveLineupPdf, ensureMatchDocumentsStorage, matchRefertoTemplate } from "../lib/match-documents";
 import { customRefertoFieldsSchema, customRefertoSlots, refertoTemplateFields, refertoTemplateMarkSchema, matchRefertoModel, matchRefertoFieldsSchema, refertoSignerSlots, refertoProvince, refertoProvinces, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature, type MatchRefertoModel } from "@workspace/api-zod";
 import { ensurePlayerLoans, matchLoanBlocks } from "../lib/player-loans";
-import { resolveTournamentDay, tournamentGamePlan, tournamentGameLocked, readTournamentGameDraft, validTournamentGameDraft, buildTournamentGamePlan, type TournamentGameDraft } from "../lib/tournament-day-callups";
+import { ensureTournamentDayStorage, resolveTournamentDay, tournamentGamePlan, tournamentGameLocked, readTournamentGameDraft, validTournamentGameDraft, buildTournamentGamePlan, type TournamentGameDraft } from "../lib/tournament-day-callups";
 import { rosterMembers } from "../lib/training-roster-policy";
 import { isArchivedPlayer, matchReportScore, matchReportScoreError } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
@@ -593,29 +593,51 @@ function rowsFromDbExecute<T>(result: unknown): T[] {
   return ((result as { rows?: T[] })?.rows ?? []) as T[];
 }
 
-async function sameDayCallupConflicts(clubId: number, match: typeof matchesTable.$inferSelect, playerIds: number[], onlyCalled = false) {
+async function sameDayCallupConflicts(clubId: number, match: typeof matchesTable.$inferSelect, playerIds: number[], onlyPublished = false, reader: Pick<typeof db,"execute">=db) {
   const cleanPlayerIds = [...new Set(playerIds.filter((id) => Number.isInteger(id) && id > 0))];
   if (cleanPlayerIds.length === 0) return [];
 
-  const result = await db.execute(sql`
+  const kickoff = matchKickoff(match);
+  if (!kickoff) return [];
+  const published = sql`(
+    EXISTS (SELECT 1 FROM match_callup_publications p WHERE p.match_id=m.id AND p.snapshot->cu.player_id::text->>'type'='match_callup')
+    OR EXISTS (SELECT 1 FROM tournament_day_callups d WHERE d.club_id=m.club_id AND d.team_id=m.team_id
+      AND d.tournament_key=m.match_plan->'tournamentDay'->>'key' AND d.day::text=m.match_plan->'tournamentDay'->>'date'
+      AND d.published_at IS NOT NULL AND d.snapshot->cu.player_id::text->>'type'='match_callup')
+  )`;
+  const result = await reader.execute(sql`
     SELECT
       cu.player_id AS "playerId",
       m.id AS "requestedMatchId",
-      t.name AS "requestedByTeamName"
-    FROM call_ups cu
-    INNER JOIN matches m ON m.id = cu.match_id
+      t.name AS "requestedByTeamName", m.opponent, CASE WHEN m.is_postponed THEN m.reschedule_date ELSE m.date END AS date, ${published} AS published
+    FROM matches m
+    JOIN LATERAL (
+      SELECT c.player_id FROM call_ups c WHERE c.match_id=m.id
+        AND (c.status IS NULL OR lower(c.status) NOT IN ('declined','unavailable','absent','not_called','available','availability'))
+      UNION
+      SELECT p.key::integer FROM match_callup_publications publication, jsonb_each(publication.snapshot) p
+        WHERE publication.match_id=m.id AND p.value->>'type'='match_callup'
+      UNION
+      SELECT p.key::integer FROM tournament_day_callups d, jsonb_each(d.snapshot) p
+        WHERE d.club_id=m.club_id AND d.team_id=m.team_id AND d.tournament_key=m.match_plan->'tournamentDay'->>'key'
+          AND d.day::text=m.match_plan->'tournamentDay'->>'date' AND d.published_at IS NOT NULL AND p.value->>'type'='match_callup'
+    ) cu ON true
     LEFT JOIN teams t ON t.id = m.team_id
     WHERE m.club_id = ${clubId}
       AND cu.player_id IN ${sql.raw(`(${cleanPlayerIds.join(",")})`)}
       AND m.id <> ${match.id}
       AND COALESCE(m.team_id, 0) <> COALESCE(${match.teamId ?? 0}, 0)
-      AND (cu.status IS NULL OR lower(cu.status) NOT IN ('declined', 'unavailable', 'absent', 'not_called', 'available', 'availability'))
-      AND ${onlyCalled ? sql`coalesce(lower(cu.status),'called') NOT IN ('available','availability')` : sql`true`}
-      AND (m.date AT TIME ZONE 'Europe/Rome')::date = (${match.date}::timestamptz AT TIME ZONE 'Europe/Rome')::date
+      AND (m.is_postponed IS NOT TRUE OR (m.reschedule_tbd IS NOT TRUE AND m.reschedule_date IS NOT NULL))
+      AND ((CASE WHEN m.is_postponed THEN m.reschedule_date ELSE m.date END) AT TIME ZONE 'Europe/Rome')::date = ${trainingLocalDate(kickoff)}::date
+      AND ${onlyPublished ? published : sql`true`}
     ORDER BY m.date ASC, m.id ASC
   `);
 
-  return rowsFromDbExecute<CallupConflict>(result);
+  return rowsFromDbExecute<CallupConflict & {opponent:string;date:Date|string;published:boolean}>(result);
+}
+
+function otherCallupLabel(conflict: Awaited<ReturnType<typeof sameDayCallupConflicts>>[number]) {
+  return `${conflict.published?"Convocazione pubblicata":"Convocazione provvisoria"} · ${conflict.requestedByTeamName??"Altra squadra"} vs ${conflict.opponent} · ${new Date(conflict.date).toLocaleString("it-IT",{timeZone:"Europe/Rome"})}`;
 }
 
 async function userCanManageAssignedTeamMatch(userId: number, clubId: number, role: string, teamId: number | null): Promise<boolean> {
@@ -745,10 +767,13 @@ router.get("/matches", requireAuth, async (req, res): Promise<void> => {
     const ids = sectionTeams.map(t => t.id);
     conditions.push((ids.length > 0 ? inArray(matchesTable.teamId, ids) : sql`false`) as any);
   }
-  const matches = await db.select({ match: matchesTable, teamName: teamsTable.name }).from(matchesTable)
+  const matches = await db.select({ match: matchesTable, teamName: teamsTable.name,
+    callupCount:sql<number>`(SELECT count(DISTINCT cu.player_id)::int FROM call_ups cu WHERE cu.match_id=${matchesTable.id}
+      AND coalesce(lower(cu.status),'called') NOT IN ('available','unavailable','availability','absent','declined','not_called'))`,
+  }).from(matchesTable)
     .leftJoin(teamsTable, and(eq(teamsTable.id, matchesTable.teamId), eq(teamsTable.clubId, matchesTable.clubId)))
     .where(and(...conditions)).orderBy(desc(matchesTable.date));
-  const enriched = await Promise.all(matches.map(({ match, teamName }) => enrichMatch(match, teamName)));
+  const enriched = await Promise.all(matches.map(async ({ match, teamName, callupCount }) => ({...await enrichMatch(match,teamName),callupCount})));
   res.json(req.session.role === "secretary" ? enriched.map(({matchPlan, preMatchNotes, postMatchNotes, result, ...schedule})=>schedule) : enriched);
 });
 
@@ -778,7 +803,8 @@ router.post("/match-schedule-import",requireAuth,async(req,res)=>{
           if(row.expectedDate&&old.date.toISOString()!==new Date(row.expectedDate).toISOString())throw Error("Una gara è cambiata: ricarica l’anteprima prima di aggiornarla");
           await tx.update(matchesTable).set(values).where(eq(matchesTable.id,old.id));ids.push(old.id);
         }else{
-          const [duplicate]=await tx.select({id:matchesTable.id}).from(matchesTable).where(and(eq(matchesTable.clubId,clubId),eq(matchesTable.teamId,teamId),eq(matchesTable.date,values.date),eq(matchesTable.opponent,values.opponent),eq(matchesTable.homeAway,values.homeAway)));
+          const [duplicate]=await tx.select({id:matchesTable.id}).from(matchesTable).where(and(eq(matchesTable.clubId,clubId),eq(matchesTable.teamId,teamId),eq(matchesTable.date,values.date),eq(matchesTable.opponent,values.opponent),eq(matchesTable.homeAway,values.homeAway),
+            /^torneo\b/i.test(values.competition??"")?sql`${matchesTable.competition} IS NOT DISTINCT FROM ${values.competition}`:undefined));
           if(duplicate){ids.push(duplicate.id);continue;}
           const [created]=await tx.insert(matchesTable).values({...values,clubId,teamId,seasonId:team.seasonId,notes:publicMatchNotesInput(row.notes)}).returning({id:matchesTable.id});ids.push(created.id);
         }
@@ -1048,6 +1074,13 @@ router.get("/matches/:id/player-event-context", requireAuth, async (req, res): P
   ]);
   const result = new Map<number, {playerId:number; blocked:boolean; notes:string[]}>();
   for (const block of blocks) result.set(block.playerId, { playerId:block.playerId, blocked:true, notes:[`Non convocabile · ${block.team} gioca lo stesso giorno`] });
+  await ensureTournamentDayStorage();
+  const roster = rosterMembers(await db.select().from(playersTable).where(eq(playersTable.clubId,clubId)),[match.teamId]);
+  for(const conflict of await sameDayCallupConflicts(clubId,match,roster.map(player=>player.id))){
+    const item=result.get(conflict.playerId)??{playerId:conflict.playerId,blocked:false,notes:[]};
+    item.notes.push(otherCallupLabel(conflict));
+    result.set(conflict.playerId,item);
+  }
   const related = new Map<number, { teamId:number; playerId:number }[]>();
   for (const item of assignments) {
     const list = related.get(item.playerId) ?? [];
@@ -1514,12 +1547,6 @@ router.post("/matches/:id/callups", requireAuth, async (req, res): Promise<void>
     res.status(409).json({ error: "Giocatore squalificato per questa partita" });
     return;
   }
-  const conflicts = await sameDayCallupConflicts(req.session.clubId!, match, [Number(playerId)]);
-  if (conflicts.length > 0) {
-    const conflict = conflicts[0];
-    res.status(409).json({ error: `Giocatore gia richiesto da ${conflict.requestedByTeamName ?? "un'altra squadra"} nello stesso giorno` });
-    return;
-  }
   const [existing] = await db.select({ id: callUpsTable.id }).from(callUpsTable).where(and(eq(callUpsTable.matchId, matchId), eq(callUpsTable.playerId, Number(playerId))));
   if (existing) {
     res.status(200).json({ id: existing.id, matchId, playerId: Number(playerId), status: status ?? "pending" });
@@ -1658,12 +1685,6 @@ router.put("/matches/:id/plan", requireAuth, async (req, res): Promise<void> => 
     if (validPlayers.some(player => isArchivedPlayer(player)||player.isTest)) {
       res.status(409).json({ error: "Rimuovi dalla convocazione i giocatori ritirati." }); return;
     }
-    const conflicts = await sameDayCallupConflicts(clubId, existingMatch, desiredPlayerIds);
-    if (conflicts.length > 0) {
-      const conflict = conflicts[0];
-      res.status(409).json({ error: `Uno o piu giocatori sono gia richiesti da ${conflict.requestedByTeamName ?? "un'altra squadra"} nello stesso giorno` });
-      return;
-    }
     const suspendedPlayers = await suspendedPlayerIdsForMatch(clubId, existingMatch, desiredPlayerIds);
     if (suspendedPlayers.size > 0) {
       res.status(409).json({ error: "Uno o piu giocatori sono squalificati per questa partita" });
@@ -1780,6 +1801,7 @@ router.get("/matches/:id/tournament-day", requireAuth, async(req,res)=>{
   const selected=record?.playerIds??[...new Set(uniqueCoachCallups(calls.filter(row=>
     !editableGames.length || editableGames.some(game=>game.id===row.matchId))).map(row=>row.playerId))];
   const roster=await dayRoster(day);
+  const conflicts=await sameDayCallupConflicts(clubId,anchor,roster.map(player=>player.id));
   const eligibility=await Promise.all(editableGames.map(activeMatchEligibility));
   const loanBlocks=await matchLoanBlocks(clubId,day.teamId,day.day);
   const unavailable=editableGames.length?sqlRows<{playerId:number}>(await db.execute(sql`
@@ -1798,7 +1820,8 @@ router.get("/matches/:id/tournament-day", requireAuth, async(req,res)=>{
         ...(unavailable.some(row=>row.playerId===player.id)?["Genitore: non disponibile"]:[]),
         ...rule.filter(row=>row.state!=="eligible").flatMap(row=>row.reasons)];
       return {id:player.id,firstName:player.firstName,lastName:player.lastName,jerseyNumber:player.jerseyNumber,
-        blocked:reasons.length>0,reason:[...new Set(reasons)].join(" · ")};
+        blocked:reasons.length>0,reason:[...new Set(reasons)].join(" · "),
+        conflict:conflicts.filter(row=>row.playerId===player.id).map(otherCallupLabel).join(" · ")};
     }),
     games:day.games.map(game=>({id:game.id,date:matchKickoff(game),opponent:game.opponent,location:game.location,homeAway:game.homeAway,
       locked:tournamentGameLocked(game),plan:tournamentGamePlan(game),draft:readTournamentGameDraft(game,capacity),
@@ -1839,11 +1862,15 @@ router.put("/matches/:id/tournament-day",requireAuth,async(req,res)=>{
     const failure=await trainingOnlyCallupFailure(game,ids)??callupRuleFailure(await activeMatchEligibility(game),ids);
     if(failure){res.status(409).json({error:failure});return;}
     if(await parentUnavailableForMatch(game.id,ids)){res.status(409).json({error:"Un genitore ha indicato indisponibilità per questa giornata."});return;}
-    if((await sameDayCallupConflicts(clubId,game,ids,true)).length||(await suspendedPlayerIdsForMatch(clubId,game,ids)).size){
-      res.status(409).json({error:"Un convocato è già impegnato con un’altra squadra o squalificato."});return;
+    if((await suspendedPlayerIdsForMatch(clubId,game,ids)).size){
+      res.status(409).json({error:"Un convocato è squalificato."});return;
     }
   }
   const result=await db.transaction(async tx=>{
+    if(publish){
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"callup-publication:"+clubId+":"+day.day}))`);
+      if((await sameDayCallupConflicts(clubId,anchor,ids,true,tx)).length)return {error:"Un giocatore ha già una convocazione pubblicata per un’altra squadra nello stesso giorno."};
+    }
     for(const gameId of day.games.map(game=>game.id).sort((a,b)=>a-b)) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('match-callups'),${gameId})`);
     const current=await tx.select().from(matchesTable).where(and(eq(matchesTable.clubId,clubId),inArray(matchesTable.id,day.games.map(game=>game.id)))).for("update");
     current.sort((a,b)=>day.games.findIndex(game=>game.id===a.id)-day.games.findIndex(game=>game.id===b.id));
@@ -1930,11 +1957,13 @@ router.post("/matches/:id/callups/publish", requireAuth, async (req, res): Promi
   const eligibility = await activeMatchEligibility(match);
   const failure = callupRuleFailure(eligibility, playerIds);
   if (failure) { res.status(409).json({ error: failure }); return; }
-  await ensureCallupRulesStorage();
+  await ensureTournamentDayStorage();
   const clubId = req.session.clubId!;
   const title = `Convocazione partita ${team?.name ?? ""}`.trim();
   const opponent = `Partita vs ${match.opponent}${team?.name ? ` (${team.name})` : ""}.`;
   const result = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"callup-publication:"+clubId+":"+trainingLocalDate(matchKickoff(match)??match.date)}))`);
+    if((await sameDayCallupConflicts(clubId,match,playerIds,true,tx)).length)return null;
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('match-callups'), ${matchId})`);
     const current = uniqueCoachCallups(await tx.select().from(callUpsTable).where(eq(callUpsTable.matchId, matchId)));
     if (current.length !== playerIds.length || current.some(row => !playerIds.includes(row.playerId))) return null;
@@ -1968,7 +1997,7 @@ router.post("/matches/:id/callups/publish", requireAuth, async (req, res): Promi
       ON CONFLICT (match_id) DO UPDATE SET snapshot = EXCLUDED.snapshot`);
     return { deliveries, names: new Map(players.map(player => [player.id, player.firstName + " " + player.lastName])) };
   });
-  if (!result) { res.status(409).json({ error: "La lista dei convocati è cambiata. Verifica e ripubblica." }); return; }
+  if (!result) { res.status(409).json({ error: "La lista dei convocati è cambiata o contiene un giocatore già convocato per un’altra squadra nello stesso giorno. Verifica e ripubblica." }); return; }
   const deliveredPlayers = new Set<number>();
   await Promise.allSettled(result.deliveries.filter(item => {
     if (deliveredPlayers.has(item.playerId)) return false;

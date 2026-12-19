@@ -12,7 +12,7 @@ import { withApi } from "@/lib/api-base";
 import { useAuth } from "@/hooks/use-auth";
 
 type GameDraft = { matchId:number; duration:number; fractions:number[][]; firstPartMinutes?:number };
-type Player = { id:number; firstName:string; lastName:string; jerseyNumber?:number|null; blocked:boolean; reason:string };
+type Player = { id:number; firstName:string; lastName:string; jerseyNumber?:number|null; blocked:boolean; reason:string; conflict?:string };
 type Game = { id:number; opponent:string; date:string; location:string|null; homeAway:string; locked:boolean; plan:unknown; draft:GameDraft; calledIds:number[] };
 type Day = { key:string;date:string;teamId:number;name:string;capacity:number;editable:boolean;revision:string;
   playerIds:number[];publishedAt:string|null;meetingAt:string|null;meetingPlace:string;roster:Player[];games:Game[] };
@@ -105,7 +105,7 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
         <label className="text-sm">Luogo del ritrovo<Input value={place} disabled={!data.editable||save.isPending} onChange={event=>setPlace(event.target.value)} placeholder="Campo sportivo…"/></label>
       </div>
       <div className="divide-y rounded-lg border px-3">{data.games.map(game=><div key={game.id} className="flex flex-wrap items-center gap-2 py-2 text-sm"><strong className="text-primary tabular-nums">{timeLabel(game.date)}</strong><span className="min-w-0 flex-1 break-words">vs {game.opponent}</span><span className="text-xs text-muted-foreground">{game.location}</span></div>)}</div>
-      <MatchCallupRoster roster={data.roster.filter(player=>data.editable||selected.includes(player.id)).map(player=>({id:player.id,name:player.lastName+" "+player.firstName,called:selected.includes(player.id),disabled:player.blocked,note:player.reason,state:player.blocked?"blocked" as const:"eligible" as const}))}
+      <MatchCallupRoster roster={data.roster.filter(player=>data.editable||selected.includes(player.id)).map(player=>({id:player.id,name:player.lastName+" "+player.firstName,called:selected.includes(player.id),disabled:player.blocked,note:[player.reason,player.conflict].filter(Boolean).join(" · "),highlighted:Boolean(player.conflict),state:player.blocked?"blocked" as const:"eligible" as const}))}
         onCallup={data.editable&&!save.isPending?changePlayer:undefined}/>
     </>:<>
       {data.editable&&<div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="outline" disabled={!selected.length||save.isPending||!draft.length} onClick={suggest}>Calcola schieramenti</Button></div>}

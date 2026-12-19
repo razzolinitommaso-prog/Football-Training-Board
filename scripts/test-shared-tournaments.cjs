@@ -433,6 +433,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       document,
     );
     assert.equal(doc.status, 201);
+    const metadata = await call(`/shared-tournaments/${id}/documents?metadata=1`);
+    assert.equal(metadata.data[0].dataUrl,`/api/shared-tournaments/${id}/documents/${doc.data.id}/content`);
+    assert.equal((await call(`/shared-tournaments/${id}/documents/${doc.data.id}/content`)).data.dataUrl,document.dataUrl);
+    assert.equal((await call(`/shared-tournaments/${id}/documents/${doc.data.id}/content`,"GET",null,{"x-club":"2"})).status,403);
     for (const role of ["technical_director","sporting_director"]) {
       const headers = {"x-role":role,"x-section":"settore_giovanile"};
       const sharedDoc=await call(`/shared-tournaments/${id}/documents`,"POST",document,headers);
@@ -441,6 +445,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       const legacyDoc={teamId:11,competition:"Torneo test direzione "+role,fileName:document.name,fileType:"application/pdf",fileSize:16,dataUrl:document.dataUrl};
       const uploaded=await call("/tournament-documents","POST",legacyDoc,headers);
       assert.equal(uploaded.status,201,JSON.stringify(uploaded.data));
+      const legacyMetadata=await call("/tournament-documents?teamId=11&metadata=1","GET",undefined,headers);
+      assert.equal(legacyMetadata.data.documents.find(item=>item.id===uploaded.data.id).dataUrl,`/api/tournament-documents/${uploaded.data.id}/content`);
+      assert.equal((await call(`/tournament-documents/${uploaded.data.id}/content`,"GET",undefined,headers)).data.dataUrl,document.dataUrl);
       assert.equal((await call(`/tournament-documents/${uploaded.data.id}`,"PATCH",{fileName:"programma aggiornato.pdf"},headers)).status,200);
       assert.equal((await call("/tournament-documents/state","PUT",{teamId:11,competition:legacyDoc.competition,program},headers)).status,200);
       assert.equal((await call("/tournament-documents","POST",legacyDoc,{...headers,"x-club":"2"})).status,403);

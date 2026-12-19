@@ -939,8 +939,6 @@ router.get(["/players", "/players/unavailable-alerts"], requireAuth, async (req,
     if (!conflict) return row;
     return {
       ...row,
-      available: false,
-      unavailabilityReason: "requested_by_other_team",
       requestedByTeamId: conflict.requestedByTeamId,
       requestedByTeamName: conflict.requestedByTeamName,
       requestedMatchId: conflict.requestedMatchId,

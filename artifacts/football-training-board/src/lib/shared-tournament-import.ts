@@ -49,6 +49,7 @@ export function mergeSharedTournamentImport(parsed:MatchPdfImportResult, existin
     const next:SharedProgramImportEntry={
       ...previous,id:previous?.id??crypto.randomUUID(),date,homeTeam:entry.homeTeam,awayTeam:entry.awayTeam,
       phase:entry.phase??"Gironi",group:entry.group??"",ownSide:parsed.selectedTournamentSociety ? recognized?.homeAway??"none" : previous?.ownSide??("kind" in entry && entry.kind==="fixture_placeholder"?"none":recognized?.homeAway??"none"),
+      ...("field" in entry&&typeof entry.field==="string"?{field:entry.field}:{}),
       tournamentPhaseId:previous?.tournamentPhaseId??(compatible.length===1?compatible[0].id:undefined),
       ...("finalsPolicy" in entry&&entry.finalsPolicy==="program-only"?{finalsPolicy:"program-only" as const}:{}),
     };

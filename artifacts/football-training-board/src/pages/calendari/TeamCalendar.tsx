@@ -64,7 +64,7 @@ import { releaseExport, type DownloadArtifact } from "@/lib/export-download";
 import { useGetMyClub } from "@workspace/api-client-react";
 import { analyseMatchReport, matchReportPlayerIds, matchReportSchema, matchReportScore, matchReportScoreError, type MatchReport } from "@workspace/api-zod";
 import { MatchReportEditor, MatchReportLineups, MatchReportReviewSummary, MatchReportSummary, type ReportPlayer } from "./MatchReportEditor";
-import { findImportDuplicateConflicts, getDuplicateMatchIdsToRemove } from "@/lib/match-import-conflicts";
+import { findImportDuplicateConflicts, getDuplicateMatchIdsToRemove, matchImportFingerprint } from "@/lib/match-import-conflicts";
 import {
   EMPTY_SCHEDULE_FILTER,
   scheduleTimeFilterActive,
@@ -126,6 +126,7 @@ import {
 
 interface Match {
   id: number;
+  callupCount?:number;
   opponent: string;
   date: string;
   competition?: string | null;
@@ -1907,7 +1908,8 @@ function MatchCard({
     () => (isFriendlyMatch && autoReserveRuleEnabled ? nextFriendlyFormat(matchFormat) : null),
     [isFriendlyMatch, autoReserveRuleEnabled, matchFormat],
   );
-  const { players: matchAwareTeamPlayers = [], isLoading: matchRosterLoading } = useTeamPlayers(match.teamId ?? null, match.id);
+  const loadMatchDetails = Boolean(workspace || detailsOpen || planOpen);
+  const { players: matchAwareTeamPlayers = [], isLoading: matchRosterLoading } = useTeamPlayers(loadMatchDetails ? match.teamId ?? null : null, match.id);
   const rosterForMatch = matchAwareTeamPlayers.length > 0 ? matchAwareTeamPlayers : teamPlayers;
   const sortedTeamPlayers = useMemo(() => {
     return [...rosterForMatch].sort(comparePlayersByRole);
@@ -1915,7 +1917,7 @@ function MatchCard({
   const { data: callupRows = EMPTY_CALLUPS, isSuccess: callupsLoaded, error: callupError, refetch: refetchCallups } = useQuery<MatchCallUp[]>({
     queryKey: ["/api/matches", match.id, "callups", "with-parent-availability"],
     queryFn: () => apiFetch(`/api/matches/${match.id}/callups?includeParentAvailability=1`),
-    enabled: canViewMatchPlan,
+    enabled: canViewMatchPlan && loadMatchDetails,
   });
   const callups = useMemo(() => callupRows.filter(row =>
     !["available", "unavailable", "availability", "absent", "declined", "not_called"].includes(String(row.status ?? "").toLowerCase())), [callupRows]);
@@ -2818,10 +2820,10 @@ function MatchCard({
   const eligibility = useQuery<import("@/components/dashboard/CallupRulesCard").Eligibility | null>({
     queryKey: ["/api/matches", match.id, "callup-eligibility", callupViewer.user?.id, callupViewer.role, callupViewer.section],
     queryFn: () => apiFetch("/api/matches/" + match.id + "/callup-eligibility"),
-    enabled: canManageMatchPlan,
+    enabled: canManageMatchPlan && loadMatchDetails,
     refetchOnMount: "always",
   });
-  const eventContext = useMatchPlayerEventContext(match.id, canManageMatchPlan);
+  const eventContext = useMatchPlayerEventContext(match.id, canManageMatchPlan && loadMatchDetails);
   const eventContextByPlayer = new Map((Array.isArray(eventContext.data) ? eventContext.data : []).map(row => [row.playerId, row]));
   const eligibilityByPlayer = new Map(eligibility.data?.rows.map(row => [row.id, row]));
   const callupRoster = sortedTeamPlayers.map(p => {
@@ -4089,7 +4091,7 @@ function MatchCard({
         <CompactMatchHeading preparationStatus={logisticsOnly?undefined:preparation} nextMatch={nextMatch} date={match.date} home={homeLabel} away={awayLabel} result={match.result}
           selection={bulkSelectEnabled && onBulkToggle ? <Checkbox checked={!!bulkSelected} onCheckedChange={()=>onBulkToggle()} aria-label="Seleziona partita per azioni di gruppo"/> : undefined}
           metadata={<><span className="match-location-tag rounded border bg-muted/30">{isHome ? "Casa" : "Trasferta"}</span>{match.competition&&<span><Trophy/>{match.competition}</span>}{match.location&&<span><MapPin/>{match.location}</span>}{match.isPostponed&&<span className="text-amber-700 dark:text-amber-400"><AlertTriangle/>Rinviata · {match.rescheduleTbd ? "recupero da concordare" : match.rescheduleDate ? format(new Date(match.rescheduleDate),"d MMM yyyy · HH:mm",{locale:itLocale}) : "data recupero non definita"}</span>}{isRecoveryView&&<span className="text-emerald-700 dark:text-emerald-400"><RotateCcw/>Recupero{match.__originalDate ? " del " + format(new Date(match.__originalDate),"d MMM yyyy",{locale:itLocale}) : ""}</span>}{!isPast&&!match.isPostponed&&<span className="text-primary"><Clock/>In programma</span>}</>}
-          indicators={logisticsOnly?undefined:onOpenMatch ? (canViewMatchPlan && callupsLoaded ? <span><ListChecks/>{selectedPlayerIds.size} convocati</span> : undefined) : <>{canViewMatchPlan&&<span><ListChecks/>Convocati: {callupsLoaded ? selectedPlayerIds.size : "…"}</span>}{(canEditPreNotes||match.preMatchNotes)&&<span><ClipboardList/>Pre: {match.preMatchNotes ? "presenti" : "—"}</span>}{(canEditPostNotes||isPast||hasPostNotes)&&<span><FileText/>Post: {hasPostNotes ? "presenti" : "—"}{postView.attachments.length>0 ? " · " + postView.attachments.length + " allegati" : ""}</span>}{canViewMatchPlan&&!canManageMatchPlan&&<span className="ml-auto rounded border px-1.5 py-0.5 text-[10px]">Solo lettura piano</span>}</>}
+          indicators={logisticsOnly?undefined:onOpenMatch ? (canViewMatchPlan && (callupsLoaded || match.callupCount!==undefined) ? <span><ListChecks/>{callupsLoaded?selectedPlayerIds.size:match.callupCount} convocati</span> : undefined) : <>{canViewMatchPlan&&<span><ListChecks/>Convocati: {callupsLoaded ? selectedPlayerIds.size : match.callupCount??"…"}</span>}{(canEditPreNotes||match.preMatchNotes)&&<span><ClipboardList/>Pre: {match.preMatchNotes ? "presenti" : "—"}</span>}{(canEditPostNotes||isPast||hasPostNotes)&&<span><FileText/>Post: {hasPostNotes ? "presenti" : "—"}{postView.attachments.length>0 ? " · " + postView.attachments.length + " allegati" : ""}</span>}{canViewMatchPlan&&!canManageMatchPlan&&<span className="ml-auto rounded border px-1.5 py-0.5 text-[10px]">Solo lettura piano</span>}</>}
           actions={<><Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 px-2 text-xs" aria-label={logisticsOnly?"Modifica programma":onOpenMatch ? "Apri partita" : detailsOpen ? "Chiudi scheda partita" : "Apri scheda partita"} onClick={logisticsOnly?()=>{setDetailsOpen(true);setEditingSchedule(true);}:onOpenMatch ?? (()=>{setDetailsOpen(!detailsOpen);if(!detailsOpen&&canManageMatchPlan)setPlanOpen(true);})}><Eye className="h-3.5 w-3.5"/><span className={onOpenMatch ? "whitespace-nowrap" : "match-open-label"}>{logisticsOnly?"Modifica programma":onOpenMatch ? "Apri partita" : detailsOpen ? "Chiudi scheda" : "Apri scheda"}</span></Button>
           {cardActions && <Popover open={actionsOpen} onOpenChange={setActionsOpen}><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Azioni partita"><MoreHorizontal className="h-4 w-4"/></Button></PopoverTrigger><PopoverContent align="end" className="w-56 space-y-1 p-2">
             {canEditSchedule&&<Button type="button" variant="ghost" className="h-8 w-full justify-start text-xs" onClick={()=>{setDetailsOpen(true);setEditingSchedule(true);setActionsOpen(false);}}><Pencil className="mr-2 h-3.5 w-3.5"/>Modifica data e luogo</Button>}
@@ -5413,13 +5415,22 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     mutationFn: async (input: { rows: MatchImportRow[]; replaceConflictIds?: number[] }) => {
       if (!teamId) throw new Error("Squadra non valida");
       const { rows, replaceConflictIds } = input;
-      if (replaceConflictIds?.length) {
+      const tournamentImport=pdfImportModeRef.current==="tournament";
+      if (!tournamentImport && replaceConflictIds?.length) {
         for (const id of replaceConflictIds) {
           await apiFetch(`/api/matches/${id}`, { method: "DELETE" });
         }
       }
       let ok = 0;
-      for (const m of rows) {
+      if(tournamentImport){
+        const scheduled=rows.map(m=>{
+          const previous=matches.find(item=>replaceConflictIds?.includes(item.id)&&item.competition===m.competition&&matchImportFingerprint(item)===matchImportFingerprint(m));
+          return {...m,notes:cleanImageTournamentImportNotes(stripTournamentFallbackFixtureNotes(m.notes))??undefined,
+            ...(previous?{updateId:previous.id,expectedDate:previous.date}:{})};
+        });
+        await apiFetch("/api/match-schedule-import",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),teamId,rows:scheduled})});
+        ok=scheduled.length;
+      }else for (const m of rows) {
         await apiFetch("/api/matches", {
           method: "POST",
           body: JSON.stringify({
@@ -5531,11 +5542,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         ...defaultManualTournamentForm(),
         groups: input.groups,
       });
-      const completedMatches = completeTournamentRoundRobinMatches({
-        groups: input.groups,
-        matches: input.matches,
-        startDate: input.startDate,
-      });
+      const completedMatches = input.matches;
       const qualifying = completedMatches
         .map((row, index): TournamentProgramEntry | null => {
           const homeTeam = row.homeTeam.trim();
@@ -5775,7 +5782,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
       if (!manualTournamentForm.startDate) throw new Error("Inserisci la data iniziale del torneo");
       const groups = manualTournamentGroupsForSave(manualTournamentForm);
       if (groups.length === 0) throw new Error("Inserisci almeno un girone o un elenco squadre");
-      const completedMatches = completeTournamentRoundRobinMatches(manualTournamentForm);
+      const completedMatches = manualTournamentForm.matches;
       const qualifying = completedMatches
         .map((row, index): TournamentProgramEntry | null => {
           const homeTeam = row.homeTeam.trim();
@@ -5950,7 +5957,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
   const { data: tournamentDocsResponse } = useQuery<{ documents: TournamentDocumentApi[]; states?: TournamentStateApi[] }>({
     queryKey: ["/api/tournament-documents", teamId],
-    queryFn: () => apiFetch(`/api/tournament-documents?teamId=${teamId}`),
+    queryFn: () => apiFetch(`/api/tournament-documents?teamId=${teamId}&metadata=1`),
     enabled: !!teamId && phaseTab === "tornei",
   });
   const tournamentDocsLoaded = Boolean(tournamentDocsResponse);
@@ -6413,10 +6420,13 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     }
     if (phaseTab === "campionato") return { items: buildMatchTimelineItems(campionatoFiltered), rawCount: campionato.length };
     if (phaseTab === "primaverile") return { items: buildMatchTimelineItems(primaverileFiltered), rawCount: primaverile.length };
-    if (phaseTab === "tornei") return { items: buildMatchTimelineItems(torneiFiltered), rawCount: tornei.length };
+    if (phaseTab === "tornei") {
+      const rows=selectedSharedTournamentId?torneiFiltered:torneiFiltered.filter(match=>!match.notes?.includes("[FTB_SHARED_TOURNAMENT:"));
+      return {items:buildMatchTimelineItems(rows),rawCount:rows.length};
+    }
     if (phaseTab === "amichevoli") return { items: buildMatchTimelineItems(amichevoliFiltered), rawCount: amichevoli.length };
     return { items: buildMatchTimelineItems(autunnaleFiltered), rawCount: autunnale.length };
-  }, [phaseTab, championshipLegs, team?.name, listFilterOpts, campionatoFiltered, autunnaleFiltered, primaverileFiltered, torneiFiltered, amichevoliFiltered, campionato.length, autunnale.length, primaverile.length, tornei.length, amichevoli.length]);
+  }, [phaseTab, championshipLegs, team?.name, listFilterOpts, campionatoFiltered, autunnaleFiltered, primaverileFiltered, torneiFiltered, amichevoliFiltered, campionato.length, autunnale.length, primaverile.length, tornei.length, amichevoli.length, selectedSharedTournamentId]);
 
   const orderedPhaseItems = upcomingFirst(activePhase.items);
   const upcomingPhaseItems = orderedPhaseItems.filter(item => isUpcomingMatch(item));
@@ -6460,6 +6470,48 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
   };
 
 
+  const renderTournamentResults = (group: TournamentCardGroup) => (<details key={group.competition} className="rounded-xl border bg-card p-3">
+              <DisclosureSummary className="text-sm font-medium">{selectedSharedTournamentId ? "Risultati e classifica del torneo" : group.competition}</DisclosureSummary>
+              {Array.from(new Map(group.matches.map(game => {
+                const actual = matches.find(item => item.id === game.id);
+                const date = new Date(actual?.isPostponed && actual.rescheduleDate ? actual.rescheduleDate : game.date);
+                const day = date.toLocaleDateString("it-IT", { timeZone:"Europe/Rome" });
+                return [day, game.id] as const;
+              })).entries()).map(([day, id]) => (
+                <button key={day} type="button" className="mt-2 mr-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted"
+                  onClick={() => {
+                    const params = new URLSearchParams(search);
+                    params.set("openMatchId",String(id)); params.set("phase","tornei"); params.set("matchView","convocati");
+                    params.delete("matchTimeline");
+                    setLocation(calendarPath+"?"+params);
+                  }}>Convocazione giornata · {day}</button>
+              ))}
+              <div className="mt-3"><TournamentGroupedCards
+              groups={[group]}
+              clubLabel={clubLabel}
+              programSelection={tournamentProgramSelection}
+              onProgramChange={(competition, value) =>
+                setTournamentProgramSelection((prev) => ({ ...prev, [competition]: value }))
+              }
+              canUploadDocuments={canImportExport && !group.matches.some(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))}
+              canManageTournament={canManageTournament && !group.matches.some(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))}
+              canEditTournamentScores={canEditTournamentScores}
+              attachmentsByCompetition={tournamentAttachmentsByCompetition}
+              programsByCompetition={tournamentProgramsByCompetition}
+              scoresByCompetition={tournamentScoresByCompetition}
+              pointsRulesByCompetition={tournamentPointsRulesByCompetition}
+              finalsRulesByCompetition={tournamentFinalsRulesByCompetition}
+              onEditTournament={openTournamentEdit}
+              onDeleteTournament={deleteTournament}
+              onLocalDocumentSelected={appendLocalTournamentDocument}
+              onDocumentRename={renameTournamentDocument}
+              onTournamentScoreChange={updateTournamentProgramScore}
+              onTournamentPointsRuleChange={updateTournamentPointsRule}
+              onTournamentFinalsRuleChange={updateTournamentFinalsRule}
+              onTournamentProgramEntryChange={updateTournamentProgramEntry}
+              onTournamentProgramGroupsChange={updateTournamentProgramGroups}
+              /></div>
+            </details>);
   if (!teamId) return <div className="p-6 text-muted-foreground">Squadra non trovata.</div>;
   if (detailMatchId) {
     const match = matches.find(item => item.id === detailMatchId && item.teamId === teamId);
@@ -6782,55 +6834,18 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
           {!(phaseTab === "tornei" && selectedSharedTournamentId) && renderPhaseImportToolbar(activePhase.items)}
 
-          {phaseTab === "tornei" && teamId && <SharedTournamentHub key={teamId} teamId={teamId} teams={teams} canManage={canManageTournament} open={createSharedTournamentOpen} onOpenChange={setCreateSharedTournamentOpen} />}
+          {phaseTab === "tornei" && teamId && <SharedTournamentHub key={teamId} teamId={teamId} teams={teams} canManage={canManageTournament} open={createSharedTournamentOpen} onOpenChange={setCreateSharedTournamentOpen}
+            resultsPanel={selectedSharedTournamentId ? <div className="space-y-2">{tournamentGroups.map(renderTournamentResults)}</div> : undefined}
+            callupsPanel={selectedSharedTournamentId && canViewMatchPlan ? <div className="space-y-3">
+              {Array.from(new Map(torneiFiltered.map(game=>[new Date(game.isPostponed&&game.rescheduleDate?game.rescheduleDate:game.date).toLocaleDateString("sv-SE",{timeZone:"Europe/Rome"}),game.id])).entries()).sort(([a],[b])=>a.localeCompare(b)).map(([day,id])=><details key={day} className="rounded-lg border p-3">
+                <DisclosureSummary>Convocazione · {day.split("-").reverse().join("/")}</DisclosureSummary>
+                <Button className="mt-2" size="sm" onClick={()=>{const params=new URLSearchParams(search);params.set("openMatchId",String(id));params.set("phase","tornei");params.set("matchView","convocati");params.delete("matchTimeline");setLocation(calendarPath+"?"+params);}}>Apri convocazione e schieramenti</Button>
+              </details>)}
+            </div> : undefined} />}
 
-          {phaseTab === "tornei" && team && tournamentGroups.filter(group => selectedSharedTournamentId ||
-            !group.matches.every(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))).map(group => (
-            <details key={group.competition} className="rounded-xl border bg-card p-3">
-              <DisclosureSummary className="text-sm font-medium">{selectedSharedTournamentId ? "Risultati e classifica del torneo" : group.competition}</DisclosureSummary>
-              {Array.from(new Map(group.matches.map(game => {
-                const actual = matches.find(item => item.id === game.id);
-                const date = new Date(actual?.isPostponed && actual.rescheduleDate ? actual.rescheduleDate : game.date);
-                const day = date.toLocaleDateString("it-IT", { timeZone:"Europe/Rome" });
-                return [day, game.id] as const;
-              })).entries()).map(([day, id]) => (
-                <button key={day} type="button" className="mt-2 mr-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted"
-                  onClick={() => {
-                    const params = new URLSearchParams(search);
-                    params.set("openMatchId",String(id)); params.set("phase","tornei"); params.set("matchView","convocati");
-                    params.delete("matchTimeline");
-                    setLocation(calendarPath+"?"+params);
-                  }}>Convocazione giornata · {day}</button>
-              ))}
-              <div className="mt-3"><TournamentGroupedCards
-              groups={[group]}
-              clubLabel={clubLabel}
-              programSelection={tournamentProgramSelection}
-              onProgramChange={(competition, value) =>
-                setTournamentProgramSelection((prev) => ({ ...prev, [competition]: value }))
-              }
-              canUploadDocuments={canImportExport && !group.matches.some(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))}
-              canManageTournament={canManageTournament && !group.matches.some(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))}
-              canEditTournamentScores={canEditTournamentScores}
-              attachmentsByCompetition={tournamentAttachmentsByCompetition}
-              programsByCompetition={tournamentProgramsByCompetition}
-              scoresByCompetition={tournamentScoresByCompetition}
-              pointsRulesByCompetition={tournamentPointsRulesByCompetition}
-              finalsRulesByCompetition={tournamentFinalsRulesByCompetition}
-              onEditTournament={openTournamentEdit}
-              onDeleteTournament={deleteTournament}
-              onLocalDocumentSelected={appendLocalTournamentDocument}
-              onDocumentRename={renameTournamentDocument}
-              onTournamentScoreChange={updateTournamentProgramScore}
-              onTournamentPointsRuleChange={updateTournamentPointsRule}
-              onTournamentFinalsRuleChange={updateTournamentFinalsRule}
-              onTournamentProgramEntryChange={updateTournamentProgramEntry}
-              onTournamentProgramGroupsChange={updateTournamentProgramGroups}
-              /></div>
-            </details>
-          ))}
-
-          <MatchListContainer className={phaseTab === "tornei" ? "space-y-3 rounded-xl border bg-card p-3" : "space-y-3"}>
+          {phaseTab === "tornei" && !selectedSharedTournamentId && team && tournamentGroups.filter(group =>
+            !group.matches.every(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))).map(renderTournamentResults)}
+          {!(phaseTab === "tornei" && selectedSharedTournamentId) && <MatchListContainer className={phaseTab === "tornei" ? "space-y-3 rounded-xl border bg-card p-3" : "space-y-3"}>
           {phaseTab === "tornei" && <DisclosureSummary className="text-sm font-medium">Elenco partite · {activePhase.rawCount}</DisclosureSummary>}
           {phaseTab === "tornei" && !!selectedSharedTournamentId && renderPhaseImportToolbar(activePhase.items)}
           {team && teamId && (
@@ -7000,7 +7015,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
               <div className="mt-3 space-y-3">{historicalPhaseItems.map(renderPhaseMatch)}</div>
             </details>}
           </>}
-          </MatchListContainer>
+          </MatchListContainer>}
         </div>
       )}
       </div>

@@ -104,3 +104,13 @@ Un piano o una formazione salvati in precedenza non bloccano la convocazione del
 ### Permessi sui programmi e allegati
 
 Il Direttore Tecnico e il Direttore Sportivo possono compilare e importare i programmi dei tornei, modificare informazioni comuni e caricare o rinominare documenti, sia per i tornei condivisi sia per le schede torneo precedenti. L'accesso è limitato alla propria società e vale per tutti i suoi settori. Anche il salvataggio dei dati del programma precedente è consentito a entrambe le direzioni.
+
+### Gestione compatta, importazioni e allegati
+
+Il salvataggio dei programmi manuali conserva le gare presenti; il completamento del girone avviene solo attraverso Genera mancanti. L'importazione delle gare di torneo usa l'operazione atomica e riutilizza le partite identificate, evitando duplicazioni da tentativi ripetuti. All'avvio del servizio viene effettuata una riparazione per tutte le società: vengono archiviate e rimosse solo gare duplicate riconosciute dal generatore precedente, senza risultati, convocazioni, referti, richieste o altri collegamenti protetti. L'originale e i dati della gara rimossa restano nella tabella tournament_fixture_repair_archive. Le corrispondenze ambigue sono lasciate in archivio operativo per verifica.
+
+Il torneo condiviso offre sezioni distinte per programma, campi, convocazioni, risultati e informazioni comuni, con scelta dell'annata, filtro della giornata e delle gare della società. L'elenco generale non ripete le gare dei tornei condivisi. Gli allegati sono elencati con i loro metadati e scaricati tramite una richiesta autenticata al momento dell'apertura. Le schede partita chiuse non avviano le richieste individuali della rosa, delle convocazioni e della regola convocabilità.
+
+### Convocazioni provvisorie contemporanee
+
+Il salvataggio di una bozza è consentito anche quando il giocatore figura in un'altra convocazione, per permettere al mister di valutare la scelta. L'altra annata, avversario, data e stato della convocazione vengono mostrati come avviso. La pubblicazione controlla le convocazioni già pubblicate delle altre annate nello stesso giorno e usa un blocco transazionale per evitare doppie pubblicazioni concorrenti. Restano valide le indisponibilità e le richieste giocatore approvate da DT o DS.

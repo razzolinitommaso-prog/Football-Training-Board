@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 
-module.exports = async ({ pg, base, call }) => {
+module.exports = async ({ pg, base, call, routes }) => {
   const request = "/player-event-requests";
   const primary = { "x-role": "coach", "x-user": "1" };
   const supplemental = { "x-role": "coach", "x-user": "2" };
@@ -110,5 +110,39 @@ module.exports = async ({ pg, base, call }) => {
   await pg.exec("UPDATE matches SET result='1-0' WHERE id=9202");
   const completed=await call("/matches/9202/tournament-day",primary);
   assert.equal(completed.data.editable,false);
+  const conflictDay=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
+  await pg.exec("INSERT INTO team_staff_assignments(id,team_id,user_id,club_id,role) VALUES(9912,12,2,1,'coach') ON CONFLICT DO NOTHING");
+  await pg.exec(`INSERT INTO matches(id,club_id,team_id,opponent,date,competition) VALUES
+    (9301,1,11,'Avversario A','${conflictDay}T10:00:00Z','Amichevole'),
+    (9302,1,12,'Avversario B','${conflictDay}T14:00:00Z','Amichevole')`);
+  const draftA=await send("/matches/9301/callups","POST",primary,{playerId:101,status:"called"});
+  assert.equal(draftA.status,201,draftA.text);
+  const draftB=await send("/matches/9302/callups","POST",supplemental,{playerId:101,status:"called"});
+  assert.equal(draftB.status,201,draftB.text);
+  const conflictContext=await call("/matches/9301/player-event-context",primary);
+  assert.ok(conflictContext.data.find(row=>row.playerId===101)?.notes.some(note=>note.includes("Convocazione provvisoria")));
+  const publishedA=await send("/matches/9301/callups/publish","POST",primary,{convocationAt:conflictDay+"T09:00:00Z",convocationPlace:"Campo A"});
+  assert.equal(publishedA.status,200,publishedA.text);
+  const publishedB=await send("/matches/9302/callups/publish","POST",supplemental,{convocationAt:conflictDay+"T13:00:00Z",convocationPlace:"Campo B"});
+  assert.equal(publishedB.status,409,publishedB.text);
+  const competition="Torneo riparazione";
+  const original={id:"imported-1",date:conflictDay+"T10:00:00Z",homeTeam:"A",awayTeam:"B"};
+  const duplicate={...original,id:"auto-match-123-0",date:conflictDay+"T17:00:00Z"};
+  const protectedDuplicate={...original,id:"auto-match-123-1",date:conflictDay+"T17:15:00Z"};
+  await pg.query("INSERT INTO tournament_states(club_id,team_id,competition,normalized_competition,program) VALUES(1,11,$1,'torneo-riparazione',$2::jsonb)",[competition,JSON.stringify([original,duplicate,protectedDuplicate])]);
+  await pg.query("INSERT INTO matches(id,club_id,team_id,opponent,date,competition,result) VALUES(9401,1,11,'A - B',$1,$4,NULL),(9402,1,11,'A - B',$2,$4,NULL),(9403,1,11,'A - B',$3,$4,'1-0')",[original.date,duplicate.date,protectedDuplicate.date,competition]);
+  assert.equal(await routes.repairGeneratedTournamentFixtures(),1);
+  assert.deepEqual((await pg.query("SELECT id FROM matches WHERE id BETWEEN 9401 AND 9403 ORDER BY id")).rows,[{id:9401},{id:9403}]);
+  assert.equal((await pg.query("SELECT match_id FROM tournament_fixture_repair_archive WHERE match_id=9402")).rows.length,1);
+  assert.equal(await routes.repairGeneratedTournamentFixtures(),0);
+  const teams=Array.from({length:8},(_,index)=>"Società "+index);
+  const roundRobin=[];
+  const localTime=minutes=>new Date(Date.parse("2026-12-19T00:00:00+01:00")+(minutes%1440)*60000).toISOString();
+  for(let i=0;i<teams.length;i++)for(let j=i+1;j<teams.length;j++){
+    roundRobin.push({id:"imported-"+roundRobin.length,date:localTime(900+Math.floor(roundRobin.length/4)*15),homeTeam:teams[i],awayTeam:teams[j]});
+  }
+  const generatedRows=Array.from({length:56},(_,i)=>({...roundRobin[i%28],id:"manual-gironi-123-"+i,date:localTime(600+(28+i)*15)}));
+  assert.equal(routes.generatedDuplicateEntries([...roundRobin,...generatedRows]).length,56);
+  assert.equal(routes.generatedDuplicateEntries(roundRobin).length,0);
   console.log("Player event requests: permissions, approvals, same-day match, and protected attendance passed");
 };

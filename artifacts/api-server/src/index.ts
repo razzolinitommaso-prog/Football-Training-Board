@@ -23,4 +23,8 @@ startWebPushDelivery();
 
 app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
+  void import("./lib/repair-generated-tournament-fixtures")
+    .then(({repairGeneratedTournamentFixtures})=>repairGeneratedTournamentFixtures())
+    .then(count=>console.log("[tournament repair] archived generated duplicates:",count))
+    .catch(error=>console.error("[tournament repair] failed:",error instanceof Error?error.message:String(error)));
 });
