@@ -56,12 +56,10 @@ export function tournamentGamePlan(match: Match): Record<string, any> {
 
 export function tournamentGameLocked(match: Match) {
   const plan = tournamentGamePlan(match);
-  const kickoff = matchKickoff(match);
-  return Boolean(plan.postMatchReport || plan.postMatchConfirmation || match.result?.trim() ||
-    (kickoff && kickoff.getTime() <= Date.now()));
+  return Boolean(plan.tournamentLineupClosed || plan.postMatchReport || plan.postMatchConfirmation || match.result?.trim());
 }
 
-export type TournamentGameDraft = { matchId: number; duration: number; fractions: number[][]; firstPartMinutes?: number };
+export type TournamentGameDraft = { matchId: number; duration: number; fractions: number[][]; firstPartMinutes?: number; closeLineup?: boolean };
 
 export function readTournamentGameDraft(match: Match, capacity: number): TournamentGameDraft {
   const plan = tournamentGamePlan(match);
@@ -97,6 +95,7 @@ export function validTournamentGameDraft(value: unknown, playerIds: number[], ca
   const game = value as TournamentGameDraft;
   if (!game || !Number.isSafeInteger(game.matchId) || !Number.isFinite(game.duration) || game.duration < 1 || game.duration > 180 ||
       !Array.isArray(game.fractions) || game.fractions.length < 1 || game.fractions.length > Math.min(20,Math.floor(game.duration*4))) return false;
+  if (game.closeLineup !== undefined && typeof game.closeLineup !== "boolean") return false;
   if (game.firstPartMinutes !== undefined && (game.fractions.length !== 2 || !Number.isFinite(game.firstPartMinutes) || game.firstPartMinutes < .25 || game.firstPartMinutes > game.duration-.25)) return false;
   return game.fractions.every(ids => Array.isArray(ids) && ids.length <= capacity && new Set(ids).size === ids.length &&
     ids.every(id => Number.isSafeInteger(id) && playerIds.includes(id)));
@@ -119,6 +118,7 @@ export function buildTournamentGamePlan(match: Match, game: TournamentGameDraft,
   };
   const { lineupSolutions, activeSolutionId, fourthPeriodDraft, ...rest } = old;
   return { ...rest, fourthTime:false, tournamentDay:{key:meeting.key,date:meeting.day}, tournamentDaySinglePeriod:true,
+    tournamentLineupClosed:game.closeLineup===true,
     ...(!old.tournamentDaySinglePeriod && old.periods?.length ? {previousTournamentPlan:{
       periods:old.periods,lineupSolutions,activeSolutionId,fourthPeriodDraft,fourthTime:old.fourthTime
     }} : {}),

@@ -12,6 +12,7 @@ export type StoredTournamentAttachment = {
 };
 
 export type TournamentProgramEntry = {
+  ownSide?: "home" | "away" | "none";
   tournamentPhaseId?: string;
   finalsPolicy?: "program-only";
   id: string;

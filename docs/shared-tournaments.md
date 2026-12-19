@@ -99,7 +99,7 @@ Ogni data del torneo ha una convocazione unica, con elenco convocati, luogo e or
 
 ### Modifiche prima della disputa
 
-Un piano o una formazione salvati in precedenza non bloccano la convocazione della giornata. Le gare non ancora iniziate restano modificabili. I precedenti schieramenti vengono recuperati come frazioni e il piano originale viene conservato al primo salvataggio nel nuovo formato. Se durante un torneo una gara è già iniziata o ha un risultato o un resoconto, restano intatti i suoi convocati e il piano registrato. È possibile aggiornare le gare rimanenti e i minutaggi della giornata continuano a includere le gare già disputate.
+Un piano o una formazione salvati in precedenza non bloccano la convocazione della giornata. Il mister può chiudere ogni schieramento tramite la relativa opzione al salvataggio. L’orario programmato non chiude automaticamente uno schieramento. I precedenti schieramenti vengono recuperati come frazioni e il piano originale viene conservato al primo salvataggio nel nuovo formato. Se lo schieramento è stato chiuso oppure la gara ha un risultato o un resoconto, restano intatti i suoi convocati e il piano registrato. Lo schieramento resta apribile in sola lettura con titolari, riserve, frazioni, minuti previsti ed effettivi. È possibile aggiornare le gare rimanenti e i minutaggi della giornata continuano a includere le gare già disputate.
 
 ### Permessi sui programmi e allegati
 
@@ -107,10 +107,12 @@ Il Direttore Tecnico e il Direttore Sportivo possono compilare e importare i pro
 
 ### Gestione compatta, importazioni e allegati
 
-Il salvataggio dei programmi manuali conserva le gare presenti; il completamento del girone avviene solo attraverso Genera mancanti. L'importazione delle gare di torneo usa l'operazione atomica e riutilizza le partite identificate, evitando duplicazioni da tentativi ripetuti. All'avvio del servizio viene effettuata una riparazione per tutte le società: vengono archiviate e rimosse solo gare duplicate riconosciute dal generatore precedente, senza risultati, convocazioni, referti, richieste o altri collegamenti protetti. L'originale e i dati della gara rimossa restano nella tabella tournament_fixture_repair_archive. Le corrispondenze ambigue sono lasciate in archivio operativo per verifica.
+Il salvataggio dei programmi manuali conserva le gare presenti; il completamento del girone avviene solo attraverso Genera mancanti. L'importazione delle gare di torneo usa l'operazione atomica e riutilizza le partite identificate, evitando duplicazioni da tentativi ripetuti. All'avvio del servizio viene effettuata una riparazione per tutte le società: vengono archiviate e rimosse solo gare duplicate riconosciute dal generatore precedente, senza risultati, referti, richieste o altri collegamenti protetti. Per duplicati accertati vengono conservati nell’archivio anche i dati delle convocazioni e delle pubblicazioni. L'originale e i dati della gara rimossa restano nella tabella tournament_fixture_repair_archive. Le corrispondenze ambigue sono lasciate in archivio operativo per verifica.
 
 Il torneo condiviso offre sezioni distinte per programma, campi, convocazioni, risultati e informazioni comuni, con scelta dell'annata, filtro della giornata e delle gare della società. L'elenco generale non ripete le gare dei tornei condivisi. Gli allegati sono elencati con i loro metadati e scaricati tramite una richiesta autenticata al momento dell'apertura. Le schede partita chiuse non avviano le richieste individuali della rosa, delle convocazioni e della regola convocabilità.
 
 ### Convocazioni provvisorie contemporanee
 
 Il salvataggio di una bozza è consentito anche quando il giocatore figura in un'altra convocazione, per permettere al mister di valutare la scelta. L'altra annata, avversario, data e stato della convocazione vengono mostrati come avviso. La pubblicazione controlla le convocazioni già pubblicate delle altre annate nello stesso giorno e usa un blocco transazionale per evitare doppie pubblicazioni concorrenti. Restano valide le indisponibilità e le richieste giocatore approvate da DT o DS.
+
+Nelle schede torneo precedenti, il programma completo conserva anche le gare delle altre società. Le sole gare della società alimentano la convocazione per giornata. Il caso preesistente Winter Cup Rufina è riparato usando la corrispondenza confermata della società nel programma originale. Gli avvisi di convocazione contemporanea raggruppano le gare dello stesso torneo in un solo riepilogo.

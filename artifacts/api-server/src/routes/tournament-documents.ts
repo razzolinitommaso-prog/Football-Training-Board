@@ -17,6 +17,7 @@ const ASSIGNED_TEAM_STATE_UPDATE_ROLES = ["coach", "fitness_coach", "athletic_di
 const MAX_TOURNAMENT_DOC_BYTES = 32 * 1024 * 1024;
 
 type TournamentProgramEntry = {
+  ownSide?: "home" | "away" | "none";
   tournamentPhaseId?: string;
   finalsPolicy?: "program-only";
   id: string;
@@ -108,6 +109,7 @@ function normalizeProgram(value: unknown): TournamentProgramEntry[] {
       date,
       homeTeam,
       awayTeam,
+      ...(["home","away","none"].includes(String(row.ownSide))?{ownSide:row.ownSide as "home"|"away"|"none"}:{}),
       ...(typeof row.tournamentPhaseId === "string" ? { tournamentPhaseId: row.tournamentPhaseId } : {}),
       ...(row.finalsPolicy === "program-only" ? { finalsPolicy: "program-only" as const } : {}),
       phase: row.phase == null ? null : String(row.phase),

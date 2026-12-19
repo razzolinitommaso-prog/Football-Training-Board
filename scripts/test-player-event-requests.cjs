@@ -96,6 +96,12 @@ module.exports = async ({ pg, base, call, routes }) => {
   assert.deepEqual(secondGame.data.playerIds,[101]);
   assert.deepEqual((await call("/matches/9203/tournament-day",primary)).data.playerIds,[]);
   assert.equal((await send("/matches/9201/tournament-day","PUT",primary,payload)).status,409);
+  const beforeClose=await call("/matches/9202/tournament-day",primary);
+  const close=await send("/matches/9202/tournament-day","PUT",primary,{
+    ...payload,revision:beforeClose.data.revision,games:payload.games.map(game=>game.matchId===9201?{...game,closeLineup:true}:game),
+  });
+  assert.equal(close.status,200,close.text);
+  assert.deepEqual((await call("/matches/9202/tournament-day",primary)).data.games[0].draft.fractions,[[101],[]]);
   await pg.exec("UPDATE matches SET result='2-1' WHERE id=9201");
   const partial=await call("/matches/9202/tournament-day",primary);
   assert.equal(partial.data.games[0].locked,true);
@@ -131,9 +137,15 @@ module.exports = async ({ pg, base, call, routes }) => {
   const protectedDuplicate={...original,id:"auto-match-123-1",date:conflictDay+"T17:15:00Z"};
   await pg.query("INSERT INTO tournament_states(club_id,team_id,competition,normalized_competition,program) VALUES(1,11,$1,'torneo-riparazione',$2::jsonb)",[competition,JSON.stringify([original,duplicate,protectedDuplicate])]);
   await pg.query("INSERT INTO matches(id,club_id,team_id,opponent,date,competition,result) VALUES(9401,1,11,'A - B',$1,$4,NULL),(9402,1,11,'A - B',$2,$4,NULL),(9403,1,11,'A - B',$3,$4,'1-0')",[original.date,duplicate.date,protectedDuplicate.date,competition]);
+  await pg.query("UPDATE matches SET match_plan=$1::jsonb WHERE id=9402",[JSON.stringify(legacyPlan)]);
+  await pg.exec("INSERT INTO call_ups(match_id,player_id,status) VALUES(9402,101,'called')");
+  await pg.exec("INSERT INTO match_callup_publications(match_id,snapshot) VALUES(9402,'{}'::jsonb)");
   assert.equal(await routes.repairGeneratedTournamentFixtures(),1);
   assert.deepEqual((await pg.query("SELECT id FROM matches WHERE id BETWEEN 9401 AND 9403 ORDER BY id")).rows,[{id:9401},{id:9403}]);
-  assert.equal((await pg.query("SELECT match_id FROM tournament_fixture_repair_archive WHERE match_id=9402")).rows.length,1);
+  const archivedDuplicate=(await pg.query("SELECT match_data,callup_data,publication_data FROM tournament_fixture_repair_archive WHERE match_id=9402")).rows[0];
+  assert.deepEqual(archivedDuplicate.match_data.match_plan,legacyPlan);
+  assert.equal(archivedDuplicate.callup_data[0].player_id,101);
+  assert.equal(archivedDuplicate.publication_data.match_id,9402);
   assert.equal(await routes.repairGeneratedTournamentFixtures(),0);
   const teams=Array.from({length:8},(_,index)=>"Società "+index);
   const roundRobin=[];

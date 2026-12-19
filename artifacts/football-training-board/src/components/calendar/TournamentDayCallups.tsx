@@ -11,8 +11,8 @@ import { splitMatchLineup } from "@/lib/match-lineup";
 import { withApi } from "@/lib/api-base";
 import { useAuth } from "@/hooks/use-auth";
 
-type GameDraft = { matchId:number; duration:number; fractions:number[][]; firstPartMinutes?:number };
-type Player = { id:number; firstName:string; lastName:string; jerseyNumber?:number|null; blocked:boolean; reason:string; conflict?:string };
+type GameDraft = { matchId:number; duration:number; fractions:number[][]; firstPartMinutes?:number; closeLineup?:boolean };
+type Player = { id:number; firstName:string; lastName:string; jerseyNumber?:number|null; blocked:boolean; historicalOnly?:boolean; reason:string; conflict?:string };
 type Game = { id:number; opponent:string; date:string; location:string|null; homeAway:string; locked:boolean; plan:unknown; draft:GameDraft; calledIds:number[] };
 type Day = { key:string;date:string;teamId:number;name:string;capacity:number;editable:boolean;revision:string;
   playerIds:number[];publishedAt:string|null;meetingAt:string|null;meetingPlace:string;roster:Player[];games:Game[] };
@@ -105,16 +105,24 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
         <label className="text-sm">Luogo del ritrovo<Input value={place} disabled={!data.editable||save.isPending} onChange={event=>setPlace(event.target.value)} placeholder="Campo sportivo…"/></label>
       </div>
       <div className="divide-y rounded-lg border px-3">{data.games.map(game=><div key={game.id} className="flex flex-wrap items-center gap-2 py-2 text-sm"><strong className="text-primary tabular-nums">{timeLabel(game.date)}</strong><span className="min-w-0 flex-1 break-words">vs {game.opponent}</span><span className="text-xs text-muted-foreground">{game.location}</span></div>)}</div>
-      <MatchCallupRoster roster={data.roster.filter(player=>data.editable||selected.includes(player.id)).map(player=>({id:player.id,name:player.lastName+" "+player.firstName,called:selected.includes(player.id),disabled:player.blocked,note:[player.reason,player.conflict].filter(Boolean).join(" · "),highlighted:Boolean(player.conflict),state:player.blocked?"blocked" as const:"eligible" as const}))}
+      <MatchCallupRoster roster={data.roster.filter(player=>data.editable?!player.historicalOnly:selected.includes(player.id)).map(player=>({id:player.id,name:player.lastName+" "+player.firstName,called:selected.includes(player.id),disabled:player.blocked,note:[player.reason,player.conflict].filter(Boolean).join(" · "),highlighted:Boolean(player.conflict),state:player.blocked?"blocked" as const:"eligible" as const}))}
         onCallup={data.editable&&!save.isPending?changePlayer:undefined}/>
     </>:<>
       {data.editable&&<div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="outline" disabled={!selected.length||save.isPending||!draft.length} onClick={suggest}>Calcola schieramenti</Button></div>}
       <div className="space-y-2">{data.games.map(game=>{
         const editing=draft.find(item=>item.matchId===game.id);
+        const saved=buildMatchRotationSummary(game.plan,totalRoster,data.capacity);
+        const historicalRoster=data.roster.filter(player=>game.calledIds.includes(player.id)||game.draft.fractions.some(part=>part.includes(player.id)));
+        const storedPlan=game.plan as {tournamentDaySinglePeriod?:boolean;periods?:unknown[]}|null;
+        const hasSavedLineup=Boolean(storedPlan?.tournamentDaySinglePeriod&&storedPlan.periods?.length)||game.draft.fractions.some(part=>part.length>0)||saved.rows.some(row=>row.plannedMinutes>0);
         return <details key={game.id} className="rounded-lg border bg-background">
           <DisclosureSummary className="px-3 py-2 text-sm"><span className="min-w-0 break-words"><strong className="text-primary">{timeLabel(game.date)}</strong> · {game.opponent}{editing&&<span className="block text-xs text-muted-foreground">{editing.duration}′ · {editing.fractions.length} {editing.fractions.length===1?"frazione":"frazioni"}</span>}</span></DisclosureSummary>
           <div className="space-y-3 border-t p-3">
-            {!editing?<p className="text-sm text-muted-foreground">Gara iniziata o disputata. Convocati e resoconto della gara restano nello storico.</p>:<>
+            {!editing?<>
+              <p className="text-sm text-muted-foreground">{hasSavedLineup?"Schieramento salvato · sola lettura":"Schieramento non registrato"}</p>
+              {hasSavedLineup&&<div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="py-2 text-left">Giocatore</th>{partMinutes(game.draft).map((minutes,index)=><th key={index} className="min-w-12 px-1 text-center">{game.draft.fractions.length===1?"Gara":index+1+"ª"}<br/>{matchMinutesLabel(minutes,true)}</th>)}<th className="px-1 text-right">Prev.</th><th className="px-1 text-right">Eff.</th></tr></thead>
+                <tbody>{historicalRoster.map(player=>{const row=saved.rows.find(item=>item.playerId===player.id);return <tr key={player.id} className="border-b"><th scope="row" className="min-w-28 break-words py-2 text-left font-medium">{player.lastName} {player.firstName}</th>{game.draft.fractions.map((starters,index)=>{const starting=starters.includes(player.id);return <td key={index} className="px-1 text-center"><span className={"inline-flex h-8 w-9 items-center justify-center rounded border "+(starting?"bg-primary/15 text-primary":"bg-muted text-muted-foreground")} aria-label={starting?"Titolare":"Riserva"}>{starting?"T":"R"}</span></td>;})}<td className="text-right">{row?matchMinutesLabel(row.plannedMinutes,true):"—"}</td><td className="text-right">{row?.actualMinutes!=null?matchMinutesLabel(row.actualMinutes,true):"—"}</td></tr>;})}</tbody></table><p className="mt-2 text-xs text-muted-foreground">T · Titolare　R · Riserva</p></div>}
+            </>:<>
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-xs">Durata (min)<Input type="number" min={1} max={180} step={.25} value={editing.duration} disabled={!data.editable||save.isPending} onChange={event=>{const duration=Number(event.target.value);if(duration>=1&&duration<=180&&editing.fractions.length<=Math.floor(duration*4))update(game.id,old=>({...old,duration,firstPartMinutes:undefined}));}}/></label>
                 <label className="text-xs">Frazioni<ScrollableSelect className="w-full" value={String(editing.fractions.length)} disabled={!data.editable||save.isPending} onValueChange={value=>update(game.id,old=>({...old,firstPartMinutes:undefined,fractions:Array.from({length:Number(value)},(_,i)=>old.fractions[i]??[])}))}>
@@ -128,6 +136,7 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
                     onClick={()=>update(game.id,old=>({...old,fractions:old.fractions.map((part,index)=>index===i?(starting?part.filter(id=>id!==player.id):[...part,player.id]):part)}))}>{starting?"T":"R"}</Button></td>;
                 })}</tr>)}</tbody></table></div>
               <p className="text-xs text-muted-foreground">T · Titolare　R · Riserva</p>
+              {data.editable&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.closeLineup===true} disabled={save.isPending} onChange={event=>update(game.id,old=>({...old,closeLineup:event.target.checked}))}/>Chiudi schieramento al salvataggio</label>}
             </>}
           </div>
         </details>;

@@ -12,6 +12,7 @@ import {activeMatchSolution,editMatchSolution,hydrateMatchSolutions,matchSolutio
 import {MatchSolutionComparison} from '@/components/calendar/MatchSolutionComparison';
 import {clearMatchLineups, designateMatchKeeper, editManualLineupCell, rotationUnits, rotateMatchPeriods, periodMinutes, firstPartDuration, matchRotationPart, updateMatchRotationPart, seedMatchReport, reportFractionBoundaries, toggleFourthPeriod} from "@/lib/match-period-rotation";
 import SharedTournamentHub from "./SharedTournamentHub";
+import { ExportFileLink } from "@/components/export-file-link";
 import { TournamentFixtureDisclosure } from "@/components/calendar/TournamentFixtureDisclosure";
 import { TournamentDayCallups } from "@/components/calendar/TournamentDayCallups";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
@@ -922,8 +923,11 @@ function mergeTournamentProgramDatesFromPreview(
 ): TournamentProgramEntry[] {
   if (program.length === 0 || rows.length === 0) return program;
   return dedupeTournamentProgramEntries(program.map((entry) => {
-    const matchingRow = rows.find((row) => importRowHasValidDate(row) && tournamentProgramRowMatchesEntry(row, entry));
-    return matchingRow ? { ...entry, date: matchingRow.date } : entry;
+    const matchingRow = rows.find(row=>importRowHasValidDate(row)&&new Date(row.date).getTime()===new Date(entry.date).getTime()&&
+      normalizeTournamentText(row.opponent)===normalizeTournamentText(row.homeAway==="home"?entry.awayTeam:entry.homeTeam));
+    if(matchingRow)return {...entry,ownSide:matchingRow.homeAway};
+    const previousMatch=rows.find((row) => importRowHasValidDate(row) && tournamentProgramRowMatchesEntry(row, entry));
+    return previousMatch ? { ...entry, date: previousMatch.date,ownSide:"none" } : {...entry,ownSide:"none"};
   }));
 }
 
@@ -5586,36 +5590,32 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
         overnightNotes: input.overnightNotes,
       });
       const notes = tournamentNotesFromLogistics(logistics);
-      const existing = [...group.matches].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      for (let index = 0; index < program.length; index += 1) {
-        const entry = program[index];
-        const payload = {
-          opponent: `${entry.homeTeam} - ${entry.awayTeam}`,
-          date: entry.date,
-          teamId,
-          homeAway: "home",
-          competition: name,
-          location: input.location.trim() || null,
-          notes,
-        };
-        const current = existing[index];
-        if (current) {
-          await apiFetch(`/api/matches/${current.id}`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          });
-        } else {
-          await apiFetch("/api/matches", {
-            method: "POST",
-            body: JSON.stringify(payload),
-          });
-        }
-      }
-      for (const match of existing.slice(program.length)) {
-        await apiFetch(`/api/matches/${match.id}`, {
-          method: "DELETE",
-        });
-      }
+      const previous=getTournamentProgramForEdit(input.originalCompetition);
+      const existing=[...group.matches];
+      const aliases=new Set([clubLabel,...clubImportAliases].map(normalizeTournamentText));
+      const planned=program.map(entry=>{
+        const prior=previous.find(item=>item.id===entry.id);
+        const inferred=aliases.has(normalizeTournamentText(entry.homeTeam))?"home":aliases.has(normalizeTournamentText(entry.awayTeam))?"away":"none";
+        const matchesOwn=(side:"home"|"away")=>existing.some(match=>match.homeAway===side&&normalizeTournamentText(match.opponent)===normalizeTournamentText(side==="home"?entry.awayTeam:entry.homeTeam));
+        const ownSide=prior?.ownSide??(inferred!=="none"?inferred:matchesOwn("home")?"home":matchesOwn("away")?"away":"none");
+        return {...entry,ownSide} as TournamentProgramEntry;
+      });
+      const used=new Set<number>();
+      const rows=planned.filter(entry=>entry.ownSide==="home"||entry.ownSide==="away").map(entry=>{
+        const prior=previous.find(item=>item.id===entry.id);
+        const side=entry.ownSide as "home"|"away";
+        const opponent=side==="home"?entry.awayTeam:entry.homeTeam;
+        const oldOpponent=prior?(prior.ownSide==="away"?prior.homeTeam:prior.awayTeam):opponent;
+        const current=existing.find(match=>!used.has(match.id)&&
+          new Date(match.date).getTime()===new Date(prior?.date??entry.date).getTime()&&
+          [oldOpponent,prior?prior.homeTeam+" - "+prior.awayTeam:""].some(value=>normalizeTournamentText(value)===normalizeTournamentText(match.opponent)));
+        if(current)used.add(current.id);
+        return {opponent,date:entry.date,homeAway:side,competition:name,location:input.location.trim()||null,notes,
+          ...(current?{updateId:current.id,expectedDate:current.date}:{})};
+      });
+      if(!rows.length)throw Error("La società non è riconosciuta nel programma. Importa il documento e scegli la società oppure usa il torneo condiviso.");
+      await apiFetch("/api/match-schedule-import",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),teamId,rows})});
+      program.splice(0,program.length,...planned);
       if (teamId) {
         const previousScores = getTournamentScoresForEdit(input.originalCompetition);
         if (input.originalCompetition.trim() !== name) {
@@ -5821,20 +5821,12 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
       if (program.length === 0) throw new Error("Inserisci almeno una partita nel programma torneo");
       const logistics = tournamentLogisticsFromForm(manualTournamentForm);
       const notes = tournamentNotesFromLogistics(logistics);
-      for (const entry of program) {
-        await apiFetch("/api/matches", {
-          method: "POST",
-          body: JSON.stringify({
-            opponent: `${entry.homeTeam} - ${entry.awayTeam}`,
-            date: entry.date,
-            teamId,
-            homeAway: "home",
-            competition: name,
-            location: manualTournamentForm.location.trim() || null,
-            notes,
-          }),
-        });
-      }
+      const aliases=new Set([clubLabel,...clubImportAliases].map(normalizeTournamentText));
+      const planned=program.map(entry=>({...entry,ownSide:aliases.has(normalizeTournamentText(entry.homeTeam))?"home":aliases.has(normalizeTournamentText(entry.awayTeam))?"away":"none"} as TournamentProgramEntry));
+      const rows=planned.filter(entry=>entry.ownSide!=="none").map(entry=>({opponent:entry.ownSide==="home"?entry.awayTeam:entry.homeTeam,date:entry.date,homeAway:entry.ownSide,competition:name,location:manualTournamentForm.location.trim()||null,notes}));
+      if(!rows.length)throw Error("Inserisci il nome della società tra le squadre oppure usa il torneo condiviso per assegnare le gare.");
+      await apiFetch("/api/match-schedule-import",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),teamId,rows})});
+      program.splice(0,program.length,...planned);
       if (!tournamentDocsLoaded) setTournamentProgram(teamId, name, program);
       await saveTournamentState(name, program, {}, manualTournamentForm.startDate);
       return program.length;
@@ -5916,6 +5908,9 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     [campionato, team?.name, listFilterOpts],
   );
   const selectedSharedTournamentId = Number(new URLSearchParams(window.location.search).get("sharedTournament"));
+  const selectedLegacyTournament=new URLSearchParams(search).get("legacyTournament")??"";
+  const [legacyTournamentView,setLegacyTournamentView]=useState<"program"|"callups"|"results"|"docs">("program");
+  const [legacyTournamentOwn,setLegacyTournamentOwn]=useState(false);
   const torneiFiltered = useMemo(
     () => tornei.filter((m) => (!selectedSharedTournamentId || m.notes?.includes(`[FTB_SHARED_TOURNAMENT:${selectedSharedTournamentId}]`)) && matchPassesListFilters(m, team?.name, listFilterOpts)),
     [tornei, team?.name, listFilterOpts, selectedSharedTournamentId],
@@ -6421,12 +6416,12 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
     if (phaseTab === "campionato") return { items: buildMatchTimelineItems(campionatoFiltered), rawCount: campionato.length };
     if (phaseTab === "primaverile") return { items: buildMatchTimelineItems(primaverileFiltered), rawCount: primaverile.length };
     if (phaseTab === "tornei") {
-      const rows=selectedSharedTournamentId?torneiFiltered:torneiFiltered.filter(match=>!match.notes?.includes("[FTB_SHARED_TOURNAMENT:"));
+    const rows=selectedSharedTournamentId?torneiFiltered:torneiFiltered.filter(match=>!match.notes?.includes("[FTB_SHARED_TOURNAMENT:")&&(!selectedLegacyTournament||match.competition===selectedLegacyTournament));
       return {items:buildMatchTimelineItems(rows),rawCount:rows.length};
     }
     if (phaseTab === "amichevoli") return { items: buildMatchTimelineItems(amichevoliFiltered), rawCount: amichevoli.length };
     return { items: buildMatchTimelineItems(autunnaleFiltered), rawCount: autunnale.length };
-  }, [phaseTab, championshipLegs, team?.name, listFilterOpts, campionatoFiltered, autunnaleFiltered, primaverileFiltered, torneiFiltered, amichevoliFiltered, campionato.length, autunnale.length, primaverile.length, tornei.length, amichevoli.length, selectedSharedTournamentId]);
+  }, [phaseTab, championshipLegs, team?.name, listFilterOpts, campionatoFiltered, autunnaleFiltered, primaverileFiltered, torneiFiltered, amichevoliFiltered, campionato.length, autunnale.length, primaverile.length, tornei.length, amichevoli.length, selectedSharedTournamentId,selectedLegacyTournament]);
 
   const orderedPhaseItems = upcomingFirst(activePhase.items);
   const upcomingPhaseItems = orderedPhaseItems.filter(item => isUpcomingMatch(item));
@@ -6834,7 +6829,7 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
 
           {!(phaseTab === "tornei" && selectedSharedTournamentId) && renderPhaseImportToolbar(activePhase.items)}
 
-          {phaseTab === "tornei" && teamId && <SharedTournamentHub key={teamId} teamId={teamId} teams={teams} canManage={canManageTournament} open={createSharedTournamentOpen} onOpenChange={setCreateSharedTournamentOpen}
+          {phaseTab === "tornei" && teamId && !selectedLegacyTournament && <SharedTournamentHub key={teamId} teamId={teamId} teams={teams} canManage={canManageTournament} open={createSharedTournamentOpen} onOpenChange={setCreateSharedTournamentOpen}
             resultsPanel={selectedSharedTournamentId ? <div className="space-y-2">{tournamentGroups.map(renderTournamentResults)}</div> : undefined}
             callupsPanel={selectedSharedTournamentId && canViewMatchPlan ? <div className="space-y-3">
               {Array.from(new Map(torneiFiltered.map(game=>[new Date(game.isPostponed&&game.rescheduleDate?game.rescheduleDate:game.date).toLocaleDateString("sv-SE",{timeZone:"Europe/Rome"}),game.id])).entries()).sort(([a],[b])=>a.localeCompare(b)).map(([day,id])=><details key={day} className="rounded-lg border p-3">
@@ -6843,9 +6838,28 @@ function TechnicalTeamCalendar({ overrideTeamId, detailMatchId }: TeamCalendarPr
               </details>)}
             </div> : undefined} />}
 
-          {phaseTab === "tornei" && !selectedSharedTournamentId && team && tournamentGroups.filter(group =>
-            !group.matches.every(match => match.notes?.includes("[FTB_SHARED_TOURNAMENT:"))).map(renderTournamentResults)}
-          {!(phaseTab === "tornei" && selectedSharedTournamentId) && <MatchListContainer className={phaseTab === "tornei" ? "space-y-3 rounded-xl border bg-card p-3" : "space-y-3"}>
+          {phaseTab==="tornei"&&!selectedSharedTournamentId&&team&&(()=>{
+            const legacyGroups=tournamentGroups.filter(group=>!group.matches.every(match=>match.notes?.includes("[FTB_SHARED_TOURNAMENT:")));
+            const group=legacyGroups.find(item=>item.competition===selectedLegacyTournament);
+            const navigate=(name:string)=>{const params=new URLSearchParams(search);params.set("phase","tornei");if(name)params.set("legacyTournament",name);else params.delete("legacyTournament");params.delete("openMatchId");setLocation(calendarPath+"?"+params);setLegacyTournamentView("program");};
+            if(!group)return legacyGroups.map(item=><Button key={item.competition} variant="outline" className="w-full justify-between h-auto py-3 whitespace-normal" onClick={()=>navigate(item.competition)}>{item.competition}<ChevronDown className="w-4 h-4 shrink-0"/></Button>);
+            const program=tournamentProgramsByCompetition[group.competition]??[];
+            const actual=matches.filter(match=>match.competition===group.competition&&match.teamId===teamId);
+            const dates=[...new Map(actual.map(match=>[new Date(match.date).toLocaleDateString("sv-SE",{timeZone:"Europe/Rome"}),match.id])).entries()].sort(([a],[b])=>a.localeCompare(b));
+            const shown=program.filter(entry=>!legacyTournamentOwn||entry.ownSide==="home"||entry.ownSide==="away"||actual.some(match=>new Date(match.date).getTime()===new Date(entry.date).getTime()&&normalizeTournamentText(match.opponent)===normalizeTournamentText(match.homeAway==="home"?entry.awayTeam:entry.homeTeam)));
+            return <section className="rounded-xl border bg-card p-3 space-y-3">
+              <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-semibold">{group.competition}</h3><Button size="sm" variant="outline" onClick={()=>navigate("")}>Tutti i tornei</Button></div>
+              <div className="flex flex-wrap gap-2">{([["program","Programma e campi"],["callups","Convocazioni"],["results","Risultati"],["docs","Info e documenti"]] as const).filter(([id])=>id!=="callups"||canViewMatchPlan).map(([id,label])=><Button key={id} size="sm" variant={legacyTournamentView===id?"default":"outline"} onClick={()=>setLegacyTournamentView(id)}>{label}</Button>)}</div>
+              {legacyTournamentView==="program"&&<>
+                <div className="flex flex-wrap gap-2 items-center"><Button size="sm" variant={!legacyTournamentOwn?"default":"outline"} onClick={()=>setLegacyTournamentOwn(false)}>Tutte le gare</Button><Button size="sm" variant={legacyTournamentOwn?"default":"outline"} onClick={()=>setLegacyTournamentOwn(true)}>Mie gare</Button>{canManageTournament&&<Button size="sm" variant="outline" onClick={()=>openTournamentEdit(group)}>Modifica programma</Button>}<span className="text-xs text-muted-foreground">{shown.length} gare</span></div>
+                <div className="divide-y">{shown.map(entry=>{const game=actual.find(match=>new Date(match.date).getTime()===new Date(entry.date).getTime()&&normalizeTournamentText(match.opponent)===normalizeTournamentText(match.homeAway==="home"?entry.awayTeam:entry.homeTeam));return <div key={entry.id} className="py-2 flex flex-wrap items-center gap-2 text-sm"><strong className="text-primary">{new Date(entry.date).toLocaleString("it-IT",{timeZone:"Europe/Rome",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</strong><span className="flex-1 min-w-0 break-words">{entry.homeTeam} – {entry.awayTeam}</span>{entry.group&&<small>{entry.group}</small>}{game&&role!=="secretary"&&<Button size="sm" variant="outline" onClick={()=>openMatchWorkspace(buildMatchTimelineItems([game])[0])}>Apri gara</Button>}</div>;})}</div>
+              </>}
+              {legacyTournamentView==="callups"&&dates.map(([day,id])=><Button key={day} size="sm" variant="outline" className="w-full justify-start" onClick={()=>{const params=new URLSearchParams(search);params.set("openMatchId",String(id));params.set("matchView","convocati");setLocation(calendarPath+"?"+params);}}>Convocazione giornata · {day.split("-").reverse().join("/")}</Button>)}
+              {legacyTournamentView==="results"&&<>{renderTournamentResults(group)}<details className="rounded-lg border p-2"><DisclosureSummary>Dettaglio gare dell’annata</DisclosureSummary><div className="space-y-2">{buildMatchTimelineItems(actual).map(renderPhaseMatch)}</div></details></>}
+              {legacyTournamentView==="docs"&&<div className="space-y-2">{canImportExport&&<label className="block text-sm">Carica documento<input type="file" className="block w-full text-sm" onChange={event=>{const file=event.target.files?.[0];if(file)void appendLocalTournamentDocument(group.competition,file);event.target.value="";}}/></label>}{(tournamentAttachmentsByCompetition[group.competition]??[]).map(doc=><ExportFileLink key={doc.id} className="block text-primary underline break-words" href={doc.dataUrl} download={doc.name}>{doc.name}</ExportFileLink>)}{canManageTournament&&<Button size="sm" variant="outline" onClick={()=>openTournamentEdit(group)}>Modifica informazioni torneo</Button>}</div>}
+            </section>;
+          })()}
+          {(phaseTab !== "tornei" || !!selectedSharedTournamentId) && <MatchListContainer className="space-y-3">
           {phaseTab === "tornei" && <DisclosureSummary className="text-sm font-medium">Elenco partite · {activePhase.rawCount}</DisclosureSummary>}
           {phaseTab === "tornei" && !!selectedSharedTournamentId && renderPhaseImportToolbar(activePhase.items)}
           {team && teamId && (
