@@ -552,9 +552,9 @@ router.get(
 router.get("/shared-tournaments/:id/documents/:documentId/content",requireAuth,async(req,res)=>{
   await ensureTables();
   const id=Number(req.params.id),documentId=Number(req.params.documentId);
-  if(!Number.isSafeInteger(documentId)||!await documentAccess(req,id)){res.sendStatus(403);return;}
+  if(!Number.isSafeInteger(documentId)||!await documentAccess(req,id)){res.status(403).json({error:"Torneo non accessibile"});return;}
   const {rows:[row]}=await pool.query('SELECT data_url AS "dataUrl" FROM shared_tournament_documents WHERE tournament_id=$1 AND id=$2',[id,documentId]);
-  if(!row){res.sendStatus(404);return;}
+  if(!row){res.status(404).json({error:"Documento non trovato"});return;}
   res.json(row);
 });
 router.post(

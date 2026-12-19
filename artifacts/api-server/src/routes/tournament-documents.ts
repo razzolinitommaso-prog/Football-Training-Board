@@ -278,10 +278,10 @@ router.get("/tournament-documents", requireAuth, async (req, res): Promise<void>
 
 router.get("/tournament-documents/:id/content", requireAuth, async (req,res)=>{
   const id=Number(req.params.id);
-  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(400);return;}
+  if(!Number.isSafeInteger(id)||id<=0){res.status(400).json({error:"Documento non valido"});return;}
   const [document]=await db.select({teamId:tournamentDocumentsTable.teamId,dataUrl:tournamentDocumentsTable.dataUrl})
     .from(tournamentDocumentsTable).where(and(eq(tournamentDocumentsTable.id,id),eq(tournamentDocumentsTable.clubId,req.session.clubId!)));
-  if(!document||!await assertTeamAccessibleInSession(req,document.teamId)){res.sendStatus(404);return;}
+  if(!document||!await assertTeamAccessibleInSession(req,document.teamId)){res.status(404).json({error:"Documento non trovato"});return;}
   res.json({dataUrl:document.dataUrl});
 });
 
