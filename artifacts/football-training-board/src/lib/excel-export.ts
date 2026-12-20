@@ -140,7 +140,7 @@ export function mapTeamsForExcel(teams: any[]) {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  admin: "Amministratore",
+  admin: "Amministrazione e contabilità",
   secretary: "Segreteria",
   sporting_director: "Direttore Sportivo",
   coach: "Allenatore",

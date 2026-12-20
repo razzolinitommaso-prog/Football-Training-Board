@@ -512,6 +512,29 @@ module.exports = async ({ pg, base, call, models, chart }) => {
     (await pg.query("SELECT count(*)::int AS n FROM member_service_audit"))
       .rows[0].n > 15,
   );
+  // Attendance is scoped by hierarchy, independently of the member directory.
+  const rolesById={610:'admin',611:'presidente',612:'director',613:'technical_director',614:'sporting_director',615:'secretary',616:'team_manager',617:'coach',618:'collaborator',619:'fitness_coach',620:'athletic_director',621:'warehouse_keeper',622:'coach'};
+  for(const [id,role] of Object.entries(rolesById)){
+    await pg.query('INSERT INTO users(id,first_name,last_name) VALUES($1,$2,$3)',[Number(id),'Member',role]);
+    await pg.query("INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES($1,1,$1,$2,'{scuola_calcio}')",[Number(id),role]);
+    await pg.query("INSERT INTO team_staff_assignments(id,club_id,user_id,team_id,role) VALUES($1,1,$1,11,$2)",[Number(id),role]);
+  }
+  await pg.exec("INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(623,1,622,'presidente','{scuola_calcio}')");
+  const attendanceRecords=Object.keys(rolesById).map(id=>({userId:Number(id),status:'present',notes:'Original',revision:0}));
+  for(const event of [{kind:'training',eventId:800},{kind:'match',eventId:501}]){
+    ok(await write('/attendance',{...event,records:attendanceRecords},'admin'),204);
+    const registerPath='/attendance?from=2026-10-01&through=2026-11-30&teamId=11';
+    const scopes={technical_director:[617,618,619,620],sporting_director:[617,618,619,620],secretary:[615,616,617,618,619,620,621],director:[612,613,614,615,616,617,618,619,620,621],presidente:Object.keys(rolesById).map(Number),admin:Object.keys(rolesById).map(Number)};
+    for(const [role,expected] of Object.entries(scopes)){
+      const response=await get(registerPath,role);ok(response);
+      assert.deepEqual(response.data.members.filter(m=>m.id>=610&&m.id<=622).map(m=>m.id).sort((a,b)=>a-b),expected,role);
+      assert.deepEqual(response.data.records.filter(r=>r.kind===event.kind&&r.eventId===event.eventId&&r.userId>=610&&r.userId<=622).map(r=>r.userId).sort((a,b)=>a-b),expected,role);
+    }
+    for(const [role,userId] of [['technical_director',616],['sporting_director',612],['director',611],['secretary',614],['technical_director',622]])
+      ok(await write('/attendance',{...event,records:[{userId,status:'absent',notes:'',revision:1}]},role),403);
+    assert.equal((await pg.query("SELECT count(*)::int AS n FROM member_attendances WHERE event_kind=$1 AND event_id=$2 AND user_id BETWEEN 610 AND 622 AND status='present'",[event.kind,event.eventId])).rows[0].n,13);
+  }
+  console.log("PASS member attendance: role hierarchy, field staff, historical records, and denied writes for both event kinds");
   console.log(
     "PASS member services: access, privacy, contracts, cents/FM, partial/idempotent payments, documents, attendance revisions and shared KIT stock",
   );

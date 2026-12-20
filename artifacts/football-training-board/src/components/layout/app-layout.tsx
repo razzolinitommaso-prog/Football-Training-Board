@@ -25,7 +25,7 @@ import { AccountTextSize, AppearanceMenu, useBrandBackground } from "./appearanc
 import { TechnicalScopeBar, useTechnicalScope, isScopeAwarePath } from "@/components/technical-scope";
 
 const ROLE_LABELS: Record<string, string> = {
-  admin:              "Amministratore",
+  admin:              "Amministrazione e contabilità",
   presidente:         "Presidente",
   director:           "Dir. Generale",
   sporting_director:  "Dir. Sportivo",

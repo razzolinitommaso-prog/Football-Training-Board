@@ -9,7 +9,7 @@ import { AppLayout } from "@/components/layout/app-layout";
 
 import LandingPage from "@/pages/landing/index";
 import LoginClubPage from "@/pages/login-club/index";
-import { CoachLoginPage, SecretaryLoginPage, SportingDirectorLoginPage, TechnicalLoginPage, DirectorLoginPage, AdminLoginPage, ParentLoginPage, MemberLoginPage, FitnessLoginPage, TeamManagerLoginPage } from "@/pages/area-login/index";
+import { CoachLoginPage, SecretaryLoginPage, SportingDirectorLoginPage, TechnicalLoginPage, DirectorLoginPage, AdminLoginPage, PresidenteLoginPage, ParentLoginPage, MemberLoginPage, FitnessLoginPage, TeamManagerLoginPage } from "@/pages/area-login/index";
 import { ActivateAccess, DirectParentLogin } from "@/pages/area-login/direct-access";
 import {ExportDownloadReady} from "@/components/export-download-ready";
 import { unifiedStaffRoles } from "@/components/technical-scope";
@@ -471,6 +471,7 @@ function Router() {
       <Route path="/technical/login" component={TechnicalLoginPage} />
       <Route path="/director/login" component={DirectorLoginPage} />
       <Route path="/admin/login" component={AdminLoginPage} />
+      <Route path="/presidente/login" component={PresidenteLoginPage} />
       <Route path="/fitness/login" component={FitnessLoginPage} />
       <Route path="/dirigenti/login" component={TeamManagerLoginPage} />
       <Route path="/parent/login" component={ParentLoginPage} />

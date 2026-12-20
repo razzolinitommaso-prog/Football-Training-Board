@@ -350,8 +350,9 @@ export function MemberAttendance({
       <div>
         <h1 className="text-2xl font-semibold">Presenze membri</h1>
         <p className="text-sm text-muted-foreground">
-          Allenamenti e partite · registrazione distinta dai giocatori e dai
-          compensi.
+          {role === "technical_director" || role === "sporting_director"
+            ? "Staff tecnico di campo · allenatori, collaboratori e preparatori."
+            : "Allenamenti e partite · presenze dei membri di competenza."}
         </p>
       </div>
       <div className="grid gap-3 rounded-xl border bg-card p-3 sm:grid-cols-2 lg:grid-cols-4">

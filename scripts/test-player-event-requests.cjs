@@ -168,5 +168,47 @@ module.exports = async ({ pg, base, call, routes }) => {
   const generatedRows=Array.from({length:56},(_,i)=>({...roundRobin[i%28],id:"manual-gironi-123-"+i,date:localTime(600+(28+i)*15)}));
   assert.equal(routes.generatedDuplicateEntries([...roundRobin,...generatedRows]).length,56);
   assert.equal(routes.generatedDuplicateEntries(roundRobin).length,0);
+  // A seven-game school tournament already played, with a single day roster
+  // and a different actual duration for the same player in each report.
+  const pastDay=new Date(Date.now()-86400000).toISOString().slice(0,10);
+  await pg.query("INSERT INTO seasons(id,club_id,name,start_date,end_date,is_active) VALUES(95,1,'History fixture',$1,$2,true)",[pastDay,following]);
+  await pg.exec("UPDATE teams SET season_id=95 WHERE id=11");
+  const historyIds=Array.from({length:7},(_,i)=>9501+i);
+  const expectedMinutes=[5,10,15,12,7,9,15];
+  const beforeHistory=await call('/players/101/activity-summary',reviewer);
+  assert.equal(beforeHistory.status,200,JSON.stringify(beforeHistory.data));
+  for(const [index,matchId] of historyIds.entries()){
+    const kickoff=new Date(Date.parse(pastDay+'T10:00:00Z')+index*15*60000).toISOString();
+    await pg.query("INSERT INTO matches(id,club_id,team_id,opponent,date,competition) VALUES($1,1,11,$2,$3,'Torneo: sette gare storiche')",[matchId,'Avversario '+index,kickoff]);
+  }
+  const historyDay=await call('/matches/9501/tournament-day',primary);
+  assert.equal(historyDay.status,200,JSON.stringify(historyDay.data));
+  assert.equal(historyDay.data.games.length,7);
+  assert.ok(historyDay.data.games.every(game=>!game.locked));
+  const prepared=await send('/matches/9501/tournament-day','PUT',primary,{revision:historyDay.data.revision,playerIds:[101,102],meetingAt:pastDay+'T09:00:00Z',meetingPlace:'Campo test',games:historyIds.map(matchId=>({matchId,duration:15,fractions:[[101]]})),publish:false});
+  assert.equal(prepared.status,200,prepared.text);
+  for(const [index,matchId] of historyIds.entries()){
+    const current=(await pg.query('SELECT match_plan FROM matches WHERE id=$1',[matchId])).rows[0].match_plan;
+    const report={version:1,goals:[],periods:[{minutes:15,starters:[101]}],substitutions:expectedMinutes[index]===15?[]:[{id:'change-'+index,period:0,minute:expectedMinutes[index],outPlayerId:101,inPlayerId:102,notes:""}]};
+    const saved=await send('/matches/'+matchId,'PATCH',primary,{matchPlan:{...current,postMatchReport:report},postMatchNotes:''});
+    assert.equal(saved.status,200,saved.text);
+  }
+  const finishedHistory=await call('/matches/9501/tournament-day',primary);
+  assert.ok(finishedHistory.data.games.every(game=>game.locked&&game.plan.postMatchReport));
+  const register=await call('/attendance-register?teamId=11',primary);
+  assert.equal(register.status,200,JSON.stringify(register.data));
+  const playerHistory=register.data.players.find(player=>player.id===101);
+  assert.deepEqual(historyIds.map(id=>playerHistory.games[id].minutes),expectedMinutes);
+  const afterHistory=await call('/players/101/activity-summary',reviewer);
+  assert.equal(afterHistory.status,200,JSON.stringify(afterHistory.data));
+  assert.equal(afterHistory.data.matchAttendance.minutes-beforeHistory.data.matchAttendance.minutes,expectedMinutes.reduce((sum,n)=>sum+n,0));
+  assert.equal(afterHistory.data.matchAttendance.appearances-beforeHistory.data.matchAttendance.appearances,7);
+  const parentHistory=await call('/parent/activity');
+  assert.equal(parentHistory.status,200,JSON.stringify(parentHistory.data));
+  assert.deepEqual(historyIds.map(id=>parentHistory.data.matches.find(match=>match.id===id)?.minutes),expectedMinutes);
+  const parentRegister=await call('/attendance-register?teamId=11',{'x-role':'parent','x-child':'101'});
+  assert.equal(parentRegister.status,200,JSON.stringify(parentRegister.data));
+  assert.deepEqual(historyIds.map(id=>parentRegister.data.players.find(player=>player.id===101)?.games[id]?.minutes),expectedMinutes);
+  console.log("PASS seven past tournament matches: saved actual substitutions, seven separate history records and parent totals");
   console.log("Player event requests: permissions, approvals, same-day match, and protected attendance passed");
 };

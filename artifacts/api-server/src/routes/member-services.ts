@@ -40,6 +40,22 @@ const viewers = [
   "sporting_director",
   "technical_director",
 ];
+// Attendance is a separate permission from the member directory and financial records.
+// A person with several memberships is protected according to their highest role.
+const fieldAttendanceRoles = new Set(["coach", "collaborator", "fitness_coach", "athletic_director"]);
+const leadershipRoles = new Set(["admin", "presidente", "director", "technical_director", "sporting_director"]);
+function canAccessMemberAttendance(viewer: unknown, roles: string[]) {
+  const role = normalizeSessionRole(viewer);
+  const personRoles = roles.map(item => normalizeSessionRole(item.replace(/^dismissed:/, "")));
+  if (role === "admin" || role === "presidente") return true;
+  if (role === "director") return !personRoles.some(item => item === "admin" || item === "presidente");
+  if (role === "secretary") return !personRoles.some(item => leadershipRoles.has(item));
+  if (role === "technical_director" || role === "sporting_director") {
+    return personRoles.some(item => fieldAttendanceRoles.has(item)) &&
+      !personRoles.some(item => leadershipRoles.has(item) || item === "secretary" || item === "team_manager");
+  }
+  return false;
+}
 const financiers = ["admin", "presidente", "director", "secretary"];
 const canFinance = (req: Request) =>
   financiers.includes(normalizeSessionRole(req.session.role));
@@ -563,14 +579,17 @@ router.get(
         ...e,
         teamIds: sessionTeamIds(e.teamId, notes),
       }));
+    const visiblePeople = people.filter(person => canAccessMemberAttendance(req.session.role, person.roles));
+    const visibleIds = new Set(visiblePeople.map(person => person.id));
     const records = (
       await db.execute<any>(
         sql`SELECT user_id AS "userId",event_kind AS kind,event_id AS "eventId",status,notes,revision,roles FROM member_attendances WHERE club_id=${club}`,
       )
-    ).rows.filter((r) =>
+    ).rows.filter((r) => visibleIds.has(r.userId) &&
+      (!Array.isArray(r.roles) || !r.roles.length || canAccessMemberAttendance(req.session.role, r.roles)) &&
       events.some((e) => e.id === r.eventId && e.kind === r.kind),
     );
-    const list = people.filter(
+    const list = visiblePeople.filter(
       (p) =>
         !teamId ||
         p.teamIds.includes(teamId) ||
@@ -630,11 +649,15 @@ router.put(
         const p = people.find((p) => p.id === r.userId);
         if (!p)
           throw new MemberError(404, "Membro non appartenente alla società.");
+        if (!canAccessMemberAttendance(req.session.role, p.roles))
+          throw new MemberError(403, "Non autorizzato alle presenze di questo membro.");
         const old = (
           await tx.execute<any>(
             sql`SELECT * FROM member_attendances WHERE club_id=${club} AND user_id=${r.userId} AND event_kind=${body.kind} AND event_id=${body.eventId} FOR UPDATE`,
           )
         ).rows[0];
+        if (Array.isArray(old?.roles) && old.roles.length && !canAccessMemberAttendance(req.session.role, old.roles))
+          throw new MemberError(403, "Non autorizzato a modificare questa presenza storica.");
         if ((old?.revision ?? 0) !== r.revision)
           throw new MemberError(
             409,

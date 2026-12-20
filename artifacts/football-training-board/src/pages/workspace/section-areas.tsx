@@ -68,9 +68,21 @@ export default function WorkspaceSectionAreasPage() {
 
   const AREAS = [
     {
+      key: "presidente",
+      label: language === "it" ? "Area Presidente" : "President Area",
+      description: language === "it" ? "Supervisione e gestione della società" : "Club oversight and management",
+      href: "/presidente/login",
+      icon: Shield,
+      gradient: "from-emerald-600/20 to-emerald-600/5",
+      border: "border-emerald-500/20 hover:border-emerald-400/40",
+      iconBg: "bg-emerald-500/10",
+      iconColor: "text-emerald-400",
+      glow: "hover:shadow-emerald-500/10",
+    },
+    {
       key: "admin",
-      label: language === "it" ? "Area Presidente" : "Presidente Area",
-      description: language === "it" ? "Accesso completo: membri, fatturazione, impostazioni" : "Full access: members, billing, settings and all areas",
+      label: language === "it" ? "Amministrazione e contabilità" : "Administration and accounting",
+      description: language === "it" ? "Gestione amministrativa, contabilità e supporto alla presidenza" : "Administration, accounting and support for the president",
       href: "/admin/login",
       icon: Settings,
       gradient: "from-emerald-600/20 to-emerald-600/5",

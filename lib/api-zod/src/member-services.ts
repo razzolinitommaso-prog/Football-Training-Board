@@ -12,7 +12,7 @@ export const memberRoleLabels = {
   team_manager: "Dirigente",
   director: "Direttore generale",
   presidente: "Presidente",
-  admin: "Amministratore",
+  admin: "Amministrazione e contabilità",
   secretary: "Segreteria",
   warehouse_keeper: "Magazziniere",
   maintenance: "Manutentore",

@@ -93,14 +93,21 @@ const AREA_CONFIGS: Record<string, AreaConfig> = {
   },
   admin: {
     role: "admin",
-    label: "Area Presidente",
-    description: "Accesso completo a tutte le funzionalità di gestione e impostazioni del club",
+    label: "Area Amministrazione e contabilità",
+    description: "Gestione amministrativa, contabilità e impostazioni della società",
     Icon: Settings,
     accent: "text-emerald-400",
     accentBg: "bg-emerald-500/10",
     accentBorder: "border-emerald-500/20",
     accentGlow: "focus:ring-emerald-500/20 focus:border-emerald-500/50",
     gradientFrom: "from-emerald-950/30",
+  },
+  presidente: {
+    role: "presidente",
+    label: "Area Presidente",
+    description: "Supervisione e gestione della società",
+    Icon: Shield,
+    accent: "text-emerald-400", accentBg: "bg-emerald-500/10", accentBorder: "border-emerald-500/20", accentGlow: "focus:ring-emerald-500/20 focus:border-emerald-500/50", gradientFrom: "from-emerald-950/30",
   },
   fitness: {
     role: "fitness_coach",
@@ -213,6 +220,7 @@ export function AreaLoginPage({ areaKey }: AreaLoginProps) {
       const roleFromResponse = String((payload as any)?.role ?? "").trim();
       const areaRoleMap: Record<string, string[]> = {
         admin: ["admin", "presidente"],
+        presidente: ["presidente"],
         director: ["director"],
         sporting: ["sporting_director"],
         secretary: ["secretary"],
@@ -374,6 +382,7 @@ export function SportingDirectorLoginPage() { return <AreaLoginPage areaKey="spo
 export function TechnicalLoginPage() { return <AreaLoginPage areaKey="technical" />; }
 export function DirectorLoginPage() { return <AreaLoginPage areaKey="director" />; }
 export function AdminLoginPage() { return <AreaLoginPage areaKey="admin" />; }
+export function PresidenteLoginPage() { return <AreaLoginPage areaKey="presidente" />; }
 export function FitnessLoginPage() { return <AreaLoginPage areaKey="fitness" />; }
 export function ParentLoginPage() {
   const { user, isLoading } = useAuth();

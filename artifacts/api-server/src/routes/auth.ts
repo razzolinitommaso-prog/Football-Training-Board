@@ -286,6 +286,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
 
     const areaRoleMap: Record<string, string[]> = {
       admin: ["admin", "presidente"],
+      presidente: ["presidente"],
       director: ["director"],
       sporting: ["sporting_director"],
       secretary: ["secretary"],

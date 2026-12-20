@@ -305,7 +305,7 @@ function noteRecipientLabel(recipient: "secretary" | "technical_director" | "coa
 function dashboardRoleLabel(role: string): string {
   const normalized = normalizeSessionRole(role);
   const labels: Record<string, string> = {
-    admin: "Admin",
+    admin: "Amministrazione e contabilità",
     presidente: "Presidente",
     director: "Direttore",
     sporting_director: "Direttore sportivo",

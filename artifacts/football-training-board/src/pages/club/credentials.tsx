@@ -20,7 +20,7 @@ async function apiFetch(path: string, options?: RequestInit) {
 const ROLE_PERMISSIONS: { role: string; label: string; color: string; areas: string[] }[] = [
   {
     role: "admin",
-    label: "Amministratore",
+    label: "Amministrazione e contabilità",
     color: "bg-purple-500/10 text-purple-400 border-purple-500/20",
     areas: ["Dashboard", "Squadre", "Giocatori", "Allenamenti", "Partite", "Presenze", "Bacheca tattica", "Stazioni", "Stagioni", "Segreteria", "Fitness", "Fatturazione", "Accesso Genitori"],
   },
@@ -69,7 +69,8 @@ const ROLE_PERMISSIONS: { role: string; label: string; color: string; areas: str
 ];
 
 const LOGIN_PATHS = [
-  { role: "admin",             label: "Amministratore",     path: "/admin/login",    icon: "🛡️" },
+  { role: "presidente", label: "Presidente", path: "/presidente/login", icon: "🛡️" },
+  { role: "admin",             label: "Amministrazione e contabilità",     path: "/admin/login",    icon: "🛡️" },
   { role: "coach",             label: "Allenatore",         path: "/coach/login",    icon: "⚽" },
   { role: "technical_director",label: "Direttore Tecnico",  path: "/technical/login",icon: "📊" },
   { role: "director",          label: "Direttore Generale", path: "/director/login", icon: "🏢" },

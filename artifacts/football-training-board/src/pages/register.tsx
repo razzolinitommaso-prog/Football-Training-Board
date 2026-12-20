@@ -239,7 +239,7 @@ export default function Register() {
         <form onSubmit={handleSubmit} className="space-y-8">
           {/* ACCOUNT AMMINISTRATORE */}
           <div className="bg-white/[0.03] border border-white/5 rounded-2xl p-6">
-            <SectionHeader icon={User} label="Account Amministratore" />
+            <SectionHeader icon={User} label="Account amministrazione e contabilità" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Nome" required>
                 <Input value={form.firstName} onChange={set("firstName")} placeholder="Mario" className={inputCls} />
