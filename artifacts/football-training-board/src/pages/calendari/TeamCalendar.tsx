@@ -3003,13 +3003,13 @@ function MatchCard({
         </MatchWorkspacePanel>
 
         {/* Convocazioni / schieramenti */}
-        {canViewMatchPlan && tournamentDayMode && workspaceSection !== "resoconto" && (
-          <div className="space-y-3">
+        {canViewMatchPlan && tournamentDayMode && (
+          <div className="space-y-3" hidden={workspaceSection === "resoconto"}>
             {workspace && <PlayerEventRequests kind="match" eventId={match.id} teamId={match.teamId}
               candidates={rosterForMatch.filter(player => player.teamId !== match.teamId && (("isSupplemental" in player && player.isSupplemental) || ("supplementalTeamId" in player && player.supplementalTeamId === match.teamId)))
                 .map(player => ({ id:player.id, name:`${player.lastName} ${player.firstName}` }))} />}
             {workspace || !onOpenMatch
-              ? <TournamentDayCallups key={match.id+":"+workspaceSection} matchId={match.id} initialTab={workspaceSection==="schieramenti"?"lineups":"callups"} />
+              ? <TournamentDayCallups key={match.id} matchId={match.id} initialTab={workspaceSection==="schieramenti"?"lineups":"callups"} />
               : <Button type="button" variant="outline" onClick={onOpenMatch}>Convocazione giornata</Button>}
           </div>
         )}

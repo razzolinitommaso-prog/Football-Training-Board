@@ -10,7 +10,8 @@ type Match = typeof matchesTable.$inferSelect;
 let ready: Promise<unknown> | undefined;
 
 export function ensureTournamentDayStorage() {
-  return ready ??= Promise.all([ensureParentTournamentAvailability(), ensureCallupRulesStorage()]).then(() => db.execute(sql`
+  return ready ??= Promise.all([ensureParentTournamentAvailability(), ensureCallupRulesStorage()]).then(async () => {
+    await db.execute(sql`
     CREATE TABLE IF NOT EXISTS tournament_day_callups (
       club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
       team_id integer NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -23,8 +24,14 @@ export function ensureTournamentDayStorage() {
       published_at timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY(club_id,team_id,tournament_key,day)
+    )`);
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS tournament_lineup_revisions (
+      id bigserial PRIMARY KEY, club_id integer NOT NULL, team_id integer NOT NULL, match_id integer NOT NULL,
+      plan jsonb NOT NULL, changed_by integer NOT NULL, archived_at timestamptz NOT NULL DEFAULT now()
     )
-  `)).catch(error => { ready = undefined; throw error; });
+  `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS tournament_lineup_revisions_match_idx ON tournament_lineup_revisions(club_id,match_id)`);
+  }).catch(error => { ready = undefined; throw error; });
 }
 
 /** Match identity follows the same shared/legacy key already used for family availability. */
@@ -89,6 +96,13 @@ export function readTournamentGameDraft(match: Match, capacity: number): Tournam
   });
   return { matchId:match.id, duration:Number.isFinite(duration) && duration > 0 ? duration : 15, fractions,
     ...(parts.length === 2 ? { firstPartMinutes:parts[0] } : {}) };
+}
+
+/** A saved fraction may be emptied deliberately, but never silently on publication or navigation. */
+export function tournamentLineupCleared(previous: TournamentGameDraft, next: TournamentGameDraft) {
+  const hadStarters=previous.fractions.some(part=>part.length>0);
+  return hadStarters && (!next.fractions.some(part=>part.length>0) ||
+    previous.fractions.length===next.fractions.length && previous.fractions.some((part,index)=>part.length>0&&!next.fractions[index].length));
 }
 
 export function validTournamentGameDraft(value: unknown, playerIds: number[], capacity: number): value is TournamentGameDraft {

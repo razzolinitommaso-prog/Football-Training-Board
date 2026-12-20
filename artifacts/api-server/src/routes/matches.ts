@@ -1,7 +1,7 @@
 import { archiveLineupPdf, ensureMatchDocumentsStorage, matchRefertoTemplate } from "../lib/match-documents";
 import { customRefertoFieldsSchema, customRefertoSlots, refertoTemplateFields, refertoTemplateMarkSchema, matchRefertoModel, matchRefertoFieldsSchema, refertoSignerSlots, refertoProvince, refertoProvinces, piccoliAmiciSignatureSchema, type PiccoliAmiciFields, type PiccoliAmiciSignature, type MatchRefertoModel } from "@workspace/api-zod";
 import { ensurePlayerLoans, matchLoanBlocks } from "../lib/player-loans";
-import { ensureTournamentDayStorage, resolveTournamentDay, tournamentGamePlan, tournamentGameLocked, readTournamentGameDraft, validTournamentGameDraft, buildTournamentGamePlan, type TournamentGameDraft } from "../lib/tournament-day-callups";
+import { ensureTournamentDayStorage, resolveTournamentDay, tournamentGamePlan, tournamentGameLocked, readTournamentGameDraft, tournamentLineupCleared, validTournamentGameDraft, buildTournamentGamePlan, type TournamentGameDraft } from "../lib/tournament-day-callups";
 import { rosterMembers } from "../lib/training-roster-policy";
 import { isArchivedPlayer, matchReportScore, matchReportScoreError } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
@@ -1895,12 +1895,25 @@ router.put("/matches/:id/tournament-day",requireAuth,async(req,res)=>{
     const callups=await tx.select().from(callUpsTable).where(inArray(callUpsTable.matchId,current.map(game=>game.id)));
     if(current.some(game=>tournamentGameLocked(game)&&games.some(value=>(value as TournamentGameDraft).matchId===game.id)))
       return {error:"Uno schieramento è stato chiuso. Ricarica per aggiornare le gare ancora modificabili."};
+    const cleared=current.filter(game=>{
+      const draft=(games as TournamentGameDraft[]).find(value=>value.matchId===game.id);
+      return draft&&tournamentLineupCleared(readTournamentGameDraft(game,capacity),draft);
+    });
+    if(cleared.length&&req.body?.confirmClearLineups!==true)return {error:"Uno o più schieramenti salvati verrebbero svuotati. Riapri gli schieramenti e conferma esplicitamente la modifica."};
     for(const game of current){
       if(tournamentGameLocked(game))continue;
       const draft=(games as TournamentGameDraft[]).find(value=>value.matchId===game.id);
       if(!draft)continue;
       const meeting={at,place,key:day.key,day:day.day};
       const plan=buildTournamentGamePlan(game,draft,ids,capacity,meeting);
+      const oldPlan=tournamentGamePlan(game);
+      if(!isDeepStrictEqual(oldPlan,plan)){
+        // Save both the previous state (including legacy plans) and the committed version.
+        for(const version of [oldPlan,plan].filter(value=>value.periods?.length))await tx.execute(sql`
+          INSERT INTO tournament_lineup_revisions(club_id,team_id,match_id,plan,changed_by)
+          SELECT ${clubId},${day.teamId},${game.id},${JSON.stringify(version)}::jsonb,${userId}
+          WHERE NOT EXISTS (SELECT 1 FROM tournament_lineup_revisions WHERE club_id=${clubId} AND match_id=${game.id} AND plan=${JSON.stringify(version)}::jsonb)`);
+      }
       await tx.update(matchesTable).set({matchPlan:plan,notes:splitPublicNotesAndPlan(game.notes).publicNotes}).where(and(eq(matchesTable.id,game.id),eq(matchesTable.clubId,clubId)));
       const prior=callups.filter(row=>row.matchId===game.id);
       await tx.execute(sql`UPDATE call_ups SET status='availability' WHERE match_id=${game.id} AND parent_availability_status IS NOT NULL

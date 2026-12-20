@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { buildMatchRotationSummary, matchPeriodParts } from "@workspace/api-zod";
 import { Button } from "@/components/ui/button";
@@ -46,28 +46,57 @@ export function TournamentDayCallups({matchId,initialTab="callups"}:{matchId:num
   const query=useQuery({queryKey:key,queryFn:()=>request<Day>("/api/matches/"+matchId+"/tournament-day"),refetchOnWindowFocus:false});
   if(query.isPending)return <p className="text-sm text-muted-foreground">Caricamento convocazione della giornata…</p>;
   if(query.isError||!query.data)return <div role="alert" className="space-y-2 text-sm text-destructive"><p>{query.error?.message??"Giornata non disponibile."}</p><Button variant="outline" onClick={()=>query.refetch()}>Riprova</Button></div>;
-  return <DayEditor key={query.data.revision} data={query.data} matchId={matchId} initialTab={initialTab} queryKey={key}/>;
+  const draftKey=JSON.stringify(["ftb-tournament-draft",auth.club?.id,auth.user?.id,query.data.teamId,query.data.key,query.data.date]);
+  return <DayEditor key={query.data.revision} data={query.data} matchId={matchId} initialTab={initialTab} queryKey={key} draftKey={draftKey}/>;
 }
 
-function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;initialTab:"callups"|"lineups";queryKey:unknown[]}){
+type LocalDayDraft={revision:string;selected:number[];meetingAt:string;place:string;games:GameDraft[]};
+function initialDayDraft(data:Day,key:string):LocalDayDraft{
+  const saved={revision:data.revision,selected:data.playerIds,meetingAt:localDateTime(data.meetingAt),place:data.meetingPlace,
+    games:data.games.filter(game=>!game.locked).map(game=>({...game.draft,fractions:game.draft.fractions.map(part=>part.filter(id=>data.playerIds.includes(id)))}))};
+  if(data.editable)try{
+    const local=JSON.parse(sessionStorage.getItem(key)??"null") as LocalDayDraft|null;
+    if(local?.revision===data.revision&&Array.isArray(local.games)&&Array.isArray(local.selected))return local;
+  }catch{/* The server data remains available if browser storage is disabled. */}
+  return saved;
+}
+
+function DayEditor({data,matchId,initialTab,queryKey,draftKey}:{data:Day;matchId:number;initialTab:"callups"|"lineups";queryKey:unknown[];draftKey:string}){
   const qc=useQueryClient();
   const [tab,setTab]=useState(initialTab);
-  const [selected,setSelected]=useState(data.playerIds);
-  const [meetingAt,setMeetingAt]=useState(localDateTime(data.meetingAt));
-  const [place,setPlace]=useState(data.meetingPlace);
-  const [draft,setDraft]=useState(data.games.filter(game=>!game.locked).map(game=>({
-    ...game.draft,fractions:game.draft.fractions.map(part=>part.filter(id=>data.playerIds.includes(id))),
-  })));
+  useEffect(()=>setTab(initialTab),[initialTab]);
+  const [initial]=useState(()=>initialDayDraft(data,draftKey));
+  const [selected,setSelected]=useState(initial.selected);
+  const [meetingAt,setMeetingAt]=useState(initial.meetingAt);
+  const [place,setPlace]=useState(initial.place);
+  const [draft,setDraft]=useState(initial.games);
+  useEffect(()=>{
+    if(!data.editable)return;
+    try{sessionStorage.setItem(draftKey,JSON.stringify({revision:data.revision,selected,meetingAt,place,games:draft}));}catch{/* Storage is optional. */}
+  },[draftKey,data.revision,data.editable,selected,meetingAt,place,draft]);
   const [notice,setNotice]=useState("");
   const save=useMutation({
-    mutationFn:(publish:boolean)=>request<{notifications:number}>("/api/matches/"+matchId+"/tournament-day","PUT",{
-      playerIds:selected,meetingAt:meetingAt?new Date(meetingAt).toISOString():"",meetingPlace:place,games:draft,revision:data.revision,publish,
+    mutationFn:({publish,confirmClearLineups}:{publish:boolean;confirmClearLineups:boolean})=>request<{notifications:number}>("/api/matches/"+matchId+"/tournament-day","PUT",{
+      playerIds:selected,meetingAt:meetingAt?new Date(meetingAt).toISOString():"",meetingPlace:place,games:draft,revision:data.revision,publish,confirmClearLineups,
     }),
-    onSuccess:async(_,published)=>{
-      setNotice(published?"Convocazione pubblicata per tutta la giornata.":"Convocazione e schieramenti salvati.");
+    onSuccess:async(_,{publish})=>{
+      try{sessionStorage.removeItem(draftKey);}catch{/* Storage is optional. */}
+      setNotice(publish?"Convocazione pubblicata per tutta la giornata.":"Convocazione e schieramenti salvati.");
       await Promise.all([qc.invalidateQueries({queryKey}),qc.invalidateQueries({queryKey:["/api/matches"]})]);
     },
   });
+  function saveDay(publish:boolean){
+    const clears=draft.some(game=>{
+      const previous=data.games.find(item=>item.id===game.matchId)?.draft.fractions??[];
+      return previous.some(part=>part.length>0)&&(!game.fractions.some(part=>part.length>0)||
+        previous.length===game.fractions.length&&previous.some((part,index)=>part.length>0&&!game.fractions[index].length));
+    });
+    if(clears&&!window.confirm("Stai svuotando uno o più schieramenti già salvati. Confermi questa modifica?"))return;
+    if(publish&&!window.confirm(draft.some(game=>!game.fractions.some(part=>part.length>0))
+      ?"Alcune gare sono ancora senza titolari. Vuoi pubblicare la convocazione della giornata?"
+      :"Pubblicare una sola convocazione per tutte le gare di questa giornata?"))return;
+    save.mutate({publish,confirmClearLineups:clears});
+  }
   const roster=data.roster.filter(player=>selected.includes(player.id));
   const blockedSelected=roster.some(player=>player.blocked);
   const historicalIds=new Set(data.games.filter(game=>game.locked).flatMap(game=>game.calledIds));
@@ -147,8 +176,8 @@ function DayEditor({data,matchId,initialTab,queryKey}:{data:Day;matchId:number;i
     {save.error&&<p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
     {notice&&<p role="status" className="text-sm text-primary">{notice}</p>}
     {data.editable&&<div className="flex flex-wrap justify-end gap-2">
-      <Button type="button" variant="outline" disabled={save.isPending||!meetingAt||!place.trim()||blockedSelected} onClick={()=>save.mutate(false)}>Salva giornata</Button>
-      <Button type="button" disabled={save.isPending||!meetingAt||!place.trim()||!selected.length||blockedSelected} onClick={()=>{if(window.confirm("Pubblicare una sola convocazione per tutte le gare di questa giornata?"))save.mutate(true);}}>Pubblica convocazione</Button>
+      <Button type="button" variant="outline" disabled={save.isPending||!meetingAt||!place.trim()||blockedSelected} onClick={()=>saveDay(false)}>Salva giornata</Button>
+      <Button type="button" disabled={save.isPending||!meetingAt||!place.trim()||!selected.length||blockedSelected} onClick={()=>saveDay(true)}>Pubblica convocazione</Button>
     </div>}
   </section>;
 }

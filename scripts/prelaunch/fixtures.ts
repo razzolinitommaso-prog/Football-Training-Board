@@ -159,6 +159,16 @@ export async function mockResponse(
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
+  if(scenario==="calendar-tournament-days"&&/^\/api\/matches\/(990|991)\/callup-eligibility$/.test(p))return Response.json({weekStart:"2026-12-14",rule:null,rows:[]});
+  if(scenario==="calendar-tournament-days"&&/^\/api\/matches\/(990|991)\/callups$/.test(p))return Response.json([]);
+  if(scenario==="calendar-tournament-days"&&/^\/api\/matches\/(990|991)\/tournament-day$/.test(p)){
+    const games=[990,991].map((id,index)=>({id,opponent:"Avversario del torneo",date:"2026-12-19T10:"+(index===0?"00":"15")+":00Z",location:"Campo test",homeAway:"away",locked:false,plan:null,draft:{matchId:id,duration:15,fractions:[[]]},calledIds:[101]}));
+    if(init?.method==="PUT"){
+      sessionStorage.setItem("fixture-tournament-payload",String(init.body));
+      return Response.json({ok:true,notifications:0});
+    }
+    return Response.json({key:"legacy:test",date:"2026-12-19",teamId:11,name:"Torneo di Natale e Capodanno Dicomano",capacity:3,editable:true,revision:"fixture-tournament-v1",playerIds:[101],publishedAt:null,meetingAt:"2026-12-19T09:00:00Z",meetingPlace:"Campo test",roster:[{...player,blocked:false,reason:""}],games});
+  }
   if (scenario === "secretary-match-documents" && p.startsWith("/api/secretary/match-documents")) {
     if (p.endsWith("/templates") && init?.method === "POST") {
       const body = JSON.parse(String(init.body));

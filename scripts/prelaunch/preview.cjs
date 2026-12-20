@@ -61,7 +61,7 @@ const fs = require("node:fs"),
   await createRequire(web.resolve("vite"))("esbuild").build({
     stdin:{contents:"export {default} from './artifacts/api-server/src/routes/export-downloads';",resolveDir:root,loader:"ts"},
     outfile:exportBundle,bundle:true,platform:"node",format:"cjs",packages:"external",
-    plugins:[{name:"fixture-auth",setup(b){b.onResolve({filter:/^\.\.\/lib\/auth$/},()=>({path:"auth",namespace:"fixture-auth"}));b.onLoad({filter:/.*/,namespace:"fixture-auth"},()=>({contents:"export function requireAuth(req,res,next){if(!req.session?.userId){res.status(401).json({error:'Not authenticated'});return;}next();}",loader:"js"}));}}],
+    plugins:[{name:"fixture-archive-limit",setup(b){b.onResolve({filter:/^\.\.\/lib\/player-archive$/},()=>({path:"archive-limit",namespace:"fixture-archive-limit"}));b.onLoad({filter:/.*/,namespace:"fixture-archive-limit"},()=>({contents:"export const archiveLimit=64*1024*1024;",loader:"js"}));}},{name:"fixture-auth",setup(b){b.onResolve({filter:/^\.\.\/lib\/auth$/},()=>({path:"auth",namespace:"fixture-auth"}));b.onLoad({filter:/.*/,namespace:"fixture-auth"},()=>({contents:"export function requireAuth(req,res,next){if(!req.session?.userId){res.status(401).json({error:'Not authenticated'});return;}next();}",loader:"js"}));}}],
     nodePaths:[path.join(root,"artifacts/api-server/node_modules")],
   });
   const Module=require("node:module").Module,compiled=new Module(exportBundle,module);compiled.filename=exportBundle;compiled.paths=[path.join(root,"artifacts/api-server/node_modules")];compiled._compile(fs.readFileSync(exportBundle,"utf8"),exportBundle);

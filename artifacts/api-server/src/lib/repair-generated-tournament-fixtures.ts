@@ -3,11 +3,26 @@ import { sql } from "drizzle-orm";
 import { ensureCallupRulesStorage, sqlRows } from "./callup-rule-storage";
 import { ensureSharedTournamentTables } from "./shared-tournament-storage";
 import { ensurePlayerLoans } from "./player-loans";
+import { splitPublicNotesAndPlan } from "./match-plan-notes";
 
 type Entry = { id:string; date:string; homeTeam:string; awayTeam:string; kind?:string; ownSide?:"home"|"away"|"none" };
 const normal = (value:string) => value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const day = (date:string) => new Date(date).toLocaleDateString("sv-SE",{timeZone:"Europe/Rome"});
 const pair = (entry:Entry) => [day(entry.date),...([normal(entry.homeTeam),normal(entry.awayTeam)].sort())].join("|");
+// A duplicate with a real formation must stay operational until an operator can
+// identify the correct destination. Its opponent or kickoff may be wrong.
+function hasSavedFormation(data: unknown): boolean {
+  const match=data as {match_plan?: unknown; notes?: string|null};
+  const plan=match.match_plan??splitPublicNotesAndPlan(match.notes??null).plan;
+  function populated(value:unknown):boolean {
+    if(!value||typeof value!=="object")return false;
+    if(Array.isArray(value))return value.some(populated);
+    const part=value as Record<string,unknown>;
+    if(Array.isArray(part.lineupPlayerIds)&&part.lineupPlayerIds.length>0&&part.lineupStarterCount!==0)return true;
+    return Object.values(part).some(populated);
+  }
+  return populated(plan);
+}
 const generated = (entry:Entry) => /^auto-match-\d+-\d+$/.test(entry.id);
 const clockMinute=(entry:Entry)=>{
   const [hours,minutes]=new Date(entry.date).toLocaleTimeString("en-GB",{timeZone:"Europe/Rome",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).split(":").map(Number);
@@ -83,6 +98,7 @@ export async function repairGeneratedTournamentFixtures() {
       // A genuine repeat at the same time and same orientation is ambiguous.
       if(row.program.some(other=>other.id!==entry.id && other.date===entry.date && normal(other.homeTeam)===normal(entry.homeTeam)&&normal(other.awayTeam)===normal(entry.awayTeam)))continue;
       const match=matches[0];
+      if(hasSavedFormation(match.data))continue;
       const [reportTable]=sqlRows<{present:boolean}>(await tx.execute(sql`SELECT to_regclass('piccoli_amici_match_reports') IS NOT NULL AS present`));
       if(reportTable?.present && sqlRows(await tx.execute(sql`SELECT match_id FROM piccoli_amici_match_reports WHERE match_id=${match.id}`)).length)continue;
       await tx.execute(sql`INSERT INTO tournament_fixture_repair_archive(match_id,club_id,state_id,match_data,entry_data,callup_data,publication_data)
@@ -116,6 +132,7 @@ export async function repairGeneratedTournamentFixtures() {
         const [reportTable]=sqlRows<{present:boolean}>(await tx.execute(sql`SELECT to_regclass('piccoli_amici_match_reports') IS NOT NULL AS present`));
         if(reportTable?.present&&sqlRows(await tx.execute(sql`SELECT match_id FROM piccoli_amici_match_reports WHERE match_id=${fixture.id}`)).length)continue;
         if(entry.ownSide==="none"){
+          if(hasSavedFormation(fixture.data))continue;
           await tx.execute(sql`INSERT INTO tournament_fixture_repair_archive(match_id,club_id,state_id,match_data,entry_data,callup_data,publication_data)
             VALUES(${fixture.id},${row.club_id},${row.id},${JSON.stringify(fixture.data)}::jsonb,${JSON.stringify(entry)}::jsonb,
               (SELECT coalesce(jsonb_agg(to_jsonb(c)),'[]'::jsonb) FROM call_ups c WHERE c.match_id=${fixture.id}),

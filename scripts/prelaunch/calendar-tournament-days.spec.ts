@@ -24,3 +24,24 @@ test('Mobile selected day shows full tournament name without horizontal overflow
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(392);
   await page.screenshot({path:'.tools/prelaunch/calendar-tournament-mobile.png',fullPage:true});
 });
+
+
+test('Tournament lineups survive navigation and are sent with publication',async({page})=>{
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto('/calendari/11?role=coach&openMatchId=990&scenario=calendar-tournament-days');
+  await page.addStyleTag({content:'[data-prelaunch-tools]{display:none!important}'});
+  await page.getByRole('button',{name:'Schieramenti',exact:true}).click();
+  await page.locator('summary').filter({hasText:'Avversario del torneo'}).first().click();
+  await page.getByRole('button',{name:/frazione 1: Riserva/}).click();
+  await page.getByRole('button',{name:'Convocati',exact:true}).click();
+  await page.getByRole('button',{name:'Schieramenti',exact:true}).click();
+  await page.locator('summary').filter({hasText:'Avversario del torneo'}).first().click();
+  await expect(page.getByRole('button',{name:/frazione 1: Titolare/})).toBeVisible();
+  await page.reload();
+  await page.getByRole('button',{name:'Schieramenti',exact:true}).click();
+  await page.locator('summary').filter({hasText:'Avversario del torneo'}).first().click();
+  await expect(page.getByRole('button',{name:/frazione 1: Titolare/})).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Pubblica convocazione',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture-tournament-payload')||'{}').games?.[0]?.fractions)).toEqual([[101]]);
+});
