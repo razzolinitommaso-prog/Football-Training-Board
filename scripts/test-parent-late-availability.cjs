@@ -63,6 +63,20 @@ module.exports=async({pg,base,call,routes})=>{
     assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"accept"},{"x-role":"collaborator","x-user":"4"})).status,200);
     assert.equal((await memberReply({status:"available"})).status,200);
     assert.equal((await pg.query("SELECT state FROM member_event_cover WHERE id=$1",[cover.id])).rows[0].state,"closed");
+    const collaborator={"x-role":"collaborator","x-user":"4"};
+    const notices=async()=>(await pg.query("SELECT title,message,target_user_ids FROM club_notifications WHERE title IN ('Indisponibilità revocata','Sostituzione annullata') ORDER BY id")).rows;
+    const revoked=await notices();
+    assert.ok(revoked.some(notice=>notice.title==="Indisponibilità revocata"&&notice.target_user_ids.includes(1)&&notice.message.includes("Coach Assigned")));
+    assert.ok(revoked.some(notice=>notice.title==="Sostituzione annullata"&&notice.target_user_ids.includes(4)));
+    for(const headers of [{},collaborator]) {
+      const result=await workflow("","GET",undefined,headers);
+      assert.equal(result.status,200,JSON.stringify(result));
+      assert.ok(!result.data.cover.some(item=>item.id===cover.id));
+      assert.ok(result.data.closedCover.some(item=>item.id===cover.id&&item.state==="closed"&&item.candidate_id===4));
+    }
+    assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"accept"},collaborator)).status,409);
+    assert.equal((await memberReply({status:"available"})).status,200);
+    assert.deepEqual(await notices(),revoked);
     await pg.exec(`
       DELETE FROM team_staff_assignments WHERE id=3;
       INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,is_postponed,reschedule_tbd)
@@ -75,6 +89,10 @@ module.exports=async({pg,base,call,routes})=>{
     assert.equal((await workflow(`/cover/${vacancy.id}`,"PATCH",{action:"assign",candidateId:4})).status,200);
     assert.equal((await workflow(`/cover/${vacancy.id}`,"PATCH",{action:"decline"},{"x-role":"collaborator","x-user":"4"})).status,200);
     assert.equal((await pg.query("SELECT state FROM member_event_cover WHERE id=$1",[vacancy.id])).rows[0].state,"open");
+    assert.equal((await workflow("/reply","PATCH",{key:"match:9005",status:"available"},coach)).status,200);
+    assert.equal((await pg.query("SELECT state FROM member_event_cover WHERE id=$1",[vacancy.id])).rows[0].state,"closed");
+    assert.ok((await notices()).some(notice=>notice.title==="Indisponibilità revocata"&&notice.message.includes("Gara senza collaboratore")));
+    console.log("PASS member revocation: manager and substitute notices, closed replacements visible and read-only, no duplicate on retry, uncovered vacancy closed.");
     await routes.ensureParentFamilyLinks();
     await routes.ensureParentTrainingAvailabilityTable();
     await pg.exec(`

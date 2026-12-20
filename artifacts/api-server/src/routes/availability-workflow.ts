@@ -46,7 +46,11 @@ router.get("/availability-workflow", async(req,res)=>{
   const manager=availabilityCoverManagers.includes(role);
   const sections=manager ? await resolveAllowedClubSections(req,undefined) : [];
   const events = await memberEvents(db,club,user);
-  const [requests, cover, candidates] = await Promise.all([
+  const coverQuery=sql`SELECT c.*,concat(u.first_name,' ',u.last_name) AS candidate_name,
+      concat(absent.first_name,' ',absent.last_name) AS absent_name FROM member_event_cover c JOIN users absent ON absent.id=c.absent_user_id
+      LEFT JOIN teams t ON t.id=c.team_id LEFT JOIN users u ON u.id=c.candidate_id
+      WHERE c.club_id=${club} AND (c.candidate_id=${user} OR (${manager} AND ${scopeSql(sections)}))`;
+  const [requests, cover, closedCover, candidates] = await Promise.all([
     db.execute(sql`SELECT r.*, CASE WHEN r.kind='member' THEN concat(u.first_name,' ',u.last_name)
         ELSE concat(p.first_name,' ',p.last_name) END AS subject_name
       FROM availability_requests r LEFT JOIN teams t ON t.id=r.team_id
@@ -55,15 +59,12 @@ router.get("/availability-workflow", async(req,res)=>{
       WHERE r.club_id=${club} AND ((r.kind='member' AND r.subject_id=${user}) OR
         (${manager} AND r.state='pending' AND (r.kind='member' OR ${availabilityManagers.includes(role)}) AND ${scopeSql(sections)}))
       ORDER BY r.created_at DESC LIMIT 100`),
-    db.execute(sql`SELECT c.*,concat(u.first_name,' ',u.last_name) AS candidate_name,
-      concat(absent.first_name,' ',absent.last_name) AS absent_name FROM member_event_cover c JOIN users absent ON absent.id=c.absent_user_id
-      LEFT JOIN teams t ON t.id=c.team_id LEFT JOIN users u ON u.id=c.candidate_id
-      WHERE c.club_id=${club} AND c.state<>'closed'
-        AND (c.candidate_id=${user} OR (${manager} AND ${scopeSql(sections)})) ORDER BY c.starts_at LIMIT 100`),
+    db.execute(sql`${coverQuery} AND c.state<>'closed' ORDER BY c.starts_at LIMIT 100`),
+    db.execute(sql`${coverQuery} AND c.state='closed' ORDER BY c.starts_at DESC LIMIT 100`),
     manager ? activeCandidates(db,club,null) : [],
   ]);
   res.json({ events:events.map(event=>({...event,deadline:event.kind==="training"?event.starts_at:availabilityDeadline(event.starts_at,15)})),
-    requests:requests.rows, cover:cover.rows, candidates, manager });
+    requests:requests.rows, cover:cover.rows, closedCover:closedCover.rows, candidates, manager });
 });
 
 router.patch("/availability-workflow/reply",async(req,res)=>{
@@ -116,6 +117,12 @@ router.patch("/availability-workflow/reply",async(req,res)=>{
           WHERE club_id=${club} AND event_key=${key} AND absent_user_id=${user} AND state<>'closed' RETURNING candidate_id`);
         const candidate=rows[0]?.candidate_id;
         if(candidate) await notifyAvailabilityMembers(tx,club,[candidate],"Sostituzione annullata",`${event.title}. Il membro assegnato è tornato disponibile.`);
+        if(event.status==="unavailable") {
+          const {rows:[member]}=await tx.execute<{name:string}>(sql`SELECT concat(first_name,' ',last_name) AS name FROM users WHERE id=${user}`);
+          const managers=(await coverageManagers(tx,club)).filter(id=>id!==user&&id!==candidate);
+          const message=`${member?.name || "Il membro"} è tornato disponibile · ${event.title} · ${event.starts_at.toLocaleString("it-IT",{timeZone:"Europe/Rome"})}.`;
+          await notifyAvailabilityMembers(tx,club,managers,"Indisponibilità revocata",rows.length?`${message} La sostituzione è stata annullata.`:message);
+        }
       }
       return {status};
     });
