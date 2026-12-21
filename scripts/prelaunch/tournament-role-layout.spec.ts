@@ -62,6 +62,12 @@ for (const role of ["secretary", "technical_director"]) {
         await page.getByRole("button", { name: "Lavagna campi", exact: true }).click();
         await page.getByRole("button", { name: "Modifica lavagna e numero campi" }).click();
         await expect(editor.getByLabel("Campi da usare", { exact: false })).toBeFocused();
+        await expect(editor.getByLabel("Squadre invitate")).toHaveValue(/Rufina/);
+        await editor.getByLabel("Squadra da sostituire").selectOption("Rufina");
+        await editor.getByLabel("Nuova società").fill("Nuova società test");
+        await editor.getByRole("button", { name: "Sostituisci squadra", exact: true }).click();
+        await expect(editor.locator("summary").filter({ hasText: "Nuova società test" })).toBeVisible();
+        await expect(editor.getByLabel("Squadre invitate")).not.toHaveValue(/Rufina/);
         await editor.getByRole("button", { name: "Nuova disposizione mista" }).click();
         await editor.getByLabel("Formato nuovo campo").selectOption("3");
         await editor.getByRole("button", { name: "Aggiungi campo" }).click();

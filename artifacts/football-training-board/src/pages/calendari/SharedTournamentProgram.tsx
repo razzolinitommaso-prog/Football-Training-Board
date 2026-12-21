@@ -63,6 +63,12 @@ const localInput = (date: string) => {
 };
 const emptyPlanning: TournamentPlanning = { invitedTeams: [], namedFields: [], layout: null };
 const cleanNames = (names: string[]) => [...new Set(names.map(name => name.trim()).filter(Boolean))];
+const teamKey = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase("it");
+function invitedFromProgram(program: Entry[], invited: string[]) {
+  const ownNames = new Set(program.flatMap(entry => entry.ownSide === "home" ? [teamKey(entry.homeTeam)] : entry.ownSide === "away" ? [teamKey(entry.awayTeam)] : []));
+  const actual = program.filter(entry => entry.finalsPolicy !== "program-only").flatMap(entry => [entry.homeTeam, entry.awayTeam]);
+  return [...new Map(cleanNames([...invited, ...actual]).filter(name => !ownNames.has(teamKey(name))).map(name => [teamKey(name), name])).values()];
+}
 const programmeDate = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", dateStyle: "full" });
 const programmeTime = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" });
 
@@ -136,6 +142,9 @@ export default function SharedTournamentProgram({
   const [open, setOpen] = useState(false),
     [draft, setDraft] = useState<Entry[]>([]);
   const [planning, setPlanning] = useState<TournamentPlanning>(emptyPlanning);
+  const [replacementSource, setReplacementSource] = useState("");
+  const [replacementName, setReplacementName] = useState("");
+  const [replacementError, setReplacementError] = useState("");
   const [view, setView] = useState<"program" | "fields" | "information" | "results" | "callups">("program");
   const [dayFilter,setDayFilter]=useState("");
   const [onlyOwn,setOnlyOwn]=useState(false);
@@ -147,6 +156,16 @@ export default function SharedTournamentProgram({
   const savedPlanning = query.data?.planning ?? emptyPlanning;
   const draftFields = cleanNames([...planning.namedFields, ...(planning.layout ? tournamentPitchGrid(planning.layout).pitches.map(pitch => pitch.name) : [])]);
   const teamSuggestions = cleanNames([club?.name || teamName, ...planning.invitedTeams, ...draft.flatMap(entry => [entry.homeTeam, entry.awayTeam])]);
+  const participants = invitedFromProgram(draft, planning.invitedTeams);
+  const replacementCount = draft.filter(entry => [entry.homeTeam, entry.awayTeam].some(name => teamKey(name) === teamKey(replacementSource))).length;
+  function replaceTeam() {
+    const source = teamKey(replacementSource), name = replacementName.trim();
+    if (!source || !name || name.length > 120 || teamKey(name) === source) { setReplacementError("Indica una nuova società valida."); return; }
+    if (teamSuggestions.some(team => teamKey(team) === teamKey(name))) { setReplacementError("La società è già presente nel programma. Scegli una società diversa."); return; }
+    setDraft(old => old.map(entry => ({ ...entry, homeTeam: teamKey(entry.homeTeam) === source ? name : entry.homeTeam, awayTeam: teamKey(entry.awayTeam) === source ? name : entry.awayTeam })));
+    setPlanning(old => ({ ...old, invitedTeams: cleanNames([...old.invitedTeams.filter(team => teamKey(team) !== source), name]) }));
+    setReplacementSource(""); setReplacementName(""); setReplacementError("");
+  }
   const invalidPlanning = cleanNames(planning.invitedTeams).some(name => name.length > 120) || cleanNames(planning.invitedTeams).length > 100 ||
     cleanNames(planning.namedFields).some(name => name.length > 100) || cleanNames(planning.namedFields).length > 50;
   const invalidFieldPositions = planning.layout ? misplacedTournamentPitches(planning.layout).size > 0 : false;
@@ -225,7 +244,7 @@ export default function SharedTournamentProgram({
     },
     onSuccess: result => {
       if (!result) return;
-      if (!open) setPlanning(savedPlanning);
+      setPlanning(old => { const base = open ? old : savedPlanning; return { ...base, invitedTeams: invitedFromProgram(result.program, base.invitedTeams) }; });
       setRevision(result.revision); setDraft(result.program); save.reset();
       setImportNotice(`${result.fileName} · ${teamName}: ${result.added} nuove gare, ${result.matched} già presenti.${result.correctedDates ? ` Anno riallineato alle fasi configurate per ${result.correctedDates} gare.` : ""} Verifica l’anteprima e salva per confermare.`);
       setOpen(true);
@@ -242,7 +261,8 @@ export default function SharedTournamentProgram({
     if (!query.data) return;
     setRevision(query.data.revision);
     setDraft(structuredClone(query.data.program));
-    setPlanning(savedPlanning);
+    setPlanning({ ...savedPlanning, invitedTeams: invitedFromProgram(query.data.program, savedPlanning.invitedTeams) });
+    setReplacementSource(""); setReplacementName(""); setReplacementError("");
     save.reset(); importProgram.reset(); setImportNotice("");
     setEditFields(fields);
     setOpen(true);
@@ -367,6 +387,15 @@ export default function SharedTournamentProgram({
                   onChange={event => setPlanning({ ...planning, namedFields: event.target.value.split("\n") })} />
               </div>
             </div>
+            <section className="space-y-2 rounded-lg border p-3">
+              <h3 className="text-sm font-semibold">Sostituisci squadra</h3>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="space-y-1 text-sm">Squadra da sostituire<select aria-label="Squadra da sostituire" className="block h-10 w-full rounded-md border bg-background px-2" value={replacementSource} onChange={event => { setReplacementSource(event.target.value); setReplacementError(""); }}><option value="">Scegli una partecipante</option>{participants.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+                <label className="space-y-1 text-sm">Nuova società<Input value={replacementName} maxLength={120} onChange={event => { setReplacementName(event.target.value); setReplacementError(""); }} placeholder="Nome della nuova partecipante" /></label>
+              </div>
+              <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" disabled={!replacementSource || !replacementName.trim() || save.isPending} onClick={replaceTeam}>Sostituisci squadra</Button>{replacementSource && <span className="text-sm text-muted-foreground">{replacementCount} gare da aggiornare</span>}</div>
+              {replacementError && <p role="alert" className="text-sm text-destructive">{replacementError}</p>}
+            </section>
             {invalidPlanning && <p role="alert" className="text-sm text-destructive">Verifica i nomi e il numero di squadre e campi. Puoi inserire fino a 100 invitate e 50 campi manuali.</p>}
             {canManageFieldLayouts(role) ? <TournamentFieldBoard layout={planning.layout} onChange={layout => setPlanning({ ...planning, layout })} /> : planning.layout && <TournamentFieldMap layout={planning.layout} />}
             <datalist id={`tournament-pitches-${teamId}`}>{draftFields.map(name => <option key={name} value={name} />)}</datalist>

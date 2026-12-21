@@ -916,9 +916,19 @@ router.put(
       const {
         rows: [state],
       } = await client.query(
-        "SELECT id,scores FROM tournament_states WHERE club_id=$1 AND team_id=$2 AND normalized_competition=$3 FOR UPDATE",
+        "SELECT id,scores,program FROM tournament_states WHERE club_id=$1 AND team_id=$2 AND normalized_competition=$3 FOR UPDATE",
         [req.session.clubId, b.teamId, norm],
       );
+      const changedScoredFixture = (state?.program ?? []).some((previous: { id: string; homeTeam: string; awayTeam: string }) => {
+        const score = state?.scores?.[previous.id];
+        const next = b.program.find(entry => entry.id === previous.id);
+        return score && (score.homeScore != null || score.awayScore != null) && next && (next.homeTeam !== previous.homeTeam || next.awayTeam !== previous.awayTeam);
+      });
+      if (changedScoredFixture) {
+        await client.query("ROLLBACK");
+        res.status(409).json({ error: "Una delle gare ha già un risultato registrato. Verifica prima il risultato nella sezione Risultati." });
+        return;
+      }
       const scores = Object.fromEntries(
         Object.entries(state?.scores ?? {}).filter(([key]) =>
           b.program.some((e) => e.id === key),

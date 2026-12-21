@@ -123,6 +123,8 @@ La scheda della giornata conserva la bozza quando si passa tra convocazioni, sch
 
 ### Disposizione mista dei campi
 
+Nel programma di ciascuna annata le società invitate vengono recuperate dalle gare già registrate e dalle nuove importazioni, oltre alle aggiunte manuali. Sostituisci squadra aggiorna tutte le occorrenze della partecipante nel programma mantenendo identificativi, date, orari, campi, fasi e lato della società. Le protezioni dei dati gara e dei risultati già registrati restano attive; la modifica viene confermata con il normale salvataggio del programma.
+
 La lavagna comune del torneo consente di alternare campi a 3, 4, 5, 7, 9 e 11 giocatori o spazi liberi, con dimensioni, posizione e rotazione indipendenti. La disposizione è condivisa dalle annate del torneo e viene riportata nel PDF. Le misure iniziali sono orientative e modificabili. L'API consente di cambiare la disposizione a DG, DS e DT, mantenendo la gestione del programma secondo i permessi esistenti. I dati precedenti con campi uniformi continuano a essere supportati.
 
 Dal calendario del cruscotto si apre anche **Disposizione campi**, con data, impianto e fasce orarie per gare in casa e allenamenti. I tre direttori possono salvare, modificare e annullare una disposizione, assegnare uno o più spazi a una singola attività e consultare le disposizioni delle altre fasce. Le sovrapposizioni geometriche, gli spazi assegnati due volte nella stessa fascia e le disposizioni sovrapposte sullo stesso impianto vengono rifiutati. I membri autorizzati consultano le assegnazioni pertinenti alle proprie annate. Gli allenamenti annullati o spostati sono letti dal calendario effettivo.
