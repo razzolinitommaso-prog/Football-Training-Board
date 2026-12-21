@@ -203,7 +203,7 @@ export default function TeamManagerArea() {
   return <div className={"mx-auto space-y-5 "+(["convocazioni","presenze","referti","distinte"].includes(view)?"max-w-6xl":view==="calendario"?"max-w-3xl":"max-w-2xl")}>
     {view !== "calendario" && <div><h1 className="text-2xl font-bold">Area Dirigenti</h1><p className="mt-1 text-sm text-muted-foreground">{club?.name} · Dirigente accompagnatore</p></div>}
     {Boolean(data?.teams.length)&&<label className="block space-y-2 text-sm font-medium">Squadra<ScrollableSelect aria-label="Squadra assegnata" value={data?.selectedTeamId??""} onValueChange={event=>{const next=new URLSearchParams(search);next.set("teamId",event);setLocation(`${location}?${next}`);}} className="block min-h-11 w-full rounded-xl border bg-background px-3">{data?.teams.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</ScrollableSelect></label>}
-    {(!view||view==="squadra")&&data.selectedTeamId&&<TeamPhoto key={data.selectedTeamId} teamId={data.selectedTeamId} name={team?.name??"Annata"}/>}
+    {(!view||view==="squadra")&&data.selectedTeamId&&<TeamPhoto key={data.selectedTeamId} teamId={data.selectedTeamId} name={team?.name??"Annata"} cover titleHref={!view?href("squadra"):undefined}/>}
     {!documentsView && view !== "calendario" && <nav aria-label="Scorciatoie area dirigenti" className="grid auto-rows-fr grid-cols-2 gap-3">
       <MemberAvailabilityShortcut />
       {paths.map(({path,label,Icon,summary}) => <DashboardShortcut key={path} href={href(path)} icon={Icon} title={label}

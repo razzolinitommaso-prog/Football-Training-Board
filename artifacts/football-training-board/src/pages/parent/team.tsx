@@ -51,7 +51,7 @@ export default function ParentTeamInfo() {
         </div>
       </div>
 
-      <TeamPhoto teamId={Number(teamId)} name={team.name}/>
+      <TeamPhoto teamId={Number(teamId)} name={team.name} cover onlyWhenPhoto/>
       {team.coaches && team.coaches.length > 0 && (
         <div className="bg-card border rounded-2xl p-5">
           <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground mb-3">Allenatori</h2>

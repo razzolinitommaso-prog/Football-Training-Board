@@ -11,6 +11,7 @@ import { parentEventLink, shortDay } from "@/lib/family-actions";
 import { trainingLocalDate } from "@workspace/api-zod";
 import { withApi } from "@/lib/api-base";
 import { eventReplyOpen } from "@/lib/calendar-appointments";
+import { TeamPhoto } from "@/components/team-photo";
 
 async function apiFetch(path: string) {
   const res = await fetch(withApi(`/api${path}`), { credentials: "include" });
@@ -133,6 +134,8 @@ export default function ParentDashboard() {
         <h1 className="text-2xl font-bold">Area Genitori</h1>
         <p className="text-muted-foreground text-sm mt-1">{club?.name ?? "La tua società"} — tutte le informazioni sulle squadre</p>
       </div>
+
+      {teams.filter(team=>team.id>0&&team.players?.some((player:any)=>player.isOwnChild)).map(team=><TeamPhoto key={team.id} teamId={team.id} name={team.name} cover onlyWhenPhoto titleHref="/parent/children"/>)}
 
       <nav aria-label="Scorciatoie area genitori" className="grid auto-rows-fr grid-cols-2 gap-3">
         <DashboardShortcut href="/parent/children" icon={Users} title={teams.length === 1 ? "Squadra" : "Squadre"}

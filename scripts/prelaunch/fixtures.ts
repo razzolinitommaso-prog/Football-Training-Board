@@ -6,6 +6,7 @@ const directiveExamples:any[]=[];
 const attachmentFetch=window.fetch.bind(window);
 const initialScenario = new URLSearchParams(location.search).get("scenario");
 const initialRole=new URLSearchParams(location.search).get("role");
+const fixtureTeamPhoto="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#418452"/><rect width="960" height="190" fill="#bedcf3"/><path d="M40 190h880v370H40z M480 190v370" fill="none" stroke="#fff" stroke-width="8"/></svg>');
 let tournamentProgramme: { program: unknown[]; planning?: unknown; revision: number } = { program: [], revision: 1 };
 let lateReplyStatus = "available";
 let clearancePlayerFixture:any={playerId:101,firstName:"Atleta",lastName:"Nullaosta",teamId:11,clubSection:"scuola_calcio",position:null,dateOfBirth:"2015-01-01",statusId:null,status:"pending",archived:false,transferAmount:null,swapPlayerData:null,notes:null,clearanceStartDate:null,clearanceExpiryDate:null,clearanceExpired:false};
@@ -266,7 +267,14 @@ export async function mockResponse(
     return Response.json(Array.from({length:7},(_,i)=>({teamId:11+i,seasonId:1,seasonName:"2026/2027",photoId:i===3?91:null,canEdit:true})));
   }
   if(scenario==="team-display-order"&&p==="/api/team-photos/14/image/91") {
-    return Response.json({dataUrl:"data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#418452"/><rect width="960" height="190" fill="#bedcf3"/><path d="M40 190h880v370H40z M480 190v370" fill="none" stroke="#fff" stroke-width="8"/></svg>')});
+    return Response.json({dataUrl:fixtureTeamPhoto});
+  }
+  if(scenario==="personal-team-photo"||scenario==="personal-team-no-photo") {
+    if(p==="/api/team-photos")return Response.json([{teamId:11,seasonId:70,seasonName:"2026/2027",photoId:scenario==="personal-team-photo"?91:null,canEdit:initialRole==="team_manager"}]);
+    if(p==="/api/team-photos/11/image/91")return Response.json({dataUrl:fixtureTeamPhoto});
+    if(p==="/api/parent/children")return Response.json([{...team,players:[{...player,isOwnChild:true}],rosterTeams:[{id:11,name:team.name}],nextTraining:null,nextMatch:null}]);
+    if(p==="/api/parent/team/11")return Response.json({...team,coaches:[],players:[{...player,isOwnChild:true}],upcomingTraining:[],upcomingMatches:[]});
+    if(p==="/api/dirigenti/overview")return Response.json({teams:[team],selectedTeamId:11,players:[player],matches:[],training:[],notifications:[]});
   }
   if(scenario?.startsWith("home-parent")){
     if(p==="/api/clubs/public/search")return Response.json(scenario==="home-parent-ambiguous"?[{id:999,name:'Società di collaudo',city:'Firenze'},{id:1000,name:'Società di collaudo',city:'Prato'}]:[{id:999,name:'Società di collaudo',city:'Firenze'}]);

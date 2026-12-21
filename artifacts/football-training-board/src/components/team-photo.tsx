@@ -33,7 +33,7 @@ async function preparePhoto(file: File) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export function TeamPhoto({teamId,name,compact=false,seasonId,titleHref}: {teamId:number;name:string;compact?:boolean;seasonId?:number|null;titleHref?:string}) {
+export function TeamPhoto({teamId,name,compact=false,cover=false,onlyWhenPhoto=false,seasonId,titleHref}: {teamId:number;name:string;compact?:boolean;cover?:boolean;onlyWhenPhoto?:boolean;seasonId?:number|null;titleHref?:string}) {
   const { profileKey, club, role } = useAuth();
   const queryClient = useQueryClient();
   const scope = ["team-photos",club?.id,profileKey,role];
@@ -72,11 +72,12 @@ export function TeamPhoto({teamId,name,compact=false,seasonId,titleHref}: {teamI
     } catch (err) { setError(err instanceof Error?err.message:"Foto non salvata."); }
     finally { setBusy(false); }
   }
-  if (!team&&!compact) return null;
+  if ((!team&&!compact)||(onlyWhenPhoto&&!photoId)) return null;
+  const coverLayout=compact||cover;
   const seasonLabel=historicSeason?history.data?.find(item=>item.seasonId===seasonId)?.seasonName:team?.seasonName;
   const actionClass="inline-flex min-h-11 min-w-12 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/25 bg-white/10 px-1.5 py-1 text-[10px] font-medium !text-white transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
-  return <section className={compact?"relative overflow-hidden bg-[#12372b] !text-white":"overflow-hidden rounded-xl border bg-card shadow-sm"}>
-    {compact?<header>
+  return <section className={coverLayout? `relative overflow-hidden bg-[#12372b] !text-white ${cover?"rounded-xl border shadow-sm":""}`:"overflow-hidden rounded-xl border bg-card shadow-sm"}>
+    {coverLayout?<header>
       {thumb.data?<button type="button" className="relative block aspect-[16/10] w-full cursor-pointer overflow-hidden bg-[#12372b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-[-3px]" onClick={()=>open("photo")} aria-label={`Ingrandisci foto di ${name}`}>
         <img src={thumb.data.dataUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"/>
         <img src={thumb.data.dataUrl} alt={`Foto di squadra – ${name}`} className="relative block h-full w-full object-contain"/>
