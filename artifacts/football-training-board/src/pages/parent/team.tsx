@@ -1,3 +1,4 @@
+import { TeamPhoto } from "@/components/team-photo";
 import { useState, useEffect } from "react";
 import { useParams } from "wouter";
 import { Trophy, User, CalendarDays, MapPin, Clock } from "lucide-react";
@@ -50,6 +51,7 @@ export default function ParentTeamInfo() {
         </div>
       </div>
 
+      <TeamPhoto teamId={Number(teamId)} name={team.name}/>
       {team.coaches && team.coaches.length > 0 && (
         <div className="bg-card border rounded-2xl p-5">
           <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground mb-3">Allenatori</h2>

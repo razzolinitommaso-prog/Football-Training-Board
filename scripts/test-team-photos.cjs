@@ -1,0 +1,36 @@
+const assert = require("node:assert/strict");
+module.exports = async ({pg,base,call}) => {
+  await pg.exec("INSERT INTO seasons(id,club_id,name,start_date,end_date,is_active) VALUES(81,1,'2026/27','2026-07-01','2027-06-30',true),(82,1,'2027/28','2027-07-01','2028-06-30',false)");
+  const admin={"x-role":"admin"};
+  const index=await call("/team-photos",admin);
+  assert.equal(index.status,200,JSON.stringify(index));
+  const team=index.data.find(item=>item.teamId===11);
+  assert.ok(team?.canEdit);
+  const photo="data:image/jpeg;base64,/9j/2Q==";
+  const write=async(method,path,headers=admin,body)=>{
+    const response=await fetch(base+path,{method,headers:{"content-type":"application/json",...headers},body:body?JSON.stringify(body):undefined});
+    return {status:response.status,data:await response.text()};
+  };
+  const payload={seasonId:team.seasonId,fileName:"foto.jpg",photo,thumbnail:photo};
+  assert.equal((await write("PUT","/team-photos/11",{},payload)).status,403);
+  const one=await write("PUT","/team-photos/11",admin,payload);
+  assert.equal(one.status,200,one.data);
+  const current=(await call("/team-photos",admin)).data.find(item=>item.teamId===11).photoId;
+  assert.ok(current);
+  assert.equal((await call(`/team-photos/11/image/${current}`)).status,200);
+  assert.equal((await call(`/team-photos/11/image/${current}`,{"x-club":"2","x-role":"admin"})).status,403);
+  assert.equal((await write("PUT","/team-photos/11",admin,payload)).status,200);
+  const history=await call("/team-photos/11/history",admin);
+  assert.equal(history.status,200,JSON.stringify(history));
+  assert.equal(history.data.length,2);
+  assert.equal(history.data.filter(item=>item.isCurrent).length,1);
+  assert.equal((await call(`/team-photos/11/image/${current}`)).status,403);
+  assert.equal((await write("DELETE",`/team-photos/11?photoId=${history.data[0].id}`)).status,200);
+  assert.equal((await call("/team-photos/11/history",admin)).data.filter(item=>item.isCurrent).length,0);
+  await pg.exec("UPDATE seasons SET is_active=(id=82) WHERE club_id=1");
+  const next=(await call("/team-photos",admin)).data.find(item=>item.teamId===11);
+  assert.equal(next.seasonId,82); assert.equal(next.photoId,null);
+  assert.equal((await write("PUT","/team-photos/11",admin,{...payload,seasonId:82})).status,200);
+  assert.equal((await call("/team-photos/11/history",admin)).data.length,3);
+  console.log("Team photos: access, history, replacement and removal passed");
+};

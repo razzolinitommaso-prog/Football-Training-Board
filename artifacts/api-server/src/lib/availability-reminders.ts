@@ -81,18 +81,18 @@ export async function scheduleAvailabilityReminders() {
     }
   }
 
-  const {rows: members}=await db.execute<{user_id:number;club_id:number}>(sql`
-    SELECT DISTINCT user_id,club_id FROM web_push_devices WHERE role<>'parent' AND user_id IS NOT NULL
+  const {rows: members}=await db.execute<{user_id:number;club_id:number;field_access:boolean}>(sql`
+    SELECT user_id,club_id,bool_or(role<>'secretary') AS field_access FROM web_push_devices WHERE role<>'parent' AND user_id IS NOT NULL GROUP BY user_id,club_id
   `);
   for(const member of members) {
     const {user_id:user,club_id:club}=member;
     const events=await memberEvents(db,club,user);
-    for(const event of events) if(!event.status&&due(memberAvailabilityDeadline(event),event.starts_at)) {
+    for(const event of events) if((member.field_access||event.kind==="event")&&!event.status&&due(memberAvailabilityDeadline(event),event.starts_at)) {
       await db.transaction(async tx=>{
         const {rows}=await tx.execute(sql`INSERT INTO availability_member_reminders(club_id,user_id,reminder_key)
           VALUES(${club},${user},${event.key+":"+event.starts_at.toISOString()}) ON CONFLICT DO NOTHING RETURNING user_id`);
         if(rows.length) await notifyAvailabilityMembers(tx,club,[user],"Promemoria disponibilità",
-          `${event.title}. ${event.kind==="training"?"Segnala un’eventuale indisponibilità; in assenza di comunicazioni sei previsto presente.":event.reply_required?"Risposta obbligatoria. Apri Disponibilità e sostituzioni per rispondere.":"Apri Disponibilità e sostituzioni per rispondere."}`);
+          `${event.title}. ${event.kind==="training"?"Segnala un’eventuale indisponibilità; in assenza di comunicazioni sei previsto presente.":event.reply_required?"Risposta obbligatoria. Apri Disponibilità e sostituzioni per rispondere.":"Apri Disponibilità e sostituzioni per rispondere."}`,event.key);
       });
     }
   }

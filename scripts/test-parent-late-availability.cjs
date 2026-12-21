@@ -44,8 +44,8 @@ module.exports=async({pg,base,call,routes})=>{
     await pg.exec(`
       CREATE SEQUENCE availability_staff_notices;
       ALTER TABLE club_notifications ALTER COLUMN id SET DEFAULT nextval('availability_staff_notices'), ALTER COLUMN created_at SET DEFAULT now();
-      INSERT INTO users(id,first_name,last_name) VALUES(3,'Coach','Assigned'),(4,'Staff','Collaborator');
-      INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(4,1,3,'coach','{scuola_calcio}'),(5,1,4,'collaborator','{scuola_calcio}');
+      INSERT INTO users(id,first_name,last_name) VALUES(3,'Coach','Assigned'),(4,'Staff','Collaborator'),(5,'Club','Secretary');
+      INSERT INTO club_memberships(id,club_id,user_id,role,club_section) VALUES(4,1,3,'coach','{scuola_calcio}'),(5,1,4,'collaborator','{scuola_calcio}'),(6,1,5,'secretary','{scuola_calcio}');
       INSERT INTO team_staff_assignments(id,club_id,user_id,team_id,role) VALUES(2,1,3,11,'primo_allenatore'),(3,1,4,11,'collaboratore');
       INSERT INTO matches(id,club_id,team_id,opponent,date,home_away,competition,is_postponed,reschedule_tbd)
         VALUES(9004,1,11,'Gara membro',now()+interval '3 days','home','Campionato',false,false);
@@ -59,6 +59,11 @@ module.exports=async({pg,base,call,routes})=>{
     assert.equal((await memberReply({status:"unavailable",reason:"Impegno di lavoro"})).status,200);
     const [cover]=(await pg.query("SELECT * FROM member_event_cover WHERE event_key='match:9004'")).rows;
     assert.equal(cover.state,"pending");assert.equal(cover.candidate_id,4);
+    const secretary={"x-role":"secretary","x-user":"5"};
+    const secretaryView=await workflow("/","GET",undefined,secretary);
+    assert.equal(secretaryView.status,200,JSON.stringify(secretaryView));
+    assert.ok(!secretaryView.data.cover.some(item=>item.id===cover.id));
+    assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"assign",candidateId:3},secretary)).status,409);
     assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"accept"},coach)).status,409);
     assert.equal((await workflow(`/cover/${cover.id}`,"PATCH",{action:"accept"},{"x-role":"collaborator","x-user":"4"})).status,200);
     assert.equal((await memberReply({status:"available"})).status,200);
@@ -68,6 +73,7 @@ module.exports=async({pg,base,call,routes})=>{
     const revoked=await notices();
     assert.ok(revoked.some(notice=>notice.title==="Indisponibilità revocata"&&notice.target_user_ids.includes(1)&&notice.message.includes("Coach Assigned")));
     assert.ok(revoked.some(notice=>notice.title==="Sostituzione annullata"&&notice.target_user_ids.includes(4)));
+    assert.ok(revoked.every(notice=>!notice.target_user_ids.includes(5)));
     for(const headers of [{},collaborator]) {
       const result=await workflow("","GET",undefined,headers);
       assert.equal(result.status,200,JSON.stringify(result));

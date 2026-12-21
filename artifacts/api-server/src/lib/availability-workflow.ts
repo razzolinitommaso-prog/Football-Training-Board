@@ -5,6 +5,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type AvailabilityRequestState = "pending" | "approved" | "rejected" | "used";
 export const availabilityManagers = ["sporting_director", "technical_director"];
 export const availabilityCoverManagers = [...availabilityManagers, "admin", "presidente", "director", "secretary"];
+export const coverManagersForEvent = (key:string) => key.startsWith("event:") ? availabilityCoverManagers : availabilityCoverManagers.filter(role=>role!=="secretary");
 
 export function availabilityDeadline(start: Date, days: number) {
   const local = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(start);
@@ -63,6 +64,7 @@ export function ensureAvailabilityWorkflow() {
       UNIQUE(club_id,event_key,absent_user_id)
     )`);
     await tx.execute(sql`ALTER TABLE member_event_cover ADD COLUMN IF NOT EXISTS duty text`);
+    await tx.execute(sql`ALTER TABLE club_notifications ADD COLUMN IF NOT EXISTS availability_event_key text`);
     await tx.execute(sql`CREATE TABLE IF NOT EXISTS availability_member_notice_reads (
       notification_id integer NOT NULL REFERENCES club_notifications(id) ON DELETE CASCADE,
       user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -92,10 +94,10 @@ export async function activeAvailabilityRequest(tx: Pick<Tx,"execute">, target: 
   return rows[0] ?? null;
 }
 
-export async function notifyAvailabilityMembers(tx: Pick<Tx,"execute">, clubId:number, recipients:number[], title:string, message:string) {
+export async function notifyAvailabilityMembers(tx: Pick<Tx,"execute">, clubId:number, recipients:number[], title:string, message:string,eventKey?:string) {
   if (!recipients.length) return;
-  await tx.execute(sql`INSERT INTO club_notifications(club_id,title,message,type,target_audience,target_user_ids)
-    VALUES(${clubId},${title},${message},'availability','staff',${JSON.stringify(recipients)}::jsonb)`);
+  await tx.execute(sql`INSERT INTO club_notifications(club_id,title,message,type,target_audience,target_user_ids,availability_event_key)
+    VALUES(${clubId},${title},${message},'availability','staff',${JSON.stringify(recipients)}::jsonb,${eventKey??null})`);
 }
 
 export async function requestAvailabilityUnlock(tx: Pick<Tx,"execute">, target: Target & {
@@ -107,14 +109,14 @@ export async function requestAvailabilityUnlock(tx: Pick<Tx,"execute">, target: 
     ON CONFLICT (club_id,kind,event_key,subject_id) WHERE state IN ('pending','approved') DO NOTHING RETURNING id
   `);
   if (inserted.rows.length) {
-    const roles = target.kind === "member" ? availabilityCoverManagers : availabilityManagers;
+    const roles = target.kind === "member" ? coverManagersForEvent(target.key) : availabilityManagers;
     const { rows } = await tx.execute<{user_id:number}>(sql`
       SELECT DISTINCT user_id FROM club_memberships WHERE club_id=${target.clubId}
         AND role IN (${sql.join(roles.map(role => sql`${role}`), sql`,`)})
         AND (${target.kind !== "member"} OR user_id<>${target.subjectId})
     `);
     await notifyAvailabilityMembers(tx,target.clubId,rows.map(row=>row.user_id),"Richiesta di sblocco disponibilità",
-      `${target.title}. Apri Disponibilità e sostituzioni per esaminare la richiesta.`);
+      `${target.title}. Apri Disponibilità e sostituzioni per esaminare la richiesta.`, target.key);
   }
   return activeAvailabilityRequest(tx,target);
 }

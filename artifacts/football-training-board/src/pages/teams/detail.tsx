@@ -1,3 +1,4 @@
+import { TeamPhoto } from "@/components/team-photo";
 import { isOperationalPlayer } from "@workspace/api-zod";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { useParams, Link } from "wouter";
@@ -533,6 +534,7 @@ export default function TeamDetail() {
         </div>
       </div>
 
+      <TeamPhoto teamId={team.id} name={team.name}/>
       {/* Staff assegnato */}
       {staff && staff.length > 0 && (
         <div className="bg-card border rounded-xl p-5 shadow-sm">

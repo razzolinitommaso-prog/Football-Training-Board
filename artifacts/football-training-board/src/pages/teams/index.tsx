@@ -1,3 +1,4 @@
+import { TeamPhoto } from "@/components/team-photo";
 import { compareTeamCategories } from "@workspace/api-zod";
 import { useTechnicalScope } from "@/components/technical-scope";
 import { trainingLocalDate, trainingSlotOnDate, trainingSlotPeriodsOverlap, trainingProgramLeader } from "@workspace/api-zod";
@@ -964,6 +965,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
             return (
               <Card key={team.id} className="overflow-hidden group hover:shadow-lg transition-all border-border/50">
                 <CardContent className="p-0">
+                  <TeamPhoto teamId={team.id} name={displayName} compact/>
                   <div className="p-6">
                     <div className="flex justify-between items-start mb-4">
                       <div className="flex items-center gap-3">
@@ -1077,11 +1079,12 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                     </div>
                   )}
 
-                  <div className="bg-muted/30 px-6 py-4 border-t flex justify-between items-center text-sm">
+                  <div className="bg-muted/30 px-6 py-4 border-t flex flex-wrap gap-3 justify-between items-center text-sm">
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <Users className="w-4 h-4" />
                       <span>{team.playerCount} {t.playerCount}</span>
                     </div>
+                    <Link href={`/teams/${team.id}`} className="font-medium text-primary hover:underline">Apri squadra</Link>
                     <Link href={`${sectionPlayersPath(team.clubSection)}?teamId=${team.id}`} className="font-medium text-primary hover:underline">
                       {t.viewRoster}
                     </Link>

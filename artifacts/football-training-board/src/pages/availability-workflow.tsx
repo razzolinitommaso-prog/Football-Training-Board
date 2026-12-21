@@ -102,7 +102,7 @@ export default function AvailabilityWorkflow() {
   const queryKey=[path,club?.id,user?.id,role,focus];
   const query=useQuery({queryKey,queryFn:()=>familyApi<Data>(focus?`${path}?focus=${encodeURIComponent(focus)}`:path),refetchInterval:20_000});
   const noticeKey=availabilityNoticeKey(club?.id,user?.id);
-  const notices=useQuery({queryKey:[...noticeKey,"all"],queryFn:()=>familyApi<{unread:number;notices:Notice[];pendingEvents?:WorkEvent[]}>(`${path}/notices`),refetchInterval:20_000});
+  const notices=useQuery({queryKey:[...noticeKey,role,"all"],queryFn:()=>familyApi<{unread:number;notices:Notice[];pendingEvents?:WorkEvent[]}>(`${path}/notices`),refetchInterval:20_000});
   const acknowledge=useMutation({mutationFn:(id:number)=>familyApi(`${path}/notices/${id}`,"PATCH"),onSuccess:()=>client.invalidateQueries({queryKey:noticeKey})});
   const save=useMutation({mutationFn:({target,body}:{target:string;body:object})=>familyApi(target,"PATCH",body),
     onSuccess:()=>Promise.all([client.invalidateQueries({queryKey}),client.invalidateQueries({queryKey:noticeKey})])});
@@ -118,12 +118,12 @@ export default function AvailabilityWorkflow() {
       &&(!day||new Date(event.starts_at).toLocaleDateString("sv-SE",{timeZone:"Europe/Rome"})===day)&&(!eventKind||event.kind===eventKind);
   });
   return <div className="space-y-4">
-    <h1 className="text-2xl font-bold">Disponibilità e sostituzioni</h1>
+    <h1 className="text-2xl font-bold">{role==="secretary"?"Disponibilità eventi":"Disponibilità e sostituzioni"}</h1>
     <div className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-3 lg:grid-cols-4">
       <label className="space-y-1 text-sm">Settore<select className={selectStyle} value={section} onChange={event=>{setSection(event.target.value);setTeam("");}}><option value="">Tutti</option>{Object.entries(sections).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className="space-y-1 text-sm">Annata<select className={selectStyle} value={team} onChange={event=>setTeam(event.target.value)}><option value="">Tutte</option>{teamOptions.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label className="space-y-1 text-sm">Data<input type="date" className={selectStyle} value={day} onChange={event=>setDay(event.target.value)}/></label>
-      <label className="space-y-1 text-sm">Tipo<select className={selectStyle} value={eventKind} onChange={event=>setEventKind(event.target.value)}><option value="">Tutti</option>{Object.entries(kind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      <label className="space-y-1 text-sm">Tipo<select className={selectStyle} value={eventKind} onChange={event=>setEventKind(event.target.value)}><option value="">Tutti</option>{Object.entries(kind).filter(([id])=>role!=="secretary"||id==="event").map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
     </div>
     {query.isPending&&<p role="status">Caricamento…</p>}
     {(query.error||save.error)&&<p role="alert" className="text-sm text-destructive">{(query.error??save.error)?.message}</p>}

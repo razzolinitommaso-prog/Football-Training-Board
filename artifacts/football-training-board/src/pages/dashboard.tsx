@@ -1,3 +1,4 @@
+import { TeamPhoto } from "@/components/team-photo";
 import { ExtraTimeCoachDashboard } from "@/components/extra-time-coaches";
 import { PlayerEventRequests } from "@/components/calendar/PlayerEventRequests";
 import { TrainingClosureDialog } from "@/components/calendar/TrainingClosureDialog";
@@ -2359,6 +2360,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
         </div>
       </div>
 
+      {workScope.teamId&&<TeamPhoto key={workScope.teamId} teamId={workScope.teamId} name={workScope.teams.find(team=>team.id===workScope.teamId)?.name??"Annata"} seasonId={viewedSeason?.id}/>}
       {/* Transition window CTA */}
       {isTransitionWindow && canManageSeasons && (
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 dark:bg-blue-950/30 dark:border-blue-800 flex items-start gap-3">

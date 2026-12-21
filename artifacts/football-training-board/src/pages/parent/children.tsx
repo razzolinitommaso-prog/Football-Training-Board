@@ -1,3 +1,4 @@
+import { TeamPhoto } from "@/components/team-photo";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { Users, ChevronRight, Trophy, CalendarDays, ChevronDown } from "lucide-react";
@@ -112,6 +113,7 @@ export default function ParentChildren() {
         const description = [...new Set([team.ageGroup, team.category].filter(Boolean))].join(" · ");
         return (
           <article key={team.id} className="overflow-hidden rounded-2xl border bg-card">
+            {team.id>0&&<TeamPhoto teamId={team.id} name={team.name} compact/>}
             <div className="p-3 sm:p-4">
               <button
                 type="button"

@@ -60,3 +60,7 @@ Nella creazione di un evento, riunione o cena l'organizzatore può chiedere una 
 ### Permessi economici di Pagamenti e grafici
 
 In Segreteria il registro, il grafico, la legenda, le quadrature e l'export comprendono gli incassi e le somme da riscuotere. Le API impediscono lettura e scrittura delle uscite anche tramite link diretti a membri, giocatori di Prima Squadra, documenti di spesa e fornitori KIT. Direttore generale, Presidente e Amministrazione e contabilità dispongono delle uscite, dei contratti e delle registrazioni ai fornitori. Le funzioni operative relative a certificati, anagrafiche, incassi e consegne KIT sono indipendenti dai permessi di spesa. Nel Magazzino la Segreteria conserva l'analisi di giacenze, taglie, fabbisogno e vendite; il server restituisce esclusivamente le informazioni operative e gli incassi, escludendo costi unitari d'acquisto, acquisti e ricevute fornitori.
+
+### Disponibilità della Segreteria
+
+La card della Segreteria è dedicata alle riunioni e agli eventi societari. Le indisponibilità, revoche, richieste di sblocco e sostituzioni di allenamenti e gare sono riservate ai responsabili di campo e ai ruoli direttivi autorizzati. La Segreteria non può accedere a tali richieste tramite la pagina o le API di gestione. Le disponibilità personali per gli appuntamenti societari restano consultabili e operative.
