@@ -28,7 +28,7 @@ export default function FieldPlanning() {
   const client = useQueryClient();
   const key = ["field-planning", club?.id, user?.id, role, date];
   const query = useQuery({ queryKey: key, queryFn: () => request<Day>(`/field-planning?date=${date}`), enabled: !!club && !!date });
-  const refresh = () => { setDraft(null); setError(""); client.invalidateQueries({ queryKey: key }); };
+  const refresh = () => { setDraft(null); setError(""); client.invalidateQueries({ queryKey: key }); client.invalidateQueries({ queryKey:["field-activity"] }); };
   const save = useMutation({ mutationFn: (plan: FieldSpacePlan) => request("/field-planning", "PUT", plan), onSuccess: refresh, onError: (e: Error) => setError(e.message) });
   const remove = useMutation({ mutationFn: (plan: FieldSpacePlan) => request(`/field-planning/${plan.id}?revision=${plan.revision}`, "DELETE"), onSuccess: refresh, onError: (e: Error) => setError(e.message) });
   const events = query.data?.activities ?? [];
@@ -36,9 +36,10 @@ export default function FieldPlanning() {
   const pitches = draft?.layout ? tournamentPitchGrid(draft.layout).pitches : [];
   const updateAssignment = (activityKey: string, number: number) => {
     if (!draft) return;
-    const previous = draft.assignments.find(a => a.activityKey === activityKey)?.fieldNumbers ?? [];
+    const assignment = draft.assignments.find(a => a.activityKey === activityKey);
+    const previous = assignment?.fieldNumbers ?? [];
     const numbers = previous.includes(number) ? previous.filter(n => n !== number) : [...previous, number];
-    setDraft({ ...draft, assignments: [...draft.assignments.filter(a => a.activityKey !== activityKey), ...(numbers.length ? [{ activityKey, fieldNumbers: numbers }] : [])] });
+    setDraft({ ...draft, assignments: [...draft.assignments.filter(a => a.activityKey !== activityKey), ...(numbers.length ? [{ activityKey, fieldNumbers: numbers, lockerRoom: assignment?.lockerRoom }] : [])] });
   };
   return <main className="mx-auto max-w-6xl space-y-5 p-3 sm:p-6">
     <header className="space-y-1"><h1 className="text-2xl font-bold">Disposizione campi</h1><p className="text-sm text-muted-foreground">Allenamenti e partite in casa, per impianto e fascia oraria.</p></header>
@@ -62,6 +63,7 @@ export default function FieldPlanning() {
       {planEvents.filter(e => !section || e.section === section).map(event => <div key={event.key} className="space-y-2 border-b pb-3">
         <div className="font-medium">{event.title}</div><p className="text-sm text-muted-foreground">{event.startTime}{event.endTime ? `–${event.endTime}` : " · termine da definire nella fascia"}{event.location ? ` · ${event.location}` : ""}</p>
         <div className="flex flex-wrap gap-2">{pitches.map((pitch,index) => {const selected = draft.assignments.some(a => a.activityKey === event.key && a.fieldNumbers.includes(index + 1)); const busy = draft.assignments.some(a => a.activityKey !== event.key && a.fieldNumbers.includes(index + 1)); return <Button key={pitch.name} type="button" size="sm" variant={selected ? "default" : "outline"} disabled={busy} aria-pressed={selected} onClick={() => updateAssignment(event.key,index+1)}>{pitch.name}</Button>;})}</div>
+        {draft.assignments.some(a => a.activityKey === event.key) && <label className="block max-w-xs space-y-1 text-sm">Spogliatoio<Input value={draft.assignments.find(a => a.activityKey === event.key)?.lockerRoom ?? ""} placeholder={event.lockerRoom || "Numero o nome dello spogliatoio"} maxLength={100} onChange={e => setDraft({...draft, assignments:draft.assignments.map(a=>a.activityKey===event.key?{...a,lockerRoom:e.target.value}:a)})}/></label>}
       </div>)}
       {!planEvents.length && <p className="text-sm text-muted-foreground">Nessuna attività nella fascia scelta.</p>}
       {draft.assignments.some(a => !planEvents.some(e => e.key === a.activityKey)) && <Button variant="outline" onClick={() => setDraft({ ...draft, assignments: draft.assignments.filter(a => planEvents.some(e => e.key === a.activityKey)) })}>Rimuovi assegnazioni fuori fascia</Button>}
@@ -71,7 +73,7 @@ export default function FieldPlanning() {
       {query.data?.plans.map(plan => <article key={plan.id} className="space-y-3 rounded-xl border bg-card p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">{plan.facility}</h3><p className="text-sm text-muted-foreground">{plan.startTime}–{plan.endTime}</p></div>{manage && <div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => { setDraft(plan); setError(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Modifica</Button><Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => { if (window.confirm("Annullare questa disposizione?")) remove.mutate(plan); }}>Annulla disposizione</Button></div>}</div>
         <TournamentFieldMap layout={plan.layout} />
-        {plan.assignments.map(assignment => <div key={assignment.activityKey} className="flex flex-wrap justify-between gap-2 border-t pt-2 text-sm"><span>{events.find(event => event.key === assignment.activityKey)?.title ?? "Attività modificata o annullata"}</span><strong>{assignment.fieldNumbers.map(number => `Campo ${number}`).join(", ")}</strong></div>)}
+        {plan.assignments.map(assignment => <div key={assignment.activityKey} className="flex flex-wrap justify-between gap-2 border-t pt-2 text-sm"><span>{events.find(event => event.key === assignment.activityKey)?.title ?? "Attività modificata o annullata"}</span><div className="text-right"><strong>{assignment.fieldNumbers.map(number => `Campo ${number}`).join(", ")}</strong>{(assignment.lockerRoom || events.find(event => event.key===assignment.activityKey)?.lockerRoom) && <p className="text-muted-foreground">Spogliatoio {assignment.lockerRoom || events.find(event=>event.key===assignment.activityKey)?.lockerRoom}</p>}</div></div>)}
       </article>)}
       {query.data && !query.data.plans.length && <p className="text-sm text-muted-foreground">Nessuna disposizione salvata.</p>}
     </section>

@@ -77,10 +77,11 @@ export const FieldSpacePlanSchema = z.object({
   id: z.number().int().positive().optional(), revision: z.number().int().nonnegative().optional(),
   date, facility: z.string().trim().min(1).max(150), startTime: fieldTime, endTime: fieldTime,
   layout: TournamentFieldLayoutSchema,
-  assignments: z.array(z.object({ activityKey: z.string().min(1).max(120), fieldNumbers: z.array(z.number().int().min(1).max(50)).min(1).max(50) })).max(200),
+  assignments: z.array(z.object({ activityKey: z.string().min(1).max(120), fieldNumbers: z.array(z.number().int().min(1).max(50)).min(1).max(50), lockerRoom: z.string().trim().max(100).optional() })).max(200),
 }).refine(plan => plan.endTime > plan.startTime && new Set(plan.assignments.map(a => a.activityKey)).size === plan.assignments.length && plan.assignments.every(a => new Set(a.fieldNumbers).size === a.fieldNumbers.length), "Controlla orari e assegnazioni");
 export type FieldSpacePlan = z.infer<typeof FieldSpacePlanSchema>;
-export type FieldSpaceActivity = { key: string; title: string; teamIds: number[]; section: string; startTime: string; endTime: string | null; location: string | null; kind: "training" | "match" };
+export type FieldSpaceActivity = { key: string; title: string; teamIds: number[]; section: string; startTime: string; endTime: string | null; location: string | null; lockerRoom?: string | null; kind: "training" | "match" };
+export type FieldSpaceActivityInfo = { location: string | null; lockerRoom: string | null; plans: { facility: string; startTime: string; endTime: string; layout: TournamentFieldLayout; fieldNumbers: number[]; lockerRoom?: string }[] };
 export const SharedTournamentBody = z
   .object({
     expectedRevision: z.number().int().nonnegative().optional(),

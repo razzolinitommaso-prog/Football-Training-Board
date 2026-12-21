@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import { CalendarDays, Clock, Trophy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -151,7 +152,7 @@ export default function ParentCallups() {
                   <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl">
                     <DialogHeader><DialogTitle>Convocazione giornata</DialogTitle><DialogDescription>{item.match.competition} · {item.match.tournamentDay.date.split("-").reverse().join("/")}</DialogDescription></DialogHeader>
                     <dl className="grid gap-3 sm:grid-cols-2"><CallupDetail label="Giorno e ora del ritrovo">{formatDate(item.match.convocationAt)}</CallupDetail><CallupDetail label="Luogo di ritrovo">{item.match.convocationPlace}</CallupDetail></dl>
-                    <section><h3 className="font-semibold mb-2">Gare della giornata</h3><div className="divide-y rounded-lg border px-3">{games.map(game=><div key={game.match.id} className="py-2 text-sm"><strong>{formatDate(scheduledDate(game.match))}</strong> · {game.match.opponent}{game.match.location&&<p className="text-xs text-muted-foreground">{game.match.location}</p>}{game.match.preMatchNotes&&<p className="text-xs text-muted-foreground">{game.match.preMatchNotes}</p>}</div>)}</div></section>
+                    <section><h3 className="font-semibold mb-2">Gare della giornata</h3><div className="divide-y rounded-lg border px-3">{games.map(game=><div key={game.match.id} className="py-2 text-sm"><strong>{formatDate(scheduledDate(game.match))}</strong> · {game.match.opponent}{game.match.location&&<p className="text-xs text-muted-foreground">{game.match.location}</p>}{game.match.homeAway==="home"&&<ActivityFieldInfo date={scheduledDate(game.match)} matchId={game.match.id}/>}{game.match.preMatchNotes&&<p className="text-xs text-muted-foreground">{game.match.preMatchNotes}</p>}</div>)}</div></section>
                     <section><h3 className="font-semibold">Atleti convocati · {roster.length}</h3><ul className="divide-y text-sm">{roster.map((player,index)=><li key={index} className={"py-2 "+(player.isOwnChild?"text-primary":"")}>{player.firstName} {player.lastName}</li>)}</ul></section>
                   </DialogContent></Dialog>
               </div>;
@@ -187,6 +188,7 @@ export default function ParentCallups() {
                 <CallupDetail label="Competizione">{item.match?.competition}</CallupDetail>
                 <CallupDetail label="Giorno e orario partita">{formatDate(item.match?.date)}</CallupDetail>
                 <CallupDetail label="Luogo e indirizzo campo">{item.match?.location}</CallupDetail>
+                {item.match?.homeAway === "home" && <ActivityFieldInfo date={scheduledDate(item.match)} matchId={item.match.id}/>}
                 <CallupDetail label="Giorno e orario ritrovo">{formatDate(item.match?.convocationAt)}</CallupDetail>
                 <CallupDetail label="Luogo di ritrovo">{item.match?.convocationPlace}</CallupDetail>
                 {item.match?.isPostponed && <div className="sm:col-span-2"><CallupDetail label="Partita rinviata">{item.match.rescheduleTbd ? "Nuova data da definire" : formatDate(item.match.rescheduleDate)}</CallupDetail></div>}

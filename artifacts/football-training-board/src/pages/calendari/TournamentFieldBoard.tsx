@@ -16,7 +16,7 @@ const formatColors: Record<MixedField["format"], string> = {
 
 type PitchEditor = { selected: number; select: (number: number) => void; move: (number: number, x: number, y: number) => void };
 
-export function TournamentFieldMap({ layout, editor }: { layout: TournamentFieldLayout; editor?: PitchEditor }) {
+export function TournamentFieldMap({ layout, editor, highlighted }: { layout: TournamentFieldLayout; editor?: PitchEditor; highlighted?: number[] }) {
   const { pitches } = tournamentPitchGrid(layout);
   const invalid = editor ? misplacedTournamentPitches(layout, pitches) : new Set<number>();
   const drag = useRef<{ pointerId: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
@@ -55,7 +55,7 @@ export function TournamentFieldMap({ layout, editor }: { layout: TournamentField
               },
               onLostPointerCapture: () => { drag.current = null; },
             } : {})}
-            className={`absolute overflow-hidden rounded-[2px] border text-white shadow-[0_1px_5px_#082b20] ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : `border-white/90 ${formatColors[layout.mixedFields?.[index]?.format ?? layout.format]}`} ${editor?.selected === number ? "z-10 ring-2 ring-inset ring-amber-300" : ""}`} style={{
+            className={`absolute overflow-hidden rounded-[2px] border text-white shadow-[0_1px_5px_#082b20] ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : `border-white/90 ${formatColors[layout.mixedFields?.[index]?.format ?? layout.format]}`} ${editor?.selected === number || highlighted?.includes(number) ? "z-10 ring-2 ring-inset ring-amber-300" : highlighted ? "opacity-45" : ""}`} style={{
             left: `${pitch.x / layout.length * 100}%`, top: `${pitch.y / layout.width * 100}%`,
             width: `${pitch.width / layout.length * 100}%`, height: `${pitch.height / layout.width * 100}%`,
           }}>

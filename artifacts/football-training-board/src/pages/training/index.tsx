@@ -1,4 +1,5 @@
 import { GuidelineEditor, GuidelineContent } from "@/components/training/GuidelineEditor";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import { readGuideline, directiveGuideId, directivePeriodSchema, directivePeriodLabel, directiveTypeLabel, DIRECTIVE_TYPES } from "@workspace/api-zod";
 import {ExportFileLink} from "@/components/export-file-link";
 import {syncExerciseBoardRoster,boardPlayerIds} from "@workspace/api-zod";
@@ -2251,6 +2252,7 @@ function SessionDetailsDialog({
           </div>
         </DialogHeader>
 
+        {session.sessionKind === "regular" && <ActivityFieldInfo date={session.scheduledAt} teamId={session.teamId} location={session.location} inactive={["cancelled","canceled"].includes(session.status)}/>}
         <Dialog open={reusePhase !== null} onOpenChange={open => { if (!open) setReusePhase(null); }}>
           <DialogContent className="max-h-[92dvh] w-[calc(100%-1rem)] max-w-5xl overflow-hidden p-4 sm:p-6 flex flex-col">
             <DialogHeader><DialogTitle>Cerca stazioni nelle sedute precedenti</DialogTitle></DialogHeader>

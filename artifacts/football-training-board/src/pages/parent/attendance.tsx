@@ -1,4 +1,5 @@
 import { MatchAvailability } from "./matches";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import { GeneralCalendarMonth } from "@/components/calendar/GeneralCalendarMonth";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { ParentTournamentCard, parentTournamentDays, type ParentTournament } from "@/components/parent-tournament-card";
@@ -8,7 +9,7 @@ import { useSearch } from "wouter";
 import { FamilyEventReplyForm } from "@/components/calendar/FamilyEventReplyForm";
 import { useEffect, useState } from "react";
 import type { ParentActivity, ParentTrainingActivity } from "@workspace/api-zod";
-import { CheckCircle2, Lock, MapPin, Shirt, Trophy, XCircle } from "lucide-react";
+import { CheckCircle2, Lock, Trophy, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -214,21 +215,10 @@ function TrainingScheduleCard({ session, onUpdated }: { session: any; onUpdated:
           {session.status !== "cancelled" && session.trainingType && (
             <p className="mt-2 text-sm text-muted-foreground">Principio · {session.trainingType}</p>
           )}
-          {session.campo && (
-            <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-              <MapPin className="h-3.5 w-3.5" />
-              {session.campo}
-            </p>
-          )}
-          {session.lockerRoom && (
-            <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              <Shirt className="h-3.5 w-3.5" />
-              Spogliatoio {session.lockerRoom}
-            </p>
-          )}
         </div>
         {session.status === "cancelled" ? <Badge className="bg-red-600 text-white">Annullato</Badge> : <Badge variant="outline">{session.status === "relocated" ? "Spostato" : "Calendario"}</Badge>}
       </div>
+      <div className="mt-2"><ActivityFieldInfo date={session.date || session.scheduledAt} startTime={session.startTime} teamId={session.teamId} location={session.campo} lockerRoom={session.lockerRoom} inactive={["cancelled","relocated"].includes(session.status)}/></div>
       {session.changeReason && <p className="mt-2 whitespace-pre-line break-words text-sm">{session.changeReason}</p>}
       {session.changeDestination && <p className="mt-1 text-sm text-muted-foreground">{session.changeDestination}</p>}
       {session.parentPlayerId && !["cancelled", "relocated"].includes(session.status) && (
@@ -253,12 +243,6 @@ function MatchScheduleCard({ match, onUpdated, minutes, callup, hideAvailability
               {new Date(match.date).toLocaleString("it-IT", { weekday: "long", day: "2-digit", month: "long", hour: "2-digit", minute: "2-digit" })}
             </p>
           )}
-          {(match.location || match.venue) && (
-            <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-              <MapPin className="h-3.5 w-3.5" />
-              {match.location || match.venue}
-            </p>
-          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
           <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700">Partita</Badge>
@@ -267,6 +251,7 @@ function MatchScheduleCard({ match, onUpdated, minutes, callup, hideAvailability
           </Badge>
         </div>
       </div>
+      <div className="mt-2"><ActivityFieldInfo date={match.date} matchId={match.homeAway === "home" ? match.id : undefined} location={match.location || match.venue}/></div>
       {callup && <div className="mt-3 space-y-2 border-t pt-3 text-sm break-words">
         <p>Ritrovo: {callup.match?.convocationAt ? new Date(callup.match.convocationAt).toLocaleString("it-IT") : "Non indicato"}</p>
         <p>Luogo di ritrovo: {callup.match?.convocationPlace || "Non indicato"}</p>
@@ -455,7 +440,7 @@ export default function ParentAttendance() {
         {tournamentsError&&<p role="alert" className="rounded-xl border border-destructive p-3 text-sm text-destructive">Programmi dei tornei non disponibili. Aggiorna la pagina per riprovare.</p>}
         {selectedTournaments.map(t=><ParentTournamentCard key={t.key} tournament={t} onUpdated={updateTournament} renderMatch={id=>{
           const entry=t.program.find(e=>e.matchId===id),callup=callups.find(c=>c.match?.id===id);
-          const match=matches.find(m=>m.id===id)??callup?.match??{id,date:entry?.date,opponent:entry?.ownSide==="away"?entry?.homeTeam:entry?.awayTeam,location:t.location};
+          const match=matches.find(m=>m.id===id)??callup?.match??{id,date:entry?.date,opponent:entry?.ownSide==="away"?entry?.homeTeam:entry?.awayTeam,homeAway:entry?.ownSide,location:t.location};
           return <MatchScheduleCard match={{...match,ownCallupStatus:callup?.status??match.ownCallupStatus}} hideAvailability minutes={activity?.matches.find(m=>m.id===id)?.minutes} callup={callup} onUpdated={()=>{}}/>;
         }}/>)}
         {tournamentsLoading&&<p role="status" className="text-sm text-muted-foreground">Caricamento tornei…</p>}

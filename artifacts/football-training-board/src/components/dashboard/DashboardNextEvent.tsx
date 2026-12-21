@@ -2,12 +2,13 @@ import { CalendarDays, Trophy } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 
-export function DashboardNextEvent({ kind, title, team, date, href }: {
+export function DashboardNextEvent({ kind, title, team, date, href, children }: {
   kind: "training" | "match";
   title: string;
   team?: string;
   date: string;
   href?: string;
+  children?: React.ReactNode;
 }) {
   const match = kind === "match";
   const Icon = match ? Trophy : CalendarDays;
@@ -22,6 +23,7 @@ export function DashboardNextEvent({ kind, title, team, date, href }: {
     <p className={cn("mt-1 text-sm", color)}>
       {new Date(date).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
     </p>
+    {children && <div className="mt-2">{children}</div>}
   </article>;
   return href ? <Link href={href} className="block rounded-xl focus-visible:ring-2 focus-visible:ring-primary">{card}</Link> : card;
 }

@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 import { withApi } from "@/lib/api-base";
 import { normalizeSessionRole } from "@/lib/session-role";
 import { MemberAvailabilityLink } from "@/components/calendar/MemberAvailabilityLink";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 
 type SecretaryClubFileRow = {
   id: number;
@@ -3842,6 +3843,8 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
               )}
             </div>
           )}
+          {selectedCalendarItem?.kind === "training" && <ActivityFieldInfo date={format(selectedCalendarItem.date,"yyyy-MM-dd")} startTime={format(selectedCalendarItem.date,"HH:mm")} teamId={selectedCalendarItem.teamId} inactive={['cancelled','moved-original','joined-original'].includes(selectedCalendarItem.trainingStatus??"")}/>}
+          {selectedCalendarItem?.kind === "match" && !selectedCalendarItem.key.endsWith("postponed-original") && <ActivityFieldInfo date={selectedCalendarItem.date} matchId={selectedCalendarItem.match.id}/>}
           <DialogFooter>
             {selectedCalendarItem && ["training", "match", "tournament"].includes(selectedCalendarItem.kind) && ["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director"].includes(nr) && <Button asChild variant="outline"><Link href={`/disposizione-campi?date=${format(selectedCalendarItem.date,"yyyy-MM-dd")}`}>Disposizione campi</Link></Button>}
             {selectedCalendarItem?.kind==="training"&&selectedCalendarItem.teamId&&!['cancelled','moved-original','joined-original'].includes(selectedCalendarItem.trainingStatus??"")&&

@@ -1,4 +1,5 @@
 import { AvailabilityUnlock } from "@/components/availability-unlock";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import {upcomingFirst, isUpcomingMatch} from "@/lib/match-presentation";
 import { CompactMatchHeading, CompactMatchDetails } from "@/components/calendar/CompactMatch";
 import { useState, useEffect } from "react";
@@ -259,6 +260,7 @@ export default function ParentMatches() {
                       indicators={match.parentPlayerId ? <span className="rounded border px-1.5 py-0.5"><span className={availabilityTone(match).split(" ")[0]}>{availabilityLabel(match)}</span></span> : undefined}
                     />
                     <CompactMatchDetails label="Disponibilità e dettagli">
+                    {match.homeAway === "home" && <ActivityFieldInfo date={match.date} matchId={match.id}/>}
                     {match.parentPlayerId && (
                       <MatchAvailability
                         match={match}

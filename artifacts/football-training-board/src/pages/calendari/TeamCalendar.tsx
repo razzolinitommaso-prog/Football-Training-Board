@@ -1,4 +1,5 @@
 import { CameraCapture } from "@/components/camera-capture";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import { SchoolMatchReferto } from "@/components/calendar/PiccoliAmiciReferto";
 import { matchRefertoModel } from "@workspace/api-zod";
 import { PlayerEventRequests, useMatchPlayerEventContext } from "@/components/calendar/PlayerEventRequests";
@@ -2848,6 +2849,7 @@ function MatchCard({
   const body = onOpenMatch ? null : <>
         <MatchWorkspacePanel active={activePanel("gara")}>
         {workspace && <h2 className="text-xl font-semibold">Gara e ritrovo</h2>}
+        {isHome && <ActivityFieldInfo date={match.date} matchId={match.id}/>}
         {isHome && ["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director", "team_manager"].includes(callupViewer.role ?? "") && <Button asChild size="sm" variant="outline"><Link href={`/disposizione-campi?date=${format(matchDate,"yyyy-MM-dd")}`}>Disposizione campi</Link></Button>}
         <div className="flex justify-end"><div className="flex items-center gap-0.5 shrink-0">
             {canDeleteMatch && (

@@ -1,5 +1,6 @@
 import { useFamilyKitOrders } from "@/components/FamilyKitOrders";
 import { DashboardNextEvent } from "@/components/dashboard/DashboardNextEvent";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import { DashboardShortcut } from "@/components/dashboard/DashboardShortcut";
 import {ExportFileLink} from "@/components/export-file-link";
 import { useState, useEffect } from "react";
@@ -182,9 +183,9 @@ export default function ParentDashboard() {
       )}
 
       {upcomingTraining && <DashboardNextEvent kind="training" title={upcomingTraining.title} team={upcomingTraining.teamName}
-        date={upcomingTraining.scheduledAt} href={`/parent/attendance?date=${trainingLocalDate(new Date(upcomingTraining.scheduledAt))}`} />}
+        date={upcomingTraining.scheduledAt} href={`/parent/attendance?date=${trainingLocalDate(new Date(upcomingTraining.scheduledAt))}`}><ActivityFieldInfo date={upcomingTraining.date || upcomingTraining.scheduledAt} startTime={upcomingTraining.startTime} teamId={upcomingTraining.teamId} location={upcomingTraining.campo} lockerRoom={upcomingTraining.lockerRoom} showMap={false}/></DashboardNextEvent>}
       {upcomingMatch && <DashboardNextEvent kind="match" title={`vs ${upcomingMatch.opponent}`} team={upcomingMatch.teamName}
-        date={upcomingMatch.date} href={`/parent/attendance?date=${trainingLocalDate(new Date(upcomingMatch.date))}&match=${upcomingMatch.id}#minutaggio`} />}
+        date={upcomingMatch.date} href={`/parent/attendance?date=${trainingLocalDate(new Date(upcomingMatch.date))}&match=${upcomingMatch.id}#minutaggio`}><ActivityFieldInfo date={upcomingMatch.date} matchId={upcomingMatch.homeAway === "home" ? upcomingMatch.id : undefined} location={upcomingMatch.location} showMap={false}/></DashboardNextEvent>}
 
       {upcomingExtraEvent && (
         <div className="bg-card border rounded-xl p-4">

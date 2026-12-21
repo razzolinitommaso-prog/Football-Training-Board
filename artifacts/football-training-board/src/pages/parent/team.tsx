@@ -1,7 +1,8 @@
 import { TeamPhoto } from "@/components/team-photo";
+import { ActivityFieldInfo } from "@/components/calendar/ActivityFieldInfo";
 import { useState, useEffect } from "react";
 import { useParams } from "wouter";
-import { Trophy, User, CalendarDays, MapPin, Clock } from "lucide-react";
+import { Trophy, User, CalendarDays } from "lucide-react";
 import { withApi } from "@/lib/api-base";
 
 async function apiFetch(path: string) {
@@ -87,18 +88,7 @@ export default function ParentTeamInfo() {
                     {session.startTime ? ` · ${session.startTime}` : ""}
                     {session.endTime ? `-${session.endTime}` : ""}
                   </p>
-                  {session.campo && (
-                    <div className="flex items-center gap-1 mt-0.5">
-                      <MapPin className="w-3 h-3 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground">{session.campo}</span>
-                    </div>
-                  )}
-                  {session.lockerRoom && (
-                    <div className="flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground">Spogliatoio {session.lockerRoom}</span>
-                    </div>
-                  )}
+                  <ActivityFieldInfo date={session.date || session.scheduledAt} startTime={session.startTime} teamId={session.teamId ?? Number(teamId)} location={session.campo} lockerRoom={session.lockerRoom} inactive={["cancelled","relocated"].includes(session.status)}/>
                 </div>
               </div>
             ))}
