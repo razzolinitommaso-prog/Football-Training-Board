@@ -2,10 +2,11 @@ import { ensureSocietyStorage } from "../lib/society-storage";
 import { Router, type IRouter, type Request, type Response, type RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 import { db, usersTable, clubsTable, clubMembershipsTable, seasonsTable, subscriptionsTable, playerParentDelegatesTable } from "@workspace/db";
-import { activateAccount, activationContact, activations, ensureAccountActivations, findActivation, pendingStaffClubIds, validAccountPassword } from "../lib/account-activation";
+import { activateAccount, activationContact, activations, ensureAccountActivations, findActivation, validAccountPassword } from "../lib/account-activation";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import {
   RegisterUserBody,
+  memberAreaRoles,
   LoginUserBody,
   LoginUserResponse,
   GetCurrentUserResponse,
@@ -271,36 +272,16 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     await ensureSocietyStorage();
     const dismissed=(await db.execute<{club_id:number;role:string}>(sql`SELECT club_id,role FROM member_dismissals WHERE user_id=${user.id} AND effective_date<=CURRENT_DATE`)).rows;
     memberships=memberships.filter(m=>!dismissed.some(d=>d.club_id===m.clubId&&d.role===m.role));
-    const pendingClubs = await pendingStaffClubIds(user.id, memberships.map(item => item.clubId));
-    if (pendingClubs.length) {
-      memberships = memberships.filter(item => !pendingClubs.includes(item.clubId));
-      if (!memberships.length) {
-        res.status(403).json({ error: "Attiva l’accesso tramite l’invito ricevuto dalla società." });
-        return;
-      }
-    }
     if (!memberships.length) {
       res.status(401).json({ error: "Utente o password non validi per questa società." });
       return;
     }
 
-    const areaRoleMap: Record<string, string[]> = {
-      admin: ["admin", "presidente"],
-      presidente: ["presidente"],
-      director: ["director"],
-      sporting: ["sporting_director"],
-      secretary: ["secretary"],
-      technical: ["technical_director"],
-      fitness: ["fitness_coach", "athletic_director"],
-      coach: ["coach"],
-      parent: ["parent"],
-      manager: ["team_manager"],
-    };
-
     let membership = memberships[0];
 
-    if (requestedAreaKey) {
-      const allowedRoles = areaRoleMap[requestedAreaKey];
+    if (requestedAreaKey && requestedAreaKey !== "member") {
+      const allowedRoles = memberAreaRoles[requestedAreaKey];
+      if (!allowedRoles) { res.status(400).json({error:"Area di accesso non riconosciuta."}); return; }
       if (allowedRoles) {
         const match = memberships.find((m) => allowedRoles.includes(m.role));
         if (!match) {
@@ -313,11 +294,11 @@ router.post("/auth/login", async (req, res): Promise<void> => {
       const clubIds = new Set(memberships.map((m) => m.clubId));
       if (clubIds.size === 1) {
         const rolePriority = [
+          "presidente",
           "technical_director",
           "director",
           "sporting_director",
           "admin",
-          "presidente",
           "secretary",
           "coach",
           "fitness_coach",
@@ -713,7 +694,8 @@ router.get("/auth/me", async (req, res): Promise<void> => {
   const [membership] = await db
     .select()
     .from(clubMembershipsTable)
-    .where(and(eq(clubMembershipsTable.userId, user.id), eq(clubMembershipsTable.clubId, req.session.clubId!)));
+    .where(and(eq(clubMembershipsTable.userId, user.id), eq(clubMembershipsTable.clubId, req.session.clubId!),eq(clubMembershipsTable.role,req.session.role!)));
+  if(!membership){res.status(401).json({error:"Incarico modificato. Accedi nuovamente."});return;}
   const sessionClubView = club as typeof club & {
     backgroundLogoEnabled?: number | null;
     backgroundLogoMode?: string | null;

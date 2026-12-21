@@ -1,10 +1,9 @@
 import { ExtraTimeCoachSettings } from "@/components/extra-time-coaches";
 import { compareTeamCategories } from "@workspace/api-zod";
 import {PasswordInput} from "@/components/ui/password-input";
-import { withApi } from "@/lib/api-base";
 import { MemberWorkspace } from "@/components/members/member-workspace";
 import { memberApi, memberViewRoles, memberExpenseRoles, type MemberIndex } from "@/lib/member-services";
-import { memberRoleLabels } from "@workspace/api-zod";
+import { memberRoleLabels, assignableMemberRoles, operationalMemberRoles } from "@workspace/api-zod";
 import { useState } from "react";
 import { useListClubMembers, useInviteClubMember, useRemoveClubMember, useUpdateClubMemberRole, useListTeams } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,10 +53,10 @@ const inviteSchema = z.object({
   firstName: z.string().min(2, "Inserisci un nome di almeno 2 caratteri"),
   lastName: z.string().min(2, "Inserisci un cognome di almeno 2 caratteri"),
   email: z.string().email("Inserisci un indirizzo email valido"),
-  activationChannel: z.enum(["email", "sms", "direct"]),
+  activationChannel: z.literal("direct"),
   password: z.string().optional(),
   confirmPassword: z.string().optional(),
-  role: z.enum(["coach", "secretary", "sporting_director", "technical_director", "athletic_director", "fitness_coach", "director", "admin", "team_manager","warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other"]),
+  role: z.enum(assignableMemberRoles),
   clubSection: z.array(z.enum(CLUB_SECTIONS)).min(1, "Seleziona almeno una sezione").default(["scuola_calcio"]),
   staffRole: z.string().optional(),
   registered: z.boolean().optional(),
@@ -68,14 +67,11 @@ const inviteSchema = z.object({
   degreeScienzeMoto: z.boolean().optional(),
   degreeScienzeMotoType: z.string().optional(),
   teamIds: z.array(z.number()).optional(),
-}).refine(data => data.activationChannel !== "sms" || /^(?:\+|00)[1-9]\d{7,14}$/.test(data.phone?.replace(/[\s().-]/g, "") ?? ""), {
-  message: "Per l’SMS inserisci il numero con prefisso internazionale (es. +39).",
-  path: ["phone"],
-}).refine(data => data.activationChannel !== "direct" ||
+}).refine(data =>
   (typeof data.password === "string" && data.password.length >= 8 && new TextEncoder().encode(data.password).length <= 72), {
   message: "La password deve avere almeno 8 caratteri e al massimo 72 byte.",
   path: ["password"],
-}).refine(data => data.activationChannel !== "direct" || data.password === data.confirmPassword, {
+}).refine(data => data.password === data.confirmPassword, {
   message: "Le password non coincidono.",
   path: ["confirmPassword"],
 });
@@ -86,7 +82,7 @@ const editSchema = z.object({
   email: z.string().email("Email non valida"),
   newPassword: z.string().optional().refine(value => !value || value.length >= 6, "La password deve contenere almeno 6 caratteri"),
   confirmNewPassword: z.string().optional(),
-  role: z.enum(["coach", "secretary", "sporting_director", "technical_director", "athletic_director", "fitness_coach", "director", "admin", "team_manager","warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other"]),
+  role: z.enum(assignableMemberRoles),
   clubSection: z.array(z.enum(CLUB_SECTIONS)).min(1, "Seleziona almeno una sezione").default(["scuola_calcio"]),
   staffRole: z.string().optional(),
   registered: z.boolean().optional(),
@@ -115,7 +111,7 @@ const MEMBER_ROLE_ORDER: Record<string, number> = {
   team_manager: 6,
 };
 
-const STAFF_MANAGED_ROLES = ["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other","coach", "fitness_coach", "athletic_director", "team_manager"] as const;
+const STAFF_MANAGED_ROLES = [...operationalMemberRoles,"coach", "fitness_coach", "athletic_director", "team_manager"] as const;
 
 type StaffRoleBySection = Partial<Record<ClubSection, string>>;
 
@@ -171,7 +167,7 @@ export default function MembersList() {
     { value: "fitness_coach", label: t.fitnessCoach },
     { value: "coach", label: t.coach },
     { value: "team_manager", label: "Dirigente accompagnatore" },
-    ...["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other"].map(value=>({value,label:memberRoleLabels[value as keyof typeof memberRoleLabels]})),
+    ...operationalMemberRoles.map(value=>({value,label:memberRoleLabels[value]})),
   ].filter((option) => {
     if (role === "admin" || role === "presidente") return true;
     if (role === "director") return option.value !== "admin" && option.value !== "presidente" && (MEMBER_ROLE_ORDER[option.value] ?? 99) > currentRoleRank;
@@ -181,6 +177,7 @@ export default function MembersList() {
 
   const canManageMember = (member: ClubMember | null | undefined) => {
     if (!member) return false;
+    if (member.role === "presidente") return false;
     if (!["admin", "presidente", "director", "sporting_director", "technical_director", "secretary"].includes(role ?? "")) return false;
     const memberRank = MEMBER_ROLE_ORDER[member.role] ?? 99;
     if (role === "admin" || role === "presidente") return true;
@@ -196,16 +193,10 @@ export default function MembersList() {
 
   const inviteMutation = useInviteClubMember({
     mutation: {
-      onSuccess: (member) => {
+      onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: ["/api/clubs/me/members"] });
         setIsInviteOpen(false);
-        const sent = (member as typeof member & { activationStatus?: string }).activationStatus === "sent";
-        if (inviteForm.getValues("activationChannel") === "direct") {
-          toast({ title: "Membro creato", description: "Può accedere subito con email e password iniziale." });
-        } else {
-          toast({ title: sent ? "Invito inviato" : "Membro salvato · invio da riprovare",
-            description: sent ? undefined : "Controlla il recapito e usa Reinvia invito dalla scheda del membro." });
-        }
+        toast({ title: "Membro creato", description: "Può accedere subito con email e password iniziale." });
         inviteForm.reset();
       },
       onError: (err) => {
@@ -213,22 +204,6 @@ export default function MembersList() {
       }
     }
   });
-
-  const [resendingMember, setResendingMember] = useState<number | null>(null);
-  async function resendMemberActivation(id: number, channel?: "email") {
-    setResendingMember(id);
-    try {
-      const response = await fetch(withApi(`/api/clubs/me/members/${id}/resend-activation`), { method: "POST", credentials: "include",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel }) });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || result?.activationStatus !== "sent") throw new Error(result?.error ?? "Invio non riuscito. Controlla recapito e configurazione.");
-      toast({ title: "Invito inviato" });
-    } catch (error) { toast({ title: error instanceof Error ? error.message : "Invio non riuscito", variant: "destructive" }); }
-    finally {
-      setResendingMember(null);
-      void queryClient.invalidateQueries({ queryKey: ["/api/clubs/me/members"] });
-    }
-  }
 
   const updateMutation = useUpdateClubMemberRole({
     mutation: {
@@ -256,7 +231,7 @@ export default function MembersList() {
 
   const inviteForm = useForm<z.infer<typeof inviteSchema>>({
     resolver: zodResolver(inviteSchema),
-    defaultValues: { activationChannel: "email", role: "coach", clubSection: ["scuola_calcio"], staffRole: "", registered: false, teamIds: [] }
+    defaultValues: { activationChannel: "direct", role: "coach", clubSection: ["scuola_calcio"], staffRole: "", registered: false, teamIds: [] }
   });
 
   const editForm = useForm<z.infer<typeof editSchema>>({
@@ -536,12 +511,12 @@ export default function MembersList() {
           <DialogTrigger asChild>
             <Button className="w-full shadow-lg shadow-primary/20 transition-all hover:-translate-y-0.5 hover:shadow-xl sm:w-auto">
               <Plus className="w-5 h-5 mr-2" />
-              {t.inviteMember}
+              Aggiungi membro
             </Button>
           </DialogTrigger>
           <DialogContent className="max-h-[calc(100svh-2rem)] w-[calc(100vw-1rem)] overflow-y-auto p-4 sm:max-w-[500px] sm:p-6">
             <DialogHeader>
-              <DialogTitle>{t.inviteStaffMember}</DialogTitle>
+              <DialogTitle>Nuovo membro</DialogTitle>
             </DialogHeader>
             <form onSubmit={inviteForm.handleSubmit((data) => {
               if (!roleOptions.some((option) => option.value === data.role)) {
@@ -551,7 +526,7 @@ export default function MembersList() {
               const sections = (data.clubSection ?? []) as ClubSection[];
               const staffRole = serializeStaffRoleBySection(parseStaffRoleBySection(data.staffRole, sections));
               const { confirmPassword: _confirmation, password, ...member } = data;
-              inviteMutation.mutate({ data: { ...member, password: member.activationChannel === "direct" ? password ?? "" : "", staffRole } });
+              inviteMutation.mutate({ data: { ...member, password: password ?? "", staffRole } });
             }, (errors) => {
               toast({ title: "Controlla i dati del nuovo membro", description: Object.values(errors).find(error => error?.message)?.message ?? "Completa i campi obbligatori indicati nel modulo.", variant: "destructive" });
             })} className="space-y-4 pt-2 sm:pt-4">
@@ -573,11 +548,7 @@ export default function MembersList() {
                 {inviteForm.formState.errors.email && <p id="invite-email-error" role="alert" className="text-xs text-destructive">{inviteForm.formState.errors.email.message}</p>}
               </div>
               <div className="space-y-2">
-                <Label htmlFor="invite-channel">Modalità di accesso</Label>
-                <select id="invite-channel" className="h-9 w-full rounded-md border bg-background px-3 text-sm" {...inviteForm.register("activationChannel")}>
-                  <option value="email">Email</option><option value="sms">SMS</option><option value="direct">Accesso diretto con password iniziale</option>
-                </select>
-                {inviteForm.watch("activationChannel") === "direct" ? (
+                <Label>Accesso diretto con password iniziale</Label>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <label className="space-y-1 text-sm">Password iniziale
                       <PasswordInput  autoComplete="new-password" {...inviteForm.register("password")} />
@@ -587,7 +558,6 @@ export default function MembersList() {
                     </label>
                     <p className="text-xs text-muted-foreground sm:col-span-2">Il membro accede subito con email e password iniziale. Usa un’email nuova.</p>
                   </div>
-                ) : <p className="text-xs text-muted-foreground">Il membro riceve un link personale valido 48 ore e sceglie la password al primo accesso.</p>}
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -751,9 +721,7 @@ export default function MembersList() {
               <DialogFooter className="sticky bottom-0 -mx-4 -mb-4 border-t bg-background/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:py-0 sm:pt-4">
                 <Button type="submit" disabled={inviteMutation.isPending} className="w-full">
                   <Mail className="w-4 h-4 mr-2" />
-                  {inviteForm.watch("activationChannel") === "direct"
-                    ? (inviteMutation.isPending ? "Creazione…" : "Crea membro")
-                    : (inviteMutation.isPending ? t.sendingInvite : t.sendInvite)}
+                  {inviteMutation.isPending ? "Creazione…" : "Crea membro"}
                 </Button>
               </DialogFooter>
             </form>
@@ -1173,7 +1141,7 @@ export default function MembersList() {
           </div>
         ) : filteredMembers?.map(member => {
           const canManageThisMember = canManageMember(member);
-          const { activationStatus: activation, activationChannel } = member as typeof member & { activationStatus?: string; activationChannel?: string };
+          const { activationStatus: activation } = member as typeof member & { activationStatus?: string };
           const memberSecs: ClubSection[] = Array.isArray(member.clubSection) && member.clubSection.length > 0
             ? (member.clubSection as ClubSection[])
             : ["scuola_calcio" as ClubSection];
@@ -1237,11 +1205,7 @@ export default function MembersList() {
                 </div>
               )}
               {activation && <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted-foreground">{activation === "active" ? "Accesso attivato" : activation === "failed" ? "Invio da riprovare" : "Invito da accettare"}</span>
-                {activation !== "active" && canManageThisMember && <Button variant="outline" size="sm" disabled={resendingMember !== null}
-                  onClick={() => void resendMemberActivation(member.id)}>Reinvia invito</Button>}
-                {activation === "failed" && activationChannel === "sms" && canManageThisMember && <Button variant="ghost" size="sm"
-                  disabled={resendingMember !== null} onClick={() => void resendMemberActivation(member.id, "email")}>Reinvia via email</Button>}
+                <span className="text-xs text-muted-foreground">{activation === "active" ? "Accesso attivo" : "Accesso diretto · se necessario imposta una password nella modifica membro"}</span>
               </div>}
               {member.phone && (
                 <p className="text-xs text-muted-foreground mt-1">{member.phone}</p>

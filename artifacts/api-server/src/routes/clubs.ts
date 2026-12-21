@@ -3,6 +3,7 @@ import { db, clubsTable, clubMembershipsTable, usersTable, teamStaffAssignmentsT
 import { eq, and, ilike, SQL, sql, inArray } from "drizzle-orm";
 import {
   GetMyClubResponse,
+  assignableMemberRoles, operationalMemberRoles,
   UpdateMyClubBody,
   UpdateMyClubResponse,
   ListClubMembersResponse,
@@ -13,8 +14,7 @@ import {
 } from "@workspace/api-zod";
 import { requireAuth } from "../lib/auth";
 import bcrypt from "bcryptjs";
-import { randomBytes } from "node:crypto";
-import { activationContact, activationScope, activations, deliverActivation, ensureAccountActivations, issueActivation, validAccountPassword } from "../lib/account-activation";
+import { activationContact, activationScope, activations, ensureAccountActivations, validAccountPassword } from "../lib/account-activation";
 
 const router: IRouter = Router();
 
@@ -31,11 +31,12 @@ const MEMBER_ROLE_ORDER: Record<string, number> = {
   team_manager: 6,
 };
 
-const STAFF_MANAGED_ROLES = new Set(["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other","coach", "fitness_coach", "athletic_director", "team_manager"]);
+const STAFF_MANAGED_ROLES = new Set([...operationalMemberRoles,"coach", "fitness_coach", "athletic_director", "team_manager"]);
 
 export function canAssignMemberRole(actorRole?: string | null, targetRole?: string | null): boolean {
   const actor = actorRole ?? "";
   const target = targetRole ?? "";
+  if (!(assignableMemberRoles as readonly string[]).includes(target)) return false;
   if (actor === "admin" || actor === "presidente") return true;
   if (actor === "director") return (MEMBER_ROLE_ORDER[target] ?? 99) > (MEMBER_ROLE_ORDER[actor] ?? 99);
   if (actor === "technical_director" || actor === "secretary" || actor === "sporting_director") return STAFF_MANAGED_ROLES.has(target);
@@ -255,9 +256,11 @@ router.get("/clubs/me/members", requireAuth, async (req, res): Promise<void> => 
 });
 
 router.post("/clubs/me/members", requireAuth, async (req, res): Promise<void> => {
-  const channel = req.body?.activationChannel;
-  const useInvite = channel === "email" || channel === "sms";
-  const parsed = InviteClubMemberBody.safeParse(useInvite ? { ...req.body, password: "" } : req.body);
+  if (req.body?.activationChannel === "email" || req.body?.activationChannel === "sms") {
+    res.status(400).json({error:"In questa fase crea il membro con accesso diretto e password iniziale."});
+    return;
+  }
+  const parsed = InviteClubMemberBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
@@ -266,13 +269,8 @@ router.post("/clubs/me/members", requireAuth, async (req, res): Promise<void> =>
   const { firstName, lastName, password, role, clubSection, staffRole, registered, registrationNumber, phone, licenseType, specialization, degreeScienzeMoto, degreeScienzeMotoType, teamIds } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();
   const clubId = req.session.clubId!;
-  if (channel === "direct" && (!activationContact(email) || !validAccountPassword(password))) {
+  if (!activationContact(email) || !validAccountPassword(password)) {
     res.status(400).json({ error: "Indica un’email valida e una password di almeno 8 caratteri e al massimo 72 byte." });
-    return;
-  }
-  const contact = activationContact(email, phone, channel === "sms");
-  if (useInvite && (!activationContact(email) || contact?.channel !== channel)) {
-    res.status(400).json({ error: "Controlla il recapito scelto per l’invito. Per SMS serve il prefisso internazionale." });
     return;
   }
   if (!(await validManagerTeams(role,teamIds,clubSection,req.session.clubId!))) { res.status(400).json({ error: "Squadre non valide per società e sezioni selezionate" }); return; }
@@ -282,34 +280,14 @@ router.post("/clubs/me/members", requireAuth, async (req, res): Promise<void> =>
     return;
   }
 
-  if (useInvite) await ensureAccountActivations();
   const result = await db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`member-email:${email}`}))`);
     const matches = await tx.select({ id: usersTable.id, email: usersTable.email }).from(usersTable)
       .where(eq(sql`lower(${usersTable.email})`, email));
-    const existingUser = matches.find(candidate => candidate.email === email)
-      ?? (matches.length === 1 ? matches[0] : undefined);
-    if (channel === "direct" && existingUser) return null;
-    if (!existingUser && matches.length) return null;
-    let userId = existingUser?.id;
-    let existingAccount = Boolean(existingUser);
-    if (userId) {
-      const [membership] = await tx.select({ id: clubMembershipsTable.id }).from(clubMembershipsTable).where(
-        and(eq(clubMembershipsTable.userId, userId), eq(clubMembershipsTable.clubId, clubId)),
-      );
-      if (membership) return null;
-      if (useInvite) {
-        const [pending] = await tx.select({ subjectId: activations.subjectId }).from(activations).where(and(
-          eq(activations.kind, "staff"), eq(activations.subjectId, userId),
-          eq(activations.existingAccount, false), sql`${activations.usedAt} IS NULL`,
-        ));
-        if (pending) existingAccount = false;
-      }
-    } else {
-      const passwordHash = await bcrypt.hash(useInvite ? randomBytes(32).toString("base64url") : password, 12);
-      const [newUser] = await tx.insert(usersTable).values({ email, firstName, lastName, passwordHash }).returning();
-      userId = newUser.id;
-    }
+    if (matches.length) return null;
+    const passwordHash = await bcrypt.hash(password, 12);
+    const [newUser] = await tx.insert(usersTable).values({ email, firstName, lastName, passwordHash }).returning();
+    const userId = newUser.id;
     await tx.insert(clubMembershipsTable).values({
       userId, clubId, role, clubSection: clubSection?.length ? clubSection : ["scuola_calcio"],
       staffRole: staffRole ?? null, registered: registered ?? false, registrationNumber: registrationNumber ?? null,
@@ -320,18 +298,13 @@ router.post("/clubs/me/members", requireAuth, async (req, res): Promise<void> =>
     if (assignedTeamIds.length) {
       await tx.insert(teamStaffAssignmentsTable).values(assignedTeamIds.map(teamId => ({ teamId, userId, clubId, role })));
     }
-    const invite = useInvite && contact
-      ? await issueActivation(tx, { kind: "staff", clubId, subjectId: userId }, contact, existingAccount, true)
-      : null;
-    if (useInvite && !invite) throw new Error("Staff activation could not be created");
-    return { userId, invite };
+    return { userId };
   });
   if (!result) {
     res.status(409).json({ error: "Esiste già un membro con questa email o il recapito non è univoco." });
     return;
   }
-  const { userId, invite } = result;
-  const activationStatus = invite ? await deliverActivation(invite) : null;
+  const { userId } = result;
 
   const [member] = await db
     .select({
@@ -346,27 +319,11 @@ router.post("/clubs/me/members", requireAuth, async (req, res): Promise<void> =>
     .innerJoin(usersTable, eq(clubMembershipsTable.userId, usersTable.id))
     .where(and(eq(clubMembershipsTable.userId, userId), eq(clubMembershipsTable.clubId, req.session.clubId!)));
 
-  res.status(201).json({ ...member, activationStatus });
+  res.status(201).json({ ...member, activationStatus:null });
 });
 
-router.post("/clubs/me/members/:userId/resend-activation", requireAuth, async (req, res): Promise<void> => {
-  const clubId = req.session.clubId!;
-  const subjectId = Number(req.params.userId);
-  if (!clubId || !Number.isSafeInteger(subjectId) || subjectId <= 0) { res.sendStatus(400); return; }
-  await ensureAccountActivations();
-  const scope = { kind: "staff", clubId, subjectId } as const;
-  const [member] = await db.select({ email: usersTable.email, phone: clubMembershipsTable.phone, role: clubMembershipsTable.role })
-    .from(clubMembershipsTable).innerJoin(usersTable, eq(clubMembershipsTable.userId, usersTable.id))
-    .where(and(eq(clubMembershipsTable.clubId, clubId), eq(usersTable.id, subjectId)));
-  if (!member || !canAssignMemberRole(req.session.role, member.role)) { res.sendStatus(403); return; }
-  const [previous] = await db.select().from(activations).where(activationScope(scope));
-  if (!previous || previous.usedAt) { res.status(409).json({ error: "Non c’è un invito in attesa." }); return; }
-  const channel = req.body?.channel === "email" || req.body?.channel === "sms" ? req.body.channel : previous.channel;
-  const contact = activationContact(member.email, member.phone, channel === "sms");
-  if (!contact || contact.channel !== channel) { res.status(400).json({ error: "Inserisci un recapito valido per il canale scelto." }); return; }
-  const invite = await db.transaction(tx => issueActivation(tx, scope, contact, previous.existingAccount));
-  if (!invite) { res.status(409).json({ error: "Invito già attivato oppure inviato da meno di un minuto." }); return; }
-  res.json({ activationStatus: await deliverActivation(invite) });
+router.post("/clubs/me/members/:userId/resend-activation", requireAuth, (_req, res) => {
+  res.status(410).json({error:"Inviti sospesi. Imposta una password nella scheda membro per l’accesso diretto."});
 });
 
 router.patch("/clubs/me/members/:userId", requireAuth, async (req, res): Promise<void> => {
@@ -408,7 +365,12 @@ router.patch("/clubs/me/members/:userId", requireAuth, async (req, res): Promise
   if (newPassword) userUpdates.passwordHash = await bcrypt.hash(newPassword, 12);
 
   if (Object.keys(userUpdates).length > 0) {
-    await db.update(usersTable).set(userUpdates).where(eq(usersTable.id, userId));
+    if (newPassword) await ensureAccountActivations();
+    await db.transaction(async tx => {
+      await tx.update(usersTable).set(userUpdates).where(eq(usersTable.id, userId));
+      if (newPassword) await tx.update(activations).set({usedAt:new Date(),status:"revoked",expiresAt:new Date()})
+        .where(and(activationScope({kind:"staff",clubId:req.session.clubId!,subjectId:userId}),sql`${activations.usedAt} IS NULL`));
+    });
   }
 
   const updateSectionsArray = Array.isArray(clubSection) && clubSection.length > 0
@@ -468,6 +430,8 @@ router.delete("/clubs/me/members/:userId", requireAuth, async (req, res): Promis
   const userId = parseInt(rawId, 10);
 
   const currentTargetRole = await getClubMemberRole(userId, req.session.clubId!);
+  const protectedPresident=await db.select({id:clubMembershipsTable.id}).from(clubMembershipsTable).where(and(eq(clubMembershipsTable.userId,userId),eq(clubMembershipsTable.clubId,req.session.clubId!),eq(clubMembershipsTable.role,"presidente")));
+  if(protectedPresident.length){res.status(403).json({error:"Il Presidente si gestisce da SuperAdmin."});return;}
   if (!currentTargetRole) {
     res.status(404).json({ error: "Member not found" });
     return;

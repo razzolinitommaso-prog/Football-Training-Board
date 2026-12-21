@@ -27,7 +27,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     );
     fs.writeFileSync(
       path.join(dir, "auth.ts"),
-      `export function requireAuth(req:any,res:any,next:any){if(req.headers['x-anonymous']){res.status(401).json({error:'No session'});return;}next();}export {createAuthToken} from '../../artifacts/api-server/src/lib/auth.ts';`,
+      `export function requireAuth(req:any,res:any,next:any){if(req.headers['x-anonymous']){res.status(401).json({error:'No session'});return;}next();}export {createAuthToken,requireSuperAdmin} from '../../artifacts/api-server/src/lib/auth.ts';`,
     );
     fs.writeFileSync(
       path.join(dir, "email.ts"),
@@ -47,6 +47,9 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     }
     if (process.argv.includes("--team-photos")) {
       fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as teamPhotos} from '../../artifacts/api-server/src/routes/team-photos';");
+    }
+    if (process.argv.includes("--member-access")) {
+      fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as platform} from '../../artifacts/api-server/src/routes/platform';export {memberAreaRoles,assignableMemberRoles} from '../../lib/api-zod/src/member-access';");
     }
     if (process.argv.includes("--late-availability")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as availabilityWorkflow} from '../../artifacts/api-server/src/routes/availability-workflow';export {scheduleAvailabilityReminders} from '../../artifacts/api-server/src/lib/availability-reminders';export {ensureParentFamilyLinks} from '../../artifacts/api-server/src/lib/parent-delegate-access';export {ensureParentTrainingAvailabilityTable} from '../../artifacts/api-server/src/lib/training-availability';");
@@ -212,6 +215,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         clubId: Number(request.headers["x-club"] ?? 1),
         userId: Number(request.headers["x-user"] ?? 1),
         role: request.headers["x-role"] ?? "parent",
+        isSuperAdmin: request.headers["x-superadmin"]==="1",
         parentPlayerId: Number(request.headers["x-child"] ?? 101),
         section: "scuola_calcio",
         save: callback => callback(),
@@ -222,6 +226,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     app.use("/api", routes.enforceSocietyAccess,routes.societies,routes.playerFinance,routes.clubsRouter);
     if (routes.availabilityWorkflow) app.use("/api", routes.availabilityWorkflow);
     if (routes.teamPhotos) app.use("/api", routes.teamPhotos);
+    if (routes.platform) app.use("/api", routes.platform);
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.trainingRosters, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
     if (routes.playerArchive) app.use("/api", routes.playerArchive);
@@ -482,6 +487,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--mobile-downloads")){await require("./test-mobile-downloads.cjs")({base,pg});return;}
     if(process.argv.includes("--team-photos")){await require("./test-team-photos.cjs")({pg,base,call});return;}
+    if(process.argv.includes("--member-access")){await require("./test-member-access.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--late-availability")){await require("./test-parent-late-availability.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--report-scores")){await require('./test-report-scores.cjs')({pg,base,call,plan});return;}
     if(process.argv.includes("--match-solutions")){await require('./test-match-solutions-http.cjs')({pg,base,call,plan});return;}

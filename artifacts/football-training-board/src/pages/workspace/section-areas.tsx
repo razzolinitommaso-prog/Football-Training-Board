@@ -3,6 +3,7 @@ import { useParams, useLocation } from "wouter";
 import { Shield, ArrowLeft, ChevronRight, Users, Loader2, School, GraduationCap, Star, Target, FileText, BarChart3, Dumbbell, Settings, Heart, BriefcaseBusiness } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import { withApi } from "@/lib/api-base";
+import { operationalMemberRoles, memberRoleLabels } from "@workspace/api-zod";
 
 interface ClubInfo {
   id: number;
@@ -164,6 +165,11 @@ export default function WorkspaceSectionAreasPage() {
       glow: "hover:shadow-blue-500/10",
     },
     { key: "manager", label: language === "it" ? "Area Dirigenti" : "Team Managers", description: language === "it" ? "Calendario, convocazioni e squadra assegnata" : "Assigned team, calendar and call-ups", href: "/dirigenti/login", icon: Users, gradient: "from-teal-600/20 to-teal-600/5", border: "border-teal-500/20 hover:border-teal-400/40", iconBg: "bg-teal-500/10", iconColor: "text-teal-400", glow: "hover:shadow-teal-500/10" },
+    ...operationalMemberRoles.map(key=>({
+      key,label:memberRoleLabels[key],description:key==="warehouse_keeper"?"Ordini Kit e incarico di magazzino":"Accesso al proprio incarico societario",
+      href:"/accesso-membri",icon:Users,gradient:"from-slate-600/20 to-slate-600/5",border:"border-slate-500/30 hover:border-slate-400/60",
+      iconBg:"bg-slate-500/15",iconColor:"text-slate-300",glow:"hover:shadow-slate-500/10",
+    })),
   ];
 
   return (

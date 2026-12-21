@@ -1,4 +1,4 @@
-import { PARENT_ACCESS_CODE_MAX_LENGTH } from "@workspace/api-zod";
+import { PARENT_ACCESS_CODE_MAX_LENGTH, memberAreaRoles, memberRoleLabels, operationalMemberRoles } from "@workspace/api-zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -151,17 +151,19 @@ export function AreaLoginPage({ areaKey }: AreaLoginProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const config = AREA_CONFIGS[areaKey];
-
   const searchParams = new URLSearchParams(window.location.search);
   const loginSection = searchParams.get("section") ?? undefined;
   const loginClub = searchParams.get("club") ?? undefined;
   const loginArea = searchParams.get("area") ?? undefined;
+  const operationalRole = operationalMemberRoles.find(value=>value===loginArea);
+  const config = areaKey==="member"&&operationalRole
+    ? {...AREA_CONFIGS.member, role:operationalRole,label:`Area ${memberRoleLabels[operationalRole]}`}
+    : AREA_CONFIGS[areaKey];
   const loginClubIdFromQuery = Number(searchParams.get("clubId") ?? 0);
   const loginClubIdFromStorage = Number(localStorage.getItem("ftb-workspace-club-id") ?? 0);
   const loginClubId = Number.isInteger(loginClubIdFromQuery) && loginClubIdFromQuery > 0
     ? loginClubIdFromQuery
-    : areaKey !== "member" && Number.isInteger(loginClubIdFromStorage) && loginClubIdFromStorage > 0
+    : (areaKey !== "member" || operationalRole) && Number.isInteger(loginClubIdFromStorage) && loginClubIdFromStorage > 0
       ? loginClubIdFromStorage
       : undefined;
   const sectionLabel = loginSection ? (SECTION_LABELS[loginSection] ?? loginSection) : undefined;
@@ -195,7 +197,7 @@ export function AreaLoginPage({ areaKey }: AreaLoginProps) {
 
     setSubmitting(true);
     try {
-      const effectiveAreaKey = (loginArea || areaKey || "").trim();
+      const effectiveAreaKey = areaKey==="member" ? (operationalRole??"member") : String(areaKey);
       const res = await fetch(withApi(`/api/auth/login?area=${encodeURIComponent(effectiveAreaKey)}`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -218,19 +220,7 @@ export function AreaLoginPage({ areaKey }: AreaLoginProps) {
       // Frontend safety net: if backend didn't enforce area-role properly,
       // block here using the role returned by /auth/login.
       const roleFromResponse = String((payload as any)?.role ?? "").trim();
-      const areaRoleMap: Record<string, string[]> = {
-        admin: ["admin", "presidente"],
-        presidente: ["presidente"],
-        director: ["director"],
-        sporting: ["sporting_director"],
-        secretary: ["secretary"],
-        technical: ["technical_director"],
-        fitness: ["fitness_coach", "athletic_director"],
-        coach: ["coach"],
-        parent: ["parent"],
-        manager: ["team_manager"],
-      };
-      const allowedRoles = areaRoleMap[effectiveAreaKey];
+      const allowedRoles = memberAreaRoles[effectiveAreaKey];
       if (allowedRoles && roleFromResponse && !allowedRoles.includes(roleFromResponse)) {
         await fetch(withApi("/api/auth/logout"), { method: "POST", credentials: "include" }).catch(() => null);
         setSubmitError("Accesso negato per mancanza di permessi nell'area selezionata.");

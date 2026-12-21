@@ -1,10 +1,11 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
 import { db, usersTable, clubsTable, clubMembershipsTable, playersTable, teamsTable, seasonsTable, platformAnnouncementsTable, subscriptionsTable, billingPaymentsTable } from "@workspace/db";
-import { and, eq, count, desc } from "drizzle-orm";
+import { and, eq, count, desc, inArray, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "../lib/auth";
 import { limitsForPlan } from "../lib/plan-limits";
 import { normalizeSeasonName } from "../lib/season-defaults";
+import { activationScope, activations, ensureAccountActivations } from "../lib/account-activation";
 
 const router: IRouter = Router();
 
@@ -62,8 +63,13 @@ router.get("/platform/clubs", requireSuperAdmin, async (req, res): Promise<void>
       .orderBy(desc(seasonsTable.isActive), desc(seasonsTable.startDate))
       .limit(1);
 
+    const leadership = await db.select({id:usersTable.id,email:usersTable.email,firstName:usersTable.firstName,lastName:usersTable.lastName,role:clubMembershipsTable.role})
+      .from(clubMembershipsTable).innerJoin(usersTable,eq(usersTable.id,clubMembershipsTable.userId))
+      .where(and(eq(clubMembershipsTable.clubId,club.id),inArray(clubMembershipsTable.role,["presidente","admin"])));
     return {
       ...club,
+      presidentUser: leadership.find(member=>member.role==="presidente") ?? null,
+      presidentRecoveryCandidates: leadership.filter(member=>member.role==="admin"),
       memberCount,
       playerCount,
       teamCount,
@@ -76,6 +82,22 @@ router.get("/platform/clubs", requireSuperAdmin, async (req, res): Promise<void>
   res.json(enriched);
 });
 
+router.post("/platform/clubs/:id/restore-president",requireSuperAdmin,async(req,res)=>{
+  const clubId=Number(req.params.id),userId=Number(req.body?.userId);
+  if(!Number.isSafeInteger(clubId)||clubId<=0||!Number.isSafeInteger(userId)||userId<=0){res.sendStatus(400);return;}
+  const restored=await db.transaction(async tx=>{
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`club-president:${clubId}`}))`);
+    const rows=await tx.select().from(clubMembershipsTable).where(and(eq(clubMembershipsTable.clubId,clubId),inArray(clubMembershipsTable.role,["presidente","admin"])));
+    if(rows.some(row=>row.role==="presidente"))return rows.some(row=>row.role==="presidente"&&row.userId===userId);
+    const candidate=rows.find(row=>row.role==="admin"&&row.userId===userId);
+    if(!candidate)return false;
+    await tx.update(clubMembershipsTable).set({role:"presidente"}).where(eq(clubMembershipsTable.id,candidate.id));
+    return true;
+  });
+  if(!restored){res.status(409).json({error:"Ripristino non disponibile: verifica il Presidente e l’account scelto."});return;}
+  res.json({ok:true});
+});
+
 router.post("/platform/clubs", requireSuperAdmin, async (req, res): Promise<void> => {
   const b = req.body as Record<string, string | number | undefined>;
   const s = (k: string) => b[k] ? String(b[k]) : null;
@@ -83,10 +105,14 @@ router.post("/platform/clubs", requireSuperAdmin, async (req, res): Promise<void
   if (!b.name) { res.status(400).json({ error: "Il nome della società è obbligatorio" }); return; }
 
   // Admin user (optional)
-  const adminEmail = s("adminEmail");
+  const adminEmail = s("adminEmail")?.trim().toLowerCase();
   const adminPassword = s("adminPassword");
-  const adminFirstName = s("adminFirstName") ?? "Admin";
-  const adminLastName = s("adminLastName") ?? "User";
+  const adminFirstName = s("adminFirstName") ?? "Presidente";
+  const adminLastName = s("adminLastName") ?? "Societa";
+
+  if ((adminEmail && (!adminPassword || adminPassword.length<6)) || (adminPassword&&!adminEmail)) {
+    res.status(400).json({error:"Inserisci email e password del Presidente (minimo 6 caratteri)."});return;
+  }
 
   if (adminEmail) {
     const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, adminEmail));
@@ -226,21 +252,25 @@ router.patch("/platform/clubs/:id", requireSuperAdmin, async (req, res): Promise
   if (presidentEmail) {
     const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.email, presidentEmail));
     if (existingUser) {
-      const userUpdates: Record<string, string> = {
-        firstName: presidentFirstName,
-        lastName: presidentLastName,
-      };
+      const userUpdates: Record<string, string> = {};
+      if (typeof body.adminFirstName==="string"&&body.adminFirstName.trim()) userUpdates.firstName=presidentFirstName;
+      if (typeof body.adminLastName==="string"&&body.adminLastName.trim()) userUpdates.lastName=presidentLastName;
       if (presidentPassword) userUpdates.passwordHash = await bcrypt.hash(presidentPassword, 12);
-      const [user] = await db.update(usersTable).set(userUpdates).where(eq(usersTable.id, existingUser.id)).returning();
-      const [membership] = await db
+      const user=Object.keys(userUpdates).length?(await db.update(usersTable).set(userUpdates).where(eq(usersTable.id, existingUser.id)).returning())[0]:existingUser;
+      const memberships = await db
         .select()
         .from(clubMembershipsTable)
         .where(and(eq(clubMembershipsTable.userId, user.id), eq(clubMembershipsTable.clubId, clubId)))
-        .limit(1);
+        ;
+      const membership=memberships.find(row=>row.role==="presidente")??memberships.find(row=>row.role==="admin");
       if (membership) {
-        await db.update(clubMembershipsTable).set({ role: "presidente" }).where(eq(clubMembershipsTable.id, membership.id));
+        if(membership.role!=="presidente") await db.update(clubMembershipsTable).set({ role: "presidente" }).where(eq(clubMembershipsTable.id, membership.id));
       } else {
         await db.insert(clubMembershipsTable).values({ userId: user.id, clubId, role: "presidente" });
+      }
+      if(presidentPassword){
+        await ensureAccountActivations();
+        await db.update(activations).set({usedAt:new Date(),status:"revoked",expiresAt:new Date()}).where(and(activationScope({kind:"staff",clubId,subjectId:user.id}),sql`${activations.usedAt} IS NULL`));
       }
       presidentUser = { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName };
     } else {

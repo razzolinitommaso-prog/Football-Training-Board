@@ -78,3 +78,11 @@ Il ritratto salvato è condiviso tra la scheda Giocatori, Stato figlio per i gen
 Il fondale pubblicitario usa una fascia scura con il nome del club in bianco anche con colori societari molto chiari. Il nuovo stile si applica al prossimo salvataggio del fondale.
 
 Nel fondale il bianco collegato al bordo esterno del file dello stemma viene reso trasparente per eliminare il riquadro attorno al logo.
+
+## Presidente e accesso dei membri durante la prova
+
+Il SuperAdmin crea il primo Presidente dalla scheda della società. La card Presidente usa esclusivamente il ruolo `presidente`; Amministrazione e contabilità usa `admin`. L'elenco Membri della società non permette di riassegnare o rimuovere l'incarico del Presidente. Il SuperAdmin vede il Presidente attuale e, se manca, può ripristinare quello originale scegliendo il relativo account esistente di amministrazione, con password e identità conservate.
+
+Durante la prova la creazione dei membri richiede una password iniziale e l'accesso è immediato. Gli inviti staff e il reinvio sono sospesi. Un membro precedentemente invitato che dispone già di una password valida può accedere direttamente; se necessario chi ha i permessi di gestione può assegnarne una dalla modifica membro. L'eventuale link dello staff precedente viene chiuso al reset. I flussi di accesso delle famiglie rimangono operativi.
+
+Ogni ruolo assegnabile ha una card di accesso corrispondente. I preparatori e il loro responsabile condividono la card Preparatori. Gli incarichi operativi, inclusi magazziniere, medico, autista e collaboratore, entrano nella propria area societaria con le autorizzazioni già previste. Le verifiche di accesso condividono la stessa associazione ruolo-area sul server e nell'interfaccia.

@@ -44,6 +44,7 @@ type Stats = {
   recentClubs: { id: number; name: string; createdAt: string }[];
 };
 
+type PresidentAccount = {id:number;email:string;firstName:string;lastName:string;role:string};
 type Club = {
   id: number;
   name: string;
@@ -73,6 +74,8 @@ type Club = {
   accessCode: string | null;
   createdAt: string;
   memberCount: number;
+  presidentUser?: PresidentAccount | null;
+  presidentRecoveryCandidates?: PresidentAccount[];
   playerCount: number;
   teamCount: number;
   subscription: { planName: string; status: string; endDate: string | null; paymentMethod?: string | null } | null;
@@ -890,9 +893,9 @@ function EditClubDialog({ club, onClose, onUpdated }: { club: Club; onClose: () 
     contactName: club.contactName ?? "",
     contactPhone: club.contactPhone ?? "",
     contactEmail: club.contactEmail ?? "",
-    adminFirstName: "",
-    adminLastName: "",
-    adminEmail: "",
+    adminFirstName: club.presidentUser?.firstName ?? "",
+    adminLastName: club.presidentUser?.lastName ?? "",
+    adminEmail: club.presidentUser?.email ?? "",
     adminPassword: "",
     activeSeasonName: club.activeSeason?.name ?? currentSeasonName(),
     planName: club.subscription?.planName ?? "standard",
@@ -900,6 +903,20 @@ function EditClubDialog({ club, onClose, onUpdated }: { club: Club; onClose: () 
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [recoveryId,setRecoveryId]=useState("");
+
+  async function restorePresident() {
+    if(!recoveryId)return;
+    setSaving(true);setError("");
+    try {
+      await apiFetch(`/platform/clubs/${club.id}/restore-president`,{method:"POST",body:JSON.stringify({userId:Number(recoveryId)})});
+      const clubs:Club[]=await apiFetch("/platform/clubs");
+      const restored=clubs.find(item=>item.id===club.id);
+      if(!restored?.presidentUser)throw new Error("Ripristino da verificare.");
+      onUpdated(restored);
+    }catch(error){setError(error instanceof Error?error.message:"Ripristino non riuscito.");}
+    finally{setSaving(false);}
+  }
 
   function set(k: string) {
     return (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -936,6 +953,20 @@ function EditClubDialog({ club, onClose, onUpdated }: { club: Club; onClose: () 
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-5">
           <SectionHeader icon={User} label="Accesso Presidente" />
+          {club.presidentUser?<p className="text-sm text-emerald-300">Presidente attuale · {club.presidentUser.firstName} {club.presidentUser.lastName} · {club.presidentUser.email}</p>:
+            <div className="space-y-2 rounded-lg border border-amber-500/40 p-3">
+              <p className="text-sm text-amber-300">Nessun Presidente assegnato alla società.</p>
+              {!!club.presidentRecoveryCandidates?.length&&<>
+                <label className="block text-sm">Ripristina un account esistente
+                  <select value={recoveryId} onChange={event=>setRecoveryId(event.target.value)} className="mt-1 block w-full rounded-md border border-white/15 bg-[#111118] p-2 text-white">
+                    <option value="">Seleziona il Presidente originale</option>
+                    {club.presidentRecoveryCandidates.map(member=><option key={member.id} value={member.id}>{member.firstName} {member.lastName} · {member.email}</option>)}
+                  </select>
+                </label>
+                <Button type="button" disabled={!recoveryId||saving} onClick={()=>void restorePresident()}>Ripristina Presidente</Button>
+                <p className="text-xs text-gray-400">Il ripristino mantiene l’account e la password attuali.</p>
+              </>}
+            </div>}
           <p className="text-xs text-gray-500 -mt-3">
             Inserisci email e nuova password per creare o reimpostare l'accesso Presidente della societa.
           </p>
