@@ -64,7 +64,7 @@ const root = path.resolve(__dirname, ".."),
       req.session = {
         userId: 1,
         clubId: Number(req.headers["x-club"] ?? 1),
-        role: req.headers["x-role"] ?? "secretary",
+        role: req.headers["x-role"] ?? "admin",
       };
       next();
     });
@@ -92,6 +92,7 @@ const root = path.resolve(__dirname, ".."),
       "technical_director",
       "sporting_director",
       "team_manager",
+      "secretary",
     ])
       assert.equal((await call("", undefined, { "x-role": role })).status, 403);
     const purchase = {
@@ -105,11 +106,9 @@ const root = path.resolve(__dirname, ".."),
       reference: "DOC-TEST",
       loadStock: true,
     };
+    assert.equal((await call("/purchases",purchase,{"x-role":"secretary"})).status,403);
     for (const role of ["admin", "presidente", "director"])
-      assert.equal(
-        (await call("/purchases", purchase, { "x-role": role })).status,
-        403,
-      );
+      assert.equal((await call("",undefined,{"x-role":role})).status,200);
     for (const change of [
       { quantity: -1 },
       { unitCents: 1.5 },
@@ -128,6 +127,11 @@ const root = path.resolve(__dirname, ".."),
     );
     const saved = await call("/purchases", purchase);
     assert.equal(saved.status, 201, JSON.stringify(saved));
+    const stockView=await call("/analysis",undefined,{"x-role":"secretary"});
+    assert.equal(stockView.status,200,JSON.stringify(stockView));
+    assert.equal(stockView.data.items.find(item=>item.id===1).unitCents,null);
+    assert.deepEqual(stockView.data.purchases,[]);
+    assert.deepEqual(stockView.data.receipts,[]);
     assert.equal(
       (await call("/purchases", purchase)).status,
       201,
@@ -152,6 +156,7 @@ const root = path.resolve(__dirname, ".."),
       paidDate: "2026-11-02",
       method: "bank_transfer",
     };
+    assert.equal((await call("/receipts",receipt,{"x-role":"secretary"})).status,403);
     assert.equal(
       (await call("/receipts", receipt, { "x-club": "2" })).status,
       400,

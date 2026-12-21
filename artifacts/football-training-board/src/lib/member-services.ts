@@ -1,5 +1,5 @@
 import { customFetch } from "@workspace/api-client-react/custom-fetch";
-import { memberMoney, type MemberContract } from "@workspace/api-zod";
+import { financialOutflowRoles, memberMoney, type MemberContract } from "@workspace/api-zod";
 export { memberMoney };
 export type MemberPerson = {
   id: number;
@@ -51,6 +51,7 @@ export type MemberProfile = {
   contracts: MemberContract[];
   canFinance: boolean;
   kitSlots: { key: string; label: string }[];
+  canManageProfile?:boolean;
 };
 export type MemberDue = {
   id: number;
@@ -127,14 +128,10 @@ export const memberAmountText = (cents: number) =>
   memberMoney(cents).replace(/\s*€/, "");
 export const memberDay = (date: string | null | undefined) =>
   date ? date.slice(0, 10).split("-").reverse().join("/") : "—";
-export const memberExpenseRoles = [
-  "admin",
-  "presidente",
-  "director",
-  "secretary",
-];
+export const memberExpenseRoles = financialOutflowRoles;
 export const memberViewRoles = [
   ...memberExpenseRoles,
+  "secretary",
   "technical_director",
   "sporting_director",
 ];

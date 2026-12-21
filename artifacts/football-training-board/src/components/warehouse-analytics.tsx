@@ -13,7 +13,7 @@ import {
 } from "@/lib/warehouse-analysis";
 import { estimateKitPotential } from "@/lib/kit-potential";
 import { suggestKitSlots } from "@/lib/player-kit-catalog";
-import { isForecastPlayer, trainingLocalDate } from "@workspace/api-zod";
+import { financialOutflowRoles, isForecastPlayer, trainingLocalDate } from "@workspace/api-zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -55,9 +55,9 @@ export function WarehouseAnalytics() {
     [to, setTo] = useState(""),
     [itemFilter, setItemFilter] = useState("");
   const [statsArticle, setStatsArticle] = useState("");
-  const enabled =
-    open &&
-    ["admin", "presidente", "director", "secretary"].includes(role ?? "");
+  const canFinance=financialOutflowRoles.includes(role??"");
+  const canView=canFinance||role==="secretary";
+  const enabled=open&&canView;
   const data = useQuery({
     queryKey: ["warehouse-analysis", club?.id, user?.id, role],
     queryFn: () => api<WarehouseAnalysis>("/api/warehouse-finance/analysis"),
@@ -136,7 +136,7 @@ export function WarehouseAnalytics() {
     },
     onError: (e: Error) => toast({ title: e.message, variant: "destructive" }),
   });
-  if (!["admin", "presidente", "director", "secretary"].includes(role ?? ""))
+  if (!canView)
     return null;
   const d = data.data,
     stats = d ? warehouseStatistics(d, from, to, statsArticle) : null;
@@ -197,7 +197,7 @@ export function WarehouseAnalytics() {
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
-        Analisi KIT · giacenze, taglie e costi
+        Analisi KIT · giacenze, taglie{canFinance?" e costi":""}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-6xl max-h-[92dvh] overflow-y-auto">
@@ -208,7 +208,7 @@ export function WarehouseAnalytics() {
             {[
               ["stock", "Giacenze e fabbisogno"],
               ["sizes", "Taglie e stagionalità"],
-              ["finance", "Acquisti e uscite"],
+              ...(canFinance?[["finance", "Acquisti e uscite"]]:[]),
             ].map(([key, label]) => (
               <Button
                 key={key}
@@ -262,7 +262,7 @@ export function WarehouseAnalytics() {
                             ),
                           ),
                         ],
-                        [
+                        ...(canFinance?[[
                           "Valore stock · ultimo costo noto",
                           known.length
                             ? money(
@@ -277,7 +277,7 @@ export function WarehouseAnalytics() {
                         [
                           "Articoli giacenti senza costo",
                           String(unknown.length),
-                        ],
+                        ]]:[]),
                         [
                           "Valore stock · listino (prezzi noti)",
                           money(d.items.reduce((n,i)=>n+Math.round((i.price??0)*100)*i.quantityAvailable,0)),
@@ -300,9 +300,7 @@ export function WarehouseAnalytics() {
                       ))}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Il valore delle giacenze è una stima all’ultimo costo
-                      registrato, non un’uscita di cassa. I costi mancanti sono
-                      esclusi. Il potenziale è al prezzo di vendita,
+                      {canFinance&&"Il valore delle giacenze all’ultimo costo esclude i costi mancanti. "}Il potenziale è al prezzo di vendita,
                       indipendente dalla disponibilità fisica. Il fabbisogno per
                       taglia include solo richieste collegate a un articolo; le
                       taglie dei giocatori senza richiesta restano da
@@ -415,7 +413,7 @@ export function WarehouseAnalytics() {
                               "Liberi",
                               "Da soddisfare",
                               "Da acquistare",
-                              "Costo unitario",
+                              ...(canFinance?["Costo unitario"]:[]),
                             ].map((v) => (
                               <th key={v} className="p-2 text-left">
                                 {v}
@@ -468,11 +466,11 @@ export function WarehouseAnalytics() {
                                       </span>
                                     )}
                                   </td>
-                                  <td>
+                                  {canFinance&&<td>
                                     {i.unitCents === null
                                       ? "Da completare"
                                       : money(i.unitCents)}
-                                  </td>
+                                  </td>}
                                 </tr>
                               );
                             })}
@@ -548,16 +546,15 @@ export function WarehouseAnalytics() {
                     <p className="text-sm">
                       Moda ponderata sulle quantità; tutte le parità sono
                       mostrate. Richieste (incluse le archiviate) alla data di
-                      creazione, vendite alla data dell’incasso, acquisti alla
-                      data del documento.
+                      creazione, vendite alla data dell’incasso{canFinance?", acquisti alla data del documento":""}.
                     </p>
                     <div className="grid sm:grid-cols-2 gap-3">
                       {[
                         ["Articolo più venduto ai giocatori", stats.mostSold],
-                        [
+                        ...(canFinance?[[
                           "Articolo più acquistato dalla società",
                           stats.mostPurchased,
-                        ],
+                        ]]:[]),
                       ].map(([label, rows]) => (
                         <Card key={String(label)}>
                           <CardContent className="p-4">
@@ -614,15 +611,13 @@ export function WarehouseAnalytics() {
                       </table>
                     </div>
                     <p className="text-sm">
-                      Picco vendite: {peak("sold")} · Picco acquisti:{" "}
-                      {peak("purchased")}
+                      Picco vendite: {peak("sold")}{canFinance&&` · Picco acquisti: ${peak("purchased")}`}
                     </p>
                     <h3 className="font-semibold">
                       Stagionalità · pezzi per mese
                     </h3>
                     <p className="text-xs">
-                      Verde: venduti · Blu: acquistati. Le quantità non sono
-                      sommate agli euro.
+                      Verde: venduti{canFinance?" · Blu: acquistati":""}. Le quantità non sono sommate agli euro.
                     </p>
                     {stats.months.map((m) => (
                       <div
@@ -640,18 +635,18 @@ export function WarehouseAnalytics() {
                             className="h-2 rounded bg-emerald-500"
                             style={{ width: `${(100 * m.sold) / max}%` }}
                           />
-                          <div
+                          {canFinance&&<div
                             className="h-2 rounded bg-blue-500"
                             style={{ width: `${(100 * m.purchased) / max}%` }}
-                          />
+                          />}
                         </div>
                         <span>
-                          {m.sold} / {m.purchased}
+                          {m.sold}{canFinance&&` / ${m.purchased}`}
                         </span>
                       </div>
                     ))}
                     <p>
-                      Venduti {stats.sold} · Acquistati {stats.purchased}.
+                      Venduti {stats.sold}{canFinance&&` · Acquistati ${stats.purchased}`}.
                       Giacenze attuali{" "}
                       {d.items.reduce((n, i) => n + i.quantityAvailable, 0)}{" "}
                       (comprendono i carichi storici).
@@ -676,7 +671,7 @@ export function WarehouseAnalytics() {
                     </Button>
                   </>
                 )}
-                {tab === "finance" && (
+                {tab === "finance" && canFinance && (
                   <>
                     <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       {[
@@ -722,7 +717,7 @@ export function WarehouseAnalytics() {
                       seguono il periodo sopra; il residuo segue la scadenza.
                       Stock e potenziale non entrano nella cassa.
                     </p>
-                    {role === "secretary" && (
+                    {financialOutflowRoles.includes(role ?? "") && (
                       <Button
                         onClick={() => {
                           setPurchase({ ...purchase, id: crypto.randomUUID() });
@@ -759,7 +754,7 @@ export function WarehouseAnalytics() {
                               {money(p.amountCents - p.paidCents)} · Scadenza{" "}
                               {p.dueDate}
                             </p>
-                            {role === "secretary" &&
+                            {financialOutflowRoles.includes(role ?? "") &&
                               p.amountCents > p.paidCents && (
                                 <Button
                                   size="sm"
@@ -800,7 +795,7 @@ export function WarehouseAnalytics() {
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
+      <Dialog open={canFinance&&purchaseOpen} onOpenChange={setPurchaseOpen}>
         <DialogContent className="max-w-lg max-h-[90dvh] overflow-auto">
           <DialogHeader>
             <DialogTitle>Acquisto KIT dal fornitore</DialogTitle>
@@ -862,7 +857,7 @@ export function WarehouseAnalytics() {
           </Button>
         </DialogContent>
       </Dialog>
-      <Dialog open={!!paying} onOpenChange={(v) => !v && setPaying(null)}>
+      <Dialog open={canFinance&&!!paying} onOpenChange={(v) => !v && setPaying(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Pagamento fornitore</DialogTitle>

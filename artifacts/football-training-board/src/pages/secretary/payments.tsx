@@ -216,10 +216,12 @@ export default function PaymentsPage() {
     const forecast = annualForecasts.get(movementYear);
     if (forecast !== undefined) annualForecasts.set(movementYear, forecast + Math.round(payment.amount * 100));
   }
-  for (const row of [...(expenses.data?.dues ?? []),...(playerExpenses.data?.dues ?? []).map(d=>({...d,id:-d.id,userId:-d.userId}))]) yearsWithMovements.add(row.dueDate.slice(0,4));
-  for (const row of [...(expenses.data?.receipts ?? []),...(playerExpenses.data?.receipts ?? []).map(r=>({...r,id:"player:"+r.id,dueId:-r.dueId,userId:-r.userId}))]) yearsWithMovements.add(row.paidDate.slice(0,4));
-  for(const p of warehouse.data?.purchases??[])yearsWithMovements.add(p.dueDate.slice(0,4));
-  for(const r of warehouse.data?.receipts??[])yearsWithMovements.add(r.paidDate.slice(0,4));
+  if(canFinance){
+    for (const row of [...(expenses.data?.dues ?? []),...(playerExpenses.data?.dues ?? [])]) yearsWithMovements.add(row.dueDate.slice(0,4));
+    for (const row of [...(expenses.data?.receipts ?? []),...(playerExpenses.data?.receipts ?? [])]) yearsWithMovements.add(row.paidDate.slice(0,4));
+    for(const p of warehouse.data?.purchases??[])yearsWithMovements.add(p.dueDate.slice(0,4));
+    for(const r of warehouse.data?.receipts??[])yearsWithMovements.add(r.paidDate.slice(0,4));
+  }
   const years = [...yearsWithMovements].sort().reverse();
   const startMonth = period === "custom" ? fromMonth : monthKey(year, period === "annual" ? 1 : quarter * 3 - 2);
   const endMonth = period === "custom" ? toMonth : monthKey(year, period === "annual" ? 12 : quarter * 3);
@@ -480,7 +482,7 @@ export default function PaymentsPage() {
             {selectedReceipts.length ? <ul className="space-y-1">{selectedReceipts.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2"><span>{row.time} · {row.method}</span><strong>{money.format(row.amount / 100)}</strong></li>)}</ul> : <p className="text-muted-foreground">Nessun incasso con orario in questa fascia.</p>}
             {untimedReceipts > 0 && <p className="text-muted-foreground">Incassi del giorno senza orario: {money.format(untimedReceipts / 100)}.</p>}
           </div>}
-          <p className="mt-2 text-xs text-muted-foreground">Gli incassi sono sopra lo zero; le uscite membri e Prima Squadra sono sotto lo zero quando abilitate. Le schede riepilogative in alto riguardano gli incassi giocatori. Il grafico segue il periodo selezionato qui e non il mese del riepilogo in alto.</p>
+          <p className="mt-2 text-xs text-muted-foreground">{canFinance?"Gli incassi sono sopra lo zero e le uscite sono sotto lo zero quando abilitate. ":""}Le schede riepilogative in alto riguardano gli incassi giocatori. Il grafico segue il periodo selezionato qui.</p>
         </> : <p role="status" className="mt-3 text-sm text-muted-foreground">Scegli un mese iniziale e uno finale in ordine cronologico.</p>}
         {undatedReceipts > 0 && <p className="mt-2 text-xs text-muted-foreground">Incassi senza data da attribuire a un mese: {money.format(undatedReceipts / 100)}.</p>}
         {undatedDues > 0 && <p className="mt-2 text-xs text-muted-foreground">Somme da riscuotere senza scadenza: {money.format(undatedDues / 100)}.</p>}

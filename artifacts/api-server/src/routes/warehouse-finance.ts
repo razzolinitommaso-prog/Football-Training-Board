@@ -3,15 +3,18 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { normalizeSessionRole } from "../lib/club-scope";
+import { financialOutflowRoles } from "@workspace/api-zod";
 import { ensureWarehouseKitSchema } from "../lib/warehouse-kit";
 import {
   ensureWarehouseFinance,
   warehouseExpenses,
 } from "../lib/warehouse-finance";
 const router = Router();
-const view = new Set(["admin", "presidente", "director", "secretary"]);
+const view = new Set(financialOutflowRoles);
 router.use("/warehouse-finance", requireAuth, (req, res, next) => {
-    if (!view.has(normalizeSessionRole(req.session.role))) {
+    const role=normalizeSessionRole(req.session.role);
+    const stockView=role==="secretary"&&req.method==="GET"&&req.path.replace(/\/$/,"")==="/analysis";
+    if (!view.has(role)&&!stockView) {
     res.status(403).json({ error: "Non autorizzato ai costi di magazzino" });
     return;
   }
@@ -36,11 +39,13 @@ router.get("/warehouse-finance", async (req, res) => {
 });
 router.get("/warehouse-finance/analysis", async (req, res) => {
   await ensureWarehouseKitSchema();
-  await ensureWarehouseFinance();
+  const canFinance=view.has(normalizeSessionRole(req.session.role));
+  if(canFinance)await ensureWarehouseFinance();
   const club = req.session.clubId!;
   const items = (
     await db.execute(
-      sql`SELECT w.id,w.name,w.code,w.size,w.price,w.quantity_available AS "quantityAvailable",w.quantity_reserved AS "quantityReserved",c.unit_cents AS "unitCents",c.source AS "costSource" FROM warehouse_items w LEFT JOIN warehouse_costs c ON c.item_id=w.id AND c.club_id=w.club_id WHERE w.club_id=${club} AND w.section='apparel' ORDER BY w.name,w.size`,
+      canFinance?sql`SELECT w.id,w.name,w.code,w.size,w.price,w.quantity_available AS "quantityAvailable",w.quantity_reserved AS "quantityReserved",c.unit_cents AS "unitCents",c.source AS "costSource" FROM warehouse_items w LEFT JOIN warehouse_costs c ON c.item_id=w.id AND c.club_id=w.club_id WHERE w.club_id=${club} AND w.section='apparel' ORDER BY w.name,w.size`
+        :sql`SELECT w.id,w.name,w.code,w.size,w.price,w.quantity_available AS "quantityAvailable",w.quantity_reserved AS "quantityReserved",NULL AS "unitCents" FROM warehouse_items w WHERE w.club_id=${club} AND w.section='apparel' ORDER BY w.name,w.size`,
     )
   ).rows;
   const requests = (
@@ -54,13 +59,9 @@ router.get("/warehouse-finance/analysis", async (req, res) => {
     )
   ).rows;
   res.setHeader("Cache-Control", "no-store");
-  res.json({ items, requests, sales, ...(await warehouseExpenses(club)) });
+  res.json({ items, requests, sales, ...(canFinance?await warehouseExpenses(club):{purchases:[],receipts:[]}) });
 });
 router.post("/warehouse-finance/purchases", async (req, res) => {
-  if (normalizeSessionRole(req.session.role) !== "secretary") {
-    res.status(403).json({ error: "Solo Segreteria registra acquisti" });
-    return;
-  }
   const b = req.body,
     club = req.session.clubId!;
   if (
@@ -143,12 +144,6 @@ router.post("/warehouse-finance/purchases", async (req, res) => {
   }
 });
 router.post("/warehouse-finance/receipts", async (req, res) => {
-  if (normalizeSessionRole(req.session.role) !== "secretary") {
-    res
-      .status(403)
-      .json({ error: "Solo Segreteria registra pagamenti fornitori" });
-    return;
-  }
   const b = req.body,
     club = req.session.clubId!;
   if (

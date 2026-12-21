@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import { memberZod as z } from "@workspace/api-zod";
 import {
   memberContractInput,
+  financialOutflowRoles,
   memberDate,
   memberInstallments,
   memberKitSlots,
@@ -36,9 +37,9 @@ const viewers = [
   "sporting_director",
   "technical_director",
 ];
-const financiers = ["admin", "presidente", "director", "secretary"];
 const canFinance = (req: Request) =>
-  financiers.includes(normalizeSessionRole(req.session.role));
+  financialOutflowRoles.includes(normalizeSessionRole(req.session.role));
+const canManageProfile=(req:Request)=>canFinance(req)||normalizeSessionRole(req.session.role)==="secretary";
 const ids = (req: Request) => ({
   club: Number(req.session.clubId),
   actor: Number(req.session.userId),
@@ -77,7 +78,7 @@ const finance = (req: Request) => {
   if (!canFinance(req))
     throw new PlayerFinanceError(
       403,
-      "Compensi e contratti sono riservati a Presidente, DG e Segreteria.",
+      "Compensi e uscite sono riservati a Presidente, DG e Amministrazione e contabilità.",
     );
 };
 async function member(
@@ -176,6 +177,7 @@ router.get(
       documents,
       contracts,
       canFinance: canFinance(req),
+      canManageProfile:canManageProfile(req),
       kitSlots: memberKitSlots(person.roles),
     });
   }),
@@ -183,7 +185,7 @@ router.get(
 router.put(
   "/player-finance/:userId/profile",
   handle(async (req, res) => {
-    finance(req);
+    if(!canManageProfile(req))throw new PlayerFinanceError(403,"Modifica anagrafica non autorizzata.");
     const { club, user, actor } = ids(req);
     const data = z
       .object({
@@ -243,12 +245,13 @@ async function ownDocument(
 router.post(
   "/player-finance/:userId/documents",
   handle(async (req, res) => {
-    finance(req);
     const { club, user, actor } = ids(req);
     await member(club, user);
     const kind = z
       .enum(["medical", "contract", "receipt"])
       .parse(req.body.kind);
+    if(kind!=="medical")finance(req);
+    else if(!canManageProfile(req))throw new PlayerFinanceError(403,"Modifica certificato non autorizzata.");
     const parsed = parseDocumentUpload(req.body, 8 * 1024 * 1024);
     if (parsed.error !== undefined)
       throw new PlayerFinanceError(parsed.status ?? 400, parsed.error);

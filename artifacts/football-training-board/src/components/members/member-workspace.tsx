@@ -91,7 +91,7 @@ function ProfileForm({
           <Input
             type="date"
             value={profile.medicalFrom ?? ""}
-            disabled={!data.canFinance || save.isPending}
+            disabled={!(data.canManageProfile??data.canFinance) || save.isPending}
             onChange={(e) =>
               setProfile((p) => ({ ...p, medicalFrom: e.target.value || null }))
             }
@@ -102,7 +102,7 @@ function ProfileForm({
           <Input
             type="date"
             value={profile.medicalUntil ?? ""}
-            disabled={!data.canFinance || save.isPending}
+            disabled={!(data.canManageProfile??data.canFinance) || save.isPending}
             onChange={(e) =>
               setProfile((p) => ({
                 ...p,
@@ -119,7 +119,7 @@ function ProfileForm({
           value={
             profile.medicalDocumentId ? String(profile.medicalDocumentId) : ""
           }
-          disabled={!data.canFinance || save.isPending}
+          disabled={!(data.canManageProfile??data.canFinance) || save.isPending}
           onValueChange={(v) =>
             setProfile((p) => ({
               ...p,
@@ -144,7 +144,7 @@ function ProfileForm({
           label="Scarica certificato"
         />
       )}
-      {data.canFinance && (
+      {(data.canManageProfile??data.canFinance) && (
         <MemberAttachment
           userId={userId}
           kind="medical"
@@ -159,7 +159,7 @@ function ProfileForm({
           rows={3}
           maxLength={3000}
           value={profile.notes}
-          disabled={!data.canFinance || save.isPending}
+          disabled={!(data.canManageProfile??data.canFinance) || save.isPending}
           onChange={(e) => setProfile((p) => ({ ...p, notes: e.target.value }))}
         />
       </label>
@@ -168,7 +168,7 @@ function ProfileForm({
           {save.error.message}
         </p>
       )}
-      {data.canFinance && (
+      {(data.canManageProfile??data.canFinance) && (
         <Button type="submit" disabled={!dirty || save.isPending}>
           {save.isPending ? "Salvataggio…" : "Salva scheda membro"}
         </Button>

@@ -5,6 +5,7 @@ const directiveTypes= DIRECTIVE_TYPES.map(([value,label])=>({value:String(value)
 const directiveExamples:any[]=[];
 const attachmentFetch=window.fetch.bind(window);
 const initialScenario = new URLSearchParams(location.search).get("scenario");
+const initialRole=new URLSearchParams(location.search).get("role");
 let tournamentProgramme: { program: unknown[]; planning?: unknown; revision: number } = { program: [], revision: 1 };
 let lateReplyStatus = "available";
 let clearancePlayerFixture:any={playerId:101,firstName:"Atleta",lastName:"Nullaosta",teamId:11,clubSection:"scuola_calcio",position:null,dateOfBirth:"2015-01-01",statusId:null,status:"pending",archived:false,transferAmount:null,swapPlayerData:null,notes:null,clearanceStartDate:null,clearanceExpiryDate:null,clearanceExpired:false};
@@ -158,6 +159,8 @@ export async function mockResponse(
   if (!p.startsWith("/api/"))
     return new Response("No external requests in fixture", { status: 403 });
   const pageParams=new URLSearchParams(location.search);
+  const financialRole=pageParams.get("role")??new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("role")??initialRole??"secretary";
+  const canSeeOutflows=["admin","presidente","director"].includes(financialRole);
   const scenario = pageParams.get("scenario") ?? new URL(pageParams.get("returnTo")||"/",location.origin).searchParams.get("scenario") ?? initialScenario;
   if(scenario==="calendar-tournament-days"&&/^\/api\/matches\/(990|991)\/callup-eligibility$/.test(p))return Response.json({weekStart:"2026-12-14",rule:null,rows:[]});
   if(scenario==="calendar-tournament-days"&&/^\/api\/matches\/(990|991)\/callups$/.test(p))return Response.json([]);
@@ -346,6 +349,9 @@ export async function mockResponse(
   if (scenario === "senior-error" && p === "/api/player-finance/expenses")
     return Response.json({ error: "Errore senior simulato" }, { status: 503 });
   let value: unknown = [];
+  if(p==="/api/availability-workflow/notices") return Response.json({unread:0,pending:0,notices:[],pendingEvents:[]});
+  if(p==="/api/availability-workflow/event")return Response.json(null);
+  if(p==="/api/availability-workflow")return Response.json({events:[],teams:[],requests:[],cover:[],closedCover:[],candidates:[],manager:false});
   if (p === "/api/account/profile") value = { firstName:"Collaudo",lastName:"Nome esteso",email:"collaudo@example.test",phone:null,directParentLogin:false,sessions:[] };
   else if (p === "/api/teams/navigation-scope")
     value = { sections: ["scuola_calcio"], teams: [team] };
@@ -389,8 +395,8 @@ export async function mockResponse(
       members: [person],
       teams: [team],
       seasons: [season],
-      canFinance: true,
-      canManageKit: true,
+      canFinance: canSeeOutflows,
+      canManageKit: financialRole==="secretary",
     };
   else if (p === "/api/member-services/3/profile")
     value = {
@@ -404,7 +410,8 @@ export async function mockResponse(
       },
       contracts: [],
       documents: [],
-      canFinance: true,
+      canFinance: canSeeOutflows,
+      canManageProfile: canSeeOutflows||financialRole==="secretary",
       kitSlots: [],
     };
   else if (p === "/api/clubs/me/members")

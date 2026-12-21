@@ -5,7 +5,7 @@ module.exports = async ({ pg, base, call, models, chart }) => {
   const write = async (
     path,
     body,
-    role = "secretary",
+    role = path.includes("/contracts/")||path.startsWith("/expenses/")?"admin":"secretary",
     method = "PUT",
     extra = {},
   ) => {
@@ -21,7 +21,7 @@ module.exports = async ({ pg, base, call, models, chart }) => {
         : await response.text(),
     };
   };
-  const get = (path, role = "secretary", extra = {}) =>
+  const get = (path, role = path==="/expenses"?"admin":"secretary", extra = {}) =>
     call("/member-services" + path, { "x-role": role, ...extra });
   const ok = (r, status = 200) =>
     assert.equal(r.status, status, JSON.stringify(r.data));
@@ -37,7 +37,8 @@ module.exports = async ({ pg, base, call, models, chart }) => {
     ok(await get("", role));
     ok(await get("/expenses", role), 403);
   }
-  for (const role of ["secretary", "admin", "presidente", "director"])
+  ok(await get("/expenses","secretary"),403);
+  for (const role of ["admin", "presidente", "director"])
     ok(await get("/expenses", role));
   const index = await get("");
   ok(index);
@@ -146,6 +147,11 @@ module.exports = async ({ pg, base, call, models, chart }) => {
   ok(hidden);
   assert.deepEqual(hidden.data.contracts, []);
   assert(!JSON.stringify(hidden.data).includes("compensationCents"));
+  const secretaryProfile=await get("/3/profile","secretary");
+  assert.equal(secretaryProfile.data.canFinance,false);
+  assert.equal(secretaryProfile.data.canManageProfile,true);
+  assert.deepEqual(secretaryProfile.data.contracts,[]);
+  ok(await write(`/3/contracts/${contract.id}`,contract,"secretary"),403);
   let ledger = (await get("/expenses")).data;
   assert.equal(ledger.dues.length, 3);
   assert.equal(
@@ -161,13 +167,14 @@ module.exports = async ({ pg, base, call, models, chart }) => {
       documentId: null,
       notes: "Acconto",
     };
-  ok(await write(`/expenses/${due.id}/pay`, payment, "secretary", "POST"), 204);
-  ok(await write(`/expenses/${due.id}/pay`, payment, "secretary", "POST"), 204);
+  ok(await write(`/expenses/${due.id}/pay`, payment, "secretary", "POST"), 403);
+  ok(await write(`/expenses/${due.id}/pay`, payment, "director", "POST"), 204);
+  ok(await write(`/expenses/${due.id}/pay`, payment, "presidente", "POST"), 204);
   ok(
     await write(
       `/expenses/${due.id}/pay`,
       { ...payment, amountCents: 20000 },
-      "secretary",
+      "admin",
       "POST",
     ),
     409,
@@ -176,7 +183,7 @@ module.exports = async ({ pg, base, call, models, chart }) => {
     await write(
       `/expenses/${due.id}/pay`,
       { ...payment, id: randomUUID(), amountCents: due.amountCents },
-      "secretary",
+      "admin",
       "POST",
     ),
     409,
@@ -277,7 +284,7 @@ module.exports = async ({ pg, base, call, models, chart }) => {
     await write(
       `/expenses/${reimb.id}/pay`,
       { ...payment, id: randomUUID(), amountCents: 2000 },
-      "secretary",
+      "admin",
       "POST",
     ),
     400,
@@ -288,10 +295,12 @@ module.exports = async ({ pg, base, call, models, chart }) => {
     fileType: "application/pdf",
     fileData: "data:application/pdf;base64,JVBERi0xLjQK",
   };
-  const upload = await write("/3/documents", file, "secretary", "POST");
+  ok(await write("/3/documents",file,"secretary","POST"),403);
+  const upload = await write("/3/documents", file, "admin", "POST");
   ok(upload, 201);
   ok(await get(`/3/documents/${upload.data.id}`, "technical_director"), 403);
-  ok(await get(`/3/documents/${upload.data.id}`));
+  ok(await get(`/3/documents/${upload.data.id}`,"admin"));
+  ok(await get(`/3/documents/${upload.data.id}`,"secretary"),403);
   ok(
     await get(`/3/documents/${upload.data.id}`, "secretary", { "x-club": "2" }),
     404,
@@ -305,7 +314,7 @@ module.exports = async ({ pg, base, call, models, chart }) => {
         amountCents: 2000,
         documentId: upload.data.id,
       },
-      "secretary",
+      "admin",
       "POST",
     ),
     204,

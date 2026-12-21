@@ -36,7 +36,7 @@ for (const width of [390, 1024]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/secretary/warehouse?role=secretary");
+    await page.goto("/secretary/warehouse?role=admin");
     await page
       .getByRole("button", {
         name: "Analisi KIT · giacenze, taglie e costi",
@@ -82,6 +82,16 @@ for (const width of [390, 1024]) {
     const layout = await inspectLayout({ playwright: page });
     expect(layout.renderError).toBe(false);
     expect(layout.documentWidth).toBeLessThanOrEqual(width + 2);
+  });
+  test(`Secretary sees stock without supplier costs ${width}px`, async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.goto("/secretary/warehouse?role=secretary");
+    await expect(page.getByRole("heading",{name:"Magazzino",exact:true})).toBeVisible();
+    await page.getByRole("button",{name:"Analisi KIT · giacenze, taglie",exact:true}).click();
+    const dialog=page.getByRole("dialog",{name:"KIT · quadro generale",exact:true});
+    await expect(dialog.getByText("Giacenti",{exact:true}).first()).toBeVisible();
+    await expect(dialog.getByRole("button",{name:"Acquisti e uscite",exact:true})).toHaveCount(0);
+    await expect(dialog.getByText("Costo unitario",{exact:true})).toHaveCount(0);
   });
   test(`Secretary cannot open technical match workspace ${width}px`, async ({
     page,

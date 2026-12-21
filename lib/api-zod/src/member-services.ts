@@ -2,6 +2,8 @@ import { z } from "zod/v4";
 import { PLAYER_KIT_SLOTS } from "./player-kit-catalog";
 export { z as memberZod };
 
+export const financialOutflowRoles:readonly string[]=["admin","presidente","director"];
+
 export const memberRoleLabels = {
   coach: "Allenatore",
   fitness_coach: "Preparatore",

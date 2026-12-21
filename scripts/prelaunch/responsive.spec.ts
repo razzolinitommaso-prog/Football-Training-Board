@@ -38,7 +38,7 @@ for (const item of auditCases)
 test("Senior failure never produces a complete combined chart", async ({
   page,
 }) => {
-  await page.goto("/secretary/payments?role=secretary&scenario=senior-error");
+  await page.goto("/secretary/payments?role=admin&scenario=senior-error");
   await page
     .getByRole("button", { name: "Registro e grafici", exact: true })
     .click();
@@ -51,6 +51,15 @@ test("Senior failure never produces a complete combined chart", async ({
   await expect(
     page.getByRole("button", { name: "Esporta controllo Excel" }),
   ).toHaveCount(0);
+});
+test("Secretary chart and register contain receipts only",async({page})=>{
+  await page.goto("/secretary/payments?role=secretary&scenario=senior-error");
+  await page.getByRole("button",{name:"Registro e grafici",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Aggiungi pagamento",exact:true})).toBeVisible();
+  await expect(page.getByText("Grafico sospeso:",{exact:false})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Compensi e rimborsi membri",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("checkbox",{name:/Mostra nel grafico anche le uscite/})).toHaveCount(0);
+  await expect(page.getByRole("list",{name:"Legenda del grafico"})).not.toContainText("Uscite");
 });
 for (const item of auditCases)
   test(`WCAG A/AA · ${item.name}`, async ({ page }) => {

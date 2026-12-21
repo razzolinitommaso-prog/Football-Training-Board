@@ -135,6 +135,7 @@ module.exports = async ({ pg, base, call }) => {
   ok(await get("/player-finance/101/profile"));
   ok(await get("/player-finance/201/profile"), 404);
   ok(await get("/player-finance/101/profile", "coach"), 403);
+  ok(await get("/player-finance/expenses","secretary"),403);
   const c = {
     id: randomUUID(),
     revision: 0,
@@ -158,7 +159,7 @@ module.exports = async ({ pg, base, call }) => {
     await request(
       `/player-finance/101/contracts/${c.id}`,
       c,
-      "secretary",
+      "admin",
       "PUT",
     ),
   );
@@ -176,11 +177,14 @@ module.exports = async ({ pg, base, call }) => {
     documentId: null,
     notes: "Acconto",
   };
+  ok(await request(`/player-finance/expenses/${dues[0].id}/pay`,pay,"secretary"),403);
+  ok(await request(`/player-finance/101/contracts/${c.id}`,c,"secretary","PUT"),403);
+  assert.deepEqual((await get("/player-finance/101/profile","secretary")).data.contracts,[]);
   ok(
     await request(
       `/player-finance/expenses/${dues[0].id}/pay`,
       pay,
-      "secretary",
+      "director",
     ),
     204,
   );
@@ -188,7 +192,7 @@ module.exports = async ({ pg, base, call }) => {
     await request(
       `/player-finance/expenses/${dues[0].id}/pay`,
       pay,
-      "secretary",
+      "presidente",
     ),
     204,
   );
@@ -197,7 +201,7 @@ module.exports = async ({ pg, base, call }) => {
     await request(
       `/player-finance/expenses/${dues[0].id}/pay`,
       { ...pay, id: randomUUID(), amountCents: 99999 },
-      "secretary",
+      "admin",
     ),
     409,
   );
@@ -205,7 +209,7 @@ module.exports = async ({ pg, base, call }) => {
     await request(
       `/player-finance/101/contracts/${c.id}`,
       { ...c, revision: 1, compensationCents: 9 },
-      "secretary",
+      "admin",
       "PUT",
     ),
     409,
@@ -215,7 +219,7 @@ module.exports = async ({ pg, base, call }) => {
     await request(
       `/player-finance/${test.data.id}/contracts/${tc.id}`,
       tc,
-      "secretary",
+      "admin",
       "PUT",
     ),
   );

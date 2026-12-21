@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react/custom-fetch";
 import {
   playerArchiveLabels,
+  financialOutflowRoles,
   memberFmDate,
   trainingLocalDate,
   type MemberContract,
@@ -28,7 +29,7 @@ export function PlayerOperations({
 }: {
   player: { id: number; clubSection?: string | null };
 }) {
-  const { role, club } = useAuth(),
+  const { role, club,user } = useAuth(),
     [show, setShow] = useState(false),
     [position, setPosition] = useState<any>(),
     [editor, setEditor] = useState<MemberContract>(),
@@ -43,7 +44,7 @@ export function PlayerOperations({
     "technical_director",
   ].includes(role ?? "");
   const finance =
-    ["admin", "presidente", "director", "secretary"].includes(role ?? "") &&
+    financialOutflowRoles.includes(role ?? "") &&
     player.clubSection === "prima_squadra";
   const q = useQuery({
     queryKey: ["player-position", club?.id, player.id],
@@ -51,12 +52,12 @@ export function PlayerOperations({
     enabled: show && manage,
   });
   const index = useQuery({
-    queryKey: ["member-services", "player-finance", club?.id, "index"],
+    queryKey: ["member-services", "player-finance", club?.id, user?.id,role, "index"],
     queryFn: () => api<MemberIndex>("/player-finance"),
     enabled: show && finance,
   });
   const detail = useQuery({
-    queryKey: ["member-services", "player-finance", club?.id, player.id],
+    queryKey: ["member-services", "player-finance", club?.id,user?.id, role, player.id],
     queryFn: () => api<MemberProfile>(`/player-finance/${player.id}/profile`),
     enabled: show && finance,
   });
