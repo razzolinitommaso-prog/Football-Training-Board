@@ -74,6 +74,7 @@ const PlatformNotificationsPage = lazy(() => import("@/pages/club/platform-notif
 const SettoreGiovanilePage = lazy(() => import("@/pages/settore-giovanile/index"));
 const PrimaSquadraPage = lazy(() => import("@/pages/prima-squadra/index"));
 const SectionCalendar = lazy(() => import("@/pages/calendar/SectionCalendar"));
+const FieldPlanning = lazy(() => import("@/pages/calendar/FieldPlanning"));
 const SeasonTransitionPage = lazy(() => import("@/pages/season-transition/index"));
 const TeamCalendar = lazy(() => import("@/pages/calendari/TeamCalendar"));
 const TechnicalChampionshipsPage = lazy(() => import("@/pages/championships/TechnicalChampionshipsPage"));
@@ -126,6 +127,7 @@ function ProtectedAppRoutes() {
         <Route path="/disponibilita">
           <ProtectedRoute>{role === "parent" ? <Redirect to="/parent/attendance" replace /> : <AvailabilityWorkflow />}</ProtectedRoute>
         </Route>
+        <Route path="/disposizione-campi"><ProtectedRoute allowedRoles={["director", "technical_director", "sporting_director", "presidente", "admin", "coach", "fitness_coach", "athletic_director", "team_manager", "secretary"]}><FieldPlanning /></ProtectedRoute></Route>
         <Route path="/dashboard">
           <ProtectedRoute>{role === "parent" ? <Redirect to="/parent-dashboard"/> : <Dashboard />}</ProtectedRoute>
         </Route>

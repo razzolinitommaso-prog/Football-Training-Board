@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-export { misplacedTournamentPitches, tournamentFieldSizes, tournamentPitchGrid } from "./tournament-field-layout";
+export { misplacedTournamentPitches, tournamentFieldSizes, tournamentPitchGrid, toMixedFields, addMixedField, canManageFieldLayouts } from "./tournament-field-layout";
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -40,15 +40,22 @@ export const TournamentInformationSchema = z.object({
   bar: tournamentAccess.optional(),
 }).strict();
 export type TournamentInformation = z.infer<typeof TournamentInformationSchema>;
+export const FieldFormatSchema = z.enum(["3", "4", "5", "7", "9", "11", "custom"]);
+export const MixedFieldSchema = z.object({
+  format: FieldFormatSchema, fieldLength: z.number().min(1).max(150), fieldWidth: z.number().min(1).max(150),
+  x: z.number().min(0).max(300), y: z.number().min(0).max(300), rotated: z.boolean(),
+}).strict();
+export type MixedField = z.infer<typeof MixedFieldSchema>;
 export const TournamentFieldLayoutSchema = z.object({
   length: z.number().min(1).max(300),
   width: z.number().min(1).max(300),
-  format: z.enum(["5", "7", "9"]),
+  format: FieldFormatSchema,
   fieldLength: z.number().min(1).max(150),
   fieldWidth: z.number().min(1).max(150),
   margin: z.number().min(0).max(30),
   gap: z.number().min(0).max(30),
   count: z.number().int().min(0).max(50),
+  mixedFields: z.array(MixedFieldSchema).min(1).max(50).optional(),
   placements: z.array(z.object({
     fieldNumber: z.number().int().min(1).max(50),
     x: z.number().min(0).max(300),
@@ -64,6 +71,16 @@ export const TournamentPlanningSchema = z.object({
 }).strict();
 export type TournamentPlanning = z.infer<typeof TournamentPlanningSchema>;
 export type TournamentFieldLayout = z.infer<typeof TournamentFieldLayoutSchema>;
+export const FieldPlanningDateSchema = date;
+const fieldTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const FieldSpacePlanSchema = z.object({
+  id: z.number().int().positive().optional(), revision: z.number().int().nonnegative().optional(),
+  date, facility: z.string().trim().min(1).max(150), startTime: fieldTime, endTime: fieldTime,
+  layout: TournamentFieldLayoutSchema,
+  assignments: z.array(z.object({ activityKey: z.string().min(1).max(120), fieldNumbers: z.array(z.number().int().min(1).max(50)).min(1).max(50) })).max(200),
+}).refine(plan => plan.endTime > plan.startTime && new Set(plan.assignments.map(a => a.activityKey)).size === plan.assignments.length && plan.assignments.every(a => new Set(a.fieldNumbers).size === a.fieldNumbers.length), "Controlla orari e assegnazioni");
+export type FieldSpacePlan = z.infer<typeof FieldSpacePlanSchema>;
+export type FieldSpaceActivity = { key: string; title: string; teamIds: number[]; section: string; startTime: string; endTime: string | null; location: string | null; kind: "training" | "match" };
 export const SharedTournamentBody = z
   .object({
     expectedRevision: z.number().int().nonnegative().optional(),

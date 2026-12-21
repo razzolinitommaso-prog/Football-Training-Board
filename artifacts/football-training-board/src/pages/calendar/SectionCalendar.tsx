@@ -593,6 +593,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
             Stagione sportiva {schoolYear.label} · 1 settembre – 30 giugno
           </p>
         </div>
+        {role && ["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director"].includes(role) && <Button asChild variant="outline"><a href="/disposizione-campi">Disposizione campi</a></Button>}
         {canManageExtraEvents && (
           <Button type="button" className="gap-2" onClick={() => setExtraDialogOpen(true)}>
             <Plus className="w-4 h-4" />

@@ -7,6 +7,7 @@ import {
   SharedTournamentBody as bodySchema,
   SharedTournamentProgramBody,
   misplacedTournamentPitches,
+  canManageFieldLayouts,
 } from "@workspace/api-zod";
 import { requireAuth } from "../lib/auth";
 import {
@@ -293,6 +294,7 @@ router.patch(
         });
         return;
       }
+
       const memberIds = members.map((m) => m.team_id as number);
       if (
         b.teamIds.length !== memberIds.length ||
@@ -784,6 +786,17 @@ router.put(
             "Il torneo è stato aggiornato. Chiudi il programma, ricarica la pagina e riaprilo prima di salvare.",
         });
         return;
+      }
+      if (b.planning && !canManageFieldLayouts(normalizeSessionRole(req.session.role))) {
+        const { rows: [comparison] } = await client.query(
+          "SELECT COALESCE(field_planning->'layout','null'::jsonb) = $1::jsonb AS same FROM shared_tournaments WHERE id=$2",
+          [JSON.stringify(b.planning.layout), id],
+        );
+        if (!comparison?.same) {
+          await client.query("ROLLBACK");
+          res.status(403).json({ error: "La disposizione dei campi è riservata a DG, DS e DT" });
+          return;
+        }
       }
       for (const entry of b.program) {
         const error = phaseError(entry, t.phases ?? [], true);

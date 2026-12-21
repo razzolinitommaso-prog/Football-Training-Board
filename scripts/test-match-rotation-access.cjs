@@ -23,7 +23,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
       path.join(dir, "db.ts"),
-      `import {drizzle} from 'drizzle-orm/pglite';export * from '../../lib/db/src/schema';export const db=drizzle((globalThis as any).rotationAccessTest.pg);export const pool={query:async(t:string,p?:unknown[])=>{if(!p?.length&&(t.includes("CREATE TABLE")||t.includes("ALTER TABLE"))){await (globalThis as any).rotationAccessTest.pg.exec(t);return {rows:[],rowCount:0};}const result=await (globalThis as any).rotationAccessTest.pg.query(t,p);return {...result,rowCount:result.rows.length};}};`,
+      `import {drizzle} from 'drizzle-orm/pglite';export * from '../../lib/db/src/schema';export const db=drizzle((globalThis as any).rotationAccessTest.pg);export const pool={query:async(t:string,p?:unknown[])=>{if(!p?.length&&(t.includes("CREATE TABLE")||t.includes("ALTER TABLE"))){await (globalThis as any).rotationAccessTest.pg.exec(t);return {rows:[],rowCount:0};}const result=await (globalThis as any).rotationAccessTest.pg.query(t,p);return {...result,rowCount:result.affectedRows??result.rows.length};},connect:async()=>({query:pool.query,release(){}})};`,
     );
     fs.writeFileSync(
       path.join(dir, "auth.ts"),
@@ -48,6 +48,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--team-photos")) {
       fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as teamPhotos} from '../../artifacts/api-server/src/routes/team-photos';");
     }
+    if (process.argv.includes("--field-planning")) fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as fieldPlanning} from '../../artifacts/api-server/src/routes/field-planning';");
     if (process.argv.includes("--member-access")) {
       fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as platform} from '../../artifacts/api-server/src/routes/platform';export {memberAreaRoles,assignableMemberRoles} from '../../lib/api-zod/src/member-access';");
     }
@@ -226,6 +227,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     app.use("/api", routes.enforceSocietyAccess,routes.societies,routes.playerFinance,routes.clubsRouter);
     if (routes.availabilityWorkflow) app.use("/api", routes.availabilityWorkflow);
     if (routes.teamPhotos) app.use("/api", routes.teamPhotos);
+    if (routes.fieldPlanning) app.use("/api", routes.fieldPlanning);
     if (routes.platform) app.use("/api", routes.platform);
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.trainingRosters, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
@@ -487,6 +489,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if(process.argv.includes("--training-guidelines")){await require("./test-training-guidelines.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--mobile-downloads")){await require("./test-mobile-downloads.cjs")({base,pg});return;}
     if(process.argv.includes("--team-photos")){await require("./test-team-photos.cjs")({pg,base,call});return;}
+    if(process.argv.includes("--field-planning")){await require("./test-field-planning.cjs")({pg,base,call});return;}
     if(process.argv.includes("--member-access")){await require("./test-member-access.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--late-availability")){await require("./test-parent-late-availability.cjs")({pg,base,call,routes});return;}
     if(process.argv.includes("--report-scores")){await require('./test-report-scores.cjs')({pg,base,call,plan});return;}

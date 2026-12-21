@@ -30,6 +30,7 @@ for (const role of ["secretary", "technical_director"]) {
         await page.mouse.up();
         await expect(editor.getByLabel("Da sinistra (m)")).not.toHaveValue("12");
         await editor.getByRole("button", { name: /Aggiungi gara o finale/ }).click();
+        await editor.locator("summary").filter({ hasText: "Campo —" }).click();
         await editor.getByLabel("Squadra 1").selectOption("Rufina");
         await editor.getByLabel("Squadra 2").selectOption("Vicchio");
         await editor.getByLabel("Campo", { exact: true }).fill("Campo 1");
@@ -61,15 +62,28 @@ for (const role of ["secretary", "technical_director"]) {
         await page.getByRole("button", { name: "Lavagna campi", exact: true }).click();
         await page.getByRole("button", { name: "Modifica lavagna e numero campi" }).click();
         await expect(editor.getByLabel("Campi da usare", { exact: false })).toBeFocused();
+        await editor.getByRole("button", { name: "Nuova disposizione mista" }).click();
+        await editor.getByLabel("Formato nuovo campo").selectOption("3");
+        await editor.getByRole("button", { name: "Aggiungi campo" }).click();
+        await expect(editor.getByRole("button", { name: "Seleziona Campo 2" })).toBeVisible();
+        await expect(editor.getByLabel("Formato del campo")).toHaveValue("3");
+        await editor.getByLabel("Formato nuovo campo").selectOption("7");
+        await editor.getByRole("button", { name: "Aggiungi campo" }).click();
+        await expect(editor.getByLabel("Formato del campo")).toHaveValue("7");
+        await expect(editor.getByRole("button", { name: "Seleziona Campo 3" })).toBeVisible();
         await editor.getByRole("button", { name: "Annulla", exact: true }).click();
-        await page.getByRole("button", { name: "Informazioni", exact: true }).click();
+        await page.getByRole("button", { name: "Info e documenti", exact: true }).click();
         await page.getByRole("button", { name: "Modifica dati comuni" }).click();
         const common = page.getByRole("dialog", { name: "Modifica dati comuni" });
         await common.getByText("Accesso ristorante", { exact: true }).click();
         await expect(common.getByRole("textbox", { name: "Indirizzo (facoltativo)", exact: true }).filter({ visible: true })).toHaveValue("Via Roma 21");
         await common.press("Escape");
       }
-      await page.getByRole("button", { name: "Informazioni", exact: true }).click();
+      if (role === "secretary") {
+        await page.getByRole("button", { name: "Lavagna campi", exact: true }).click();
+        await expect(page.getByRole("button", { name: /Configura lavagna|Modifica lavagna/ })).toHaveCount(0);
+      }
+      await page.getByRole("button", { name: "Info e documenti", exact: true }).click();
       await page.getByRole("button", { name: "Elimina torneo", exact: true }).click();
       const confirmation = page.getByRole("alertdialog");
       await expect(confirmation).toContainText("Eliminare il torneo per tutte le annate?");

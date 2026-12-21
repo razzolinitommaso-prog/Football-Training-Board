@@ -120,3 +120,9 @@ Nelle schede torneo precedenti, il programma completo conserva anche le gare del
 ### Protezione degli schieramenti salvati
 
 La scheda della giornata conserva la bozza quando si passa tra convocazioni, schieramenti e resoconto, anche riaprendo la giornata nella stessa sessione del browser. La pubblicazione segnala le gare ancora senza titolari. Se un salvataggio svuota una formazione già registrata, l’API richiede una conferma esplicita e conserva le versioni precedenti e quella appena salvata in tournament_lineup_revisions, insieme all’autore e alla data. La riparazione automatica delle gare duplicate mantiene operative quelle con una formazione effettivamente compilata, anche in caso di orari o avversari errati, finché la corrispondenza non è verificata.
+
+### Disposizione mista dei campi
+
+La lavagna comune del torneo consente di alternare campi a 3, 4, 5, 7, 9 e 11 giocatori o spazi liberi, con dimensioni, posizione e rotazione indipendenti. La disposizione è condivisa dalle annate del torneo e viene riportata nel PDF. Le misure iniziali sono orientative e modificabili. L'API consente di cambiare la disposizione a DG, DS e DT, mantenendo la gestione del programma secondo i permessi esistenti. I dati precedenti con campi uniformi continuano a essere supportati.
+
+Dal calendario del cruscotto si apre anche **Disposizione campi**, con data, impianto e fasce orarie per gare in casa e allenamenti. I tre direttori possono salvare, modificare e annullare una disposizione, assegnare uno o più spazi a una singola attività e consultare le disposizioni delle altre fasce. Le sovrapposizioni geometriche, gli spazi assegnati due volte nella stessa fascia e le disposizioni sovrapposte sullo stesso impianto vengono rifiutati. I membri autorizzati consultano le assegnazioni pertinenti alle proprie annate. Gli allenamenti annullati o spostati sono letti dal calendario effettivo.

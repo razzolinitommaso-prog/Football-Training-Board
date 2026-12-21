@@ -3,7 +3,7 @@ import { parseMatchCalendarPdfFile, parseMatchCalendarPdfFileClone, parseTournam
 import { mergeSharedTournamentImport } from "@/lib/shared-tournament-import";
 import { TournamentFixtureDisclosure } from "@/components/calendar/TournamentFixtureDisclosure";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
-import { misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentInformation, type TournamentPlanning } from "@workspace/api-zod";
+import { canManageFieldLayouts, misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentInformation, type TournamentPlanning } from "@workspace/api-zod";
 import { tournamentInformationSections } from "./TournamentInformationFields";
 import TournamentFieldBoard, { TournamentFieldMap } from "./TournamentFieldBoard";
 import { buildTextPdfBlob, tournamentPdfLogo } from "@/lib/callup-pdf";
@@ -171,7 +171,7 @@ export default function SharedTournamentProgram({
       })),
       roster: [
         { heading: "Squadre", lines: teams.length ? teams : ["Squadre da definire"] },
-        { heading: "Campi", lines: fields.length ? fields : ["Campi da definire"] },
+        { heading: "Campi", lines: fields.length ? fields.map(name => { const index = pitches.findIndex(pitch => pitch.name === name); const field = layout?.mixedFields?.[index]; return field ? `${name} · ${field.format === "custom" ? "Spazio libero" : `${field.format} contro ${field.format}`} · ${field.fieldLength} × ${field.fieldWidth} m` : name; }) : ["Campi da definire"] },
       ],
       information: tournamentInformationSections(information),
       logo,
@@ -259,7 +259,7 @@ export default function SharedTournamentProgram({
       {view === "results" && resultsPanel}
       {view === "callups" && callupsPanel}
       {view === "fields" && <section className="space-y-3" aria-label="Lavagna campi">
-        {canManage && <Button type="button" size="sm" variant="outline" disabled={!query.data} onClick={() => openEditor(true)}>{savedPlanning.layout ? "Modifica lavagna e numero campi" : "Configura lavagna campi"}</Button>}
+        {canManage && canManageFieldLayouts(role) && <Button type="button" size="sm" variant="outline" disabled={!query.data} onClick={() => openEditor(true)}>{savedPlanning.layout ? "Modifica lavagna e numero campi" : "Configura lavagna campi"}</Button>}
         {savedPlanning.layout ? <TournamentFieldMap layout={savedPlanning.layout} /> : <p className="text-sm text-muted-foreground">Lavagna da configurare.</p>}
       </section>}
       {view === "program" && <div className="space-y-3">
@@ -368,7 +368,7 @@ export default function SharedTournamentProgram({
               </div>
             </div>
             {invalidPlanning && <p role="alert" className="text-sm text-destructive">Verifica i nomi e il numero di squadre e campi. Puoi inserire fino a 100 invitate e 50 campi manuali.</p>}
-            <TournamentFieldBoard layout={planning.layout} onChange={layout => setPlanning({ ...planning, layout })} />
+            {canManageFieldLayouts(role) ? <TournamentFieldBoard layout={planning.layout} onChange={layout => setPlanning({ ...planning, layout })} /> : planning.layout && <TournamentFieldMap layout={planning.layout} />}
             <datalist id={`tournament-pitches-${teamId}`}>{draftFields.map(name => <option key={name} value={name} />)}</datalist>
             <div className="space-y-2">
             {draft.map((entry, i) => (

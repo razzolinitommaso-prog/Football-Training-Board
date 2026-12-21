@@ -301,6 +301,18 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     })).status, 400);
     const otherAnnata = await call(`/shared-tournaments/${id}/program?teamId=12`);
     assert.deepEqual(otherAnnata.data.planning, { ...planning, invitedTeams: [] });
+    const mixedLayout = { ...planning.layout, mixedFields: [
+      { format:"7", fieldLength:50, fieldWidth:35, x:2, y:2, rotated:false },
+      { format:"5", fieldLength:30, fieldWidth:20, x:54, y:2, rotated:false },
+      { format:"3", fieldLength:15, fieldWidth:10, x:54, y:24, rotated:false },
+      { format:"3", fieldLength:15, fieldWidth:10, x:71, y:24, rotated:false },
+    ] };
+    const mixedPlanning = { ...planning, layout: mixedLayout };
+    assert.equal((await call(`/shared-tournaments/${id}/program`, "PUT", { teamId:11, program, planning:mixedPlanning })).status, 403);
+    assert.equal((await call(`/shared-tournaments/${id}/program`, "PUT", { teamId:11, program, planning:mixedPlanning }, {"x-role":"sporting_director"})).status, 200);
+    assert.deepEqual((await call(`/shared-tournaments/${id}/program?teamId=12`)).data.planning.layout, mixedLayout);
+    assert.equal((await call(`/shared-tournaments/${id}/program`, "PUT", { teamId:11, program, planning:mixedPlanning })).status, 200);
+    assert.equal((await call(`/shared-tournaments/${id}/program`, "PUT", { teamId:11, program, planning: { ...mixedPlanning, layout: { ...mixedLayout, mixedFields: mixedLayout.mixedFields.map((field,index) => index === 1 ? {...field,x:3} : field) } } }, {"x-role":"technical_director"})).status, 400);
     assert.ok(page.data.program[0].matchId);
     assert.equal(page.data.program[1].matchId, undefined);
     assert.equal(

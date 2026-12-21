@@ -473,6 +473,11 @@ export function AppSidebar({ rolePreview, onRolePreviewChange, roleLabels }: {
                 );
               })}
             </>}
+              {["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director", "team_manager"].includes(role ?? "") && <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={location.startsWith("/disposizione-campi")} tooltip="Disposizione campi" className="font-medium">
+                  <Link href="/disposizione-campi" className="flex items-center gap-3"><Layers className="w-5 h-5" /><span>Disposizione campi</span></Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

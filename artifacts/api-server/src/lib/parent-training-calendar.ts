@@ -1,6 +1,6 @@
 import { db, teamsTable, trainingSessionsTable, trainingCalendarOverridesTable } from "@workspace/db";
 import { and, eq, gte, lte, or, inArray } from "drizzle-orm";
-import { trainingLocalDate, trainingSlotOnDate, parentTrainingOccurrence, parentTrainingType, overlaySharedTrainingRows } from "@workspace/api-zod";
+import { trainingLocalDate, trainingSlotOnDate, parentTrainingOccurrence, parentTrainingType, overlaySharedTrainingRows, trainingLocalSlot, sessionTeamIds } from "@workspace/api-zod";
 import { ensureTrainingCalendarOverridesTable } from "./training-calendar-storage";
 import { sessionTeamScope } from "./session-team-scope";
 import { programParticipants } from "./joint-training-program";
@@ -70,13 +70,13 @@ export function generateParentTrainingCalendar(team: typeof teamsTable.$inferSel
   return rows.sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt))).slice(0, 30);
 }
 
-export async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect,fromDate:Date) {
- const rows=generateParentTrainingCalendar(team,fromDate);
- const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,status:trainingSessionsTable.status,objectives:trainingSessionsTable.objectives,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+46*86400000))));
+export async function parentTrainingCalendarForTeam(team:typeof teamsTable.$inferSelect,fromDate:Date, days = 45, includeIndividualSessions = false) {
+ const rows=generateParentTrainingCalendar(team,fromDate,days);
+ const sessions=await db.select({teamId:trainingSessionsTable.teamId,notes:trainingSessionsTable.notes,status:trainingSessionsTable.status,objectives:trainingSessionsTable.objectives,scheduledAt:trainingSessionsTable.scheduledAt,durationMinutes:trainingSessionsTable.durationMinutes,location:trainingSessionsTable.location}).from(trainingSessionsTable).where(and(eq(trainingSessionsTable.clubId,team.clubId),sessionTeamScope(team.id),eq(trainingSessionsTable.sessionKind,"regular"),gte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()-86400000)),lte(trainingSessionsTable.scheduledAt,new Date(fromDate.getTime()+(days+1)*86400000))));
   await ensureTrainingCalendarOverridesTable();
   const from = trainingLocalDate(fromDate);
   const end = new Date(from + "T12:00:00Z");
-  end.setUTCDate(end.getUTCDate() + 44);
+  end.setUTCDate(end.getUTCDate() + days - 1);
   const to = trainingLocalDate(end);
   const overrides = trainingCalendarOverridesTable;
   const cancelledSessions = sessions.filter(session => ["cancelled", "canceled"].includes(session.status));
@@ -97,6 +97,22 @@ export async function parentTrainingCalendarForTeam(team:typeof teamsTable.$infe
       : String(row.id);
     return [String(row.id), { ...row, trainingType: principles.get(occurrence) ?? null }];
   }));
+  if (includeIndividualSessions) for (const session of sessions) {
+    const { date, start } = trainingLocalSlot(session.scheduledAt);
+    if (date < from || date > to) continue;
+    const id = `${team.id}-${date}-${start}`;
+    const original = calendar.get(id);
+    if (cancelledSessions.includes(session)) {
+      if (original) calendar.set(id, { ...original, status: "cancelled" });
+      continue;
+    }
+    if (original?.source === "shared_training_session") {
+      calendar.set(id, { ...original, participantTeamIds: sessionTeamIds(session.teamId, session.notes) });
+      continue;
+    }
+    const endTime = session.durationMinutes ? trainingLocalSlot(new Date(session.scheduledAt.getTime() + session.durationMinutes * 60000)).start : original?.endTime;
+    calendar.set(id, { ...original, id, date, startTime: start, endTime, scheduledAt: session.scheduledAt.toISOString(), teamId: team.id, teamName: team.name, title: "Allenamento", campo: session.location ?? original?.campo, participantTeamIds: sessionTeamIds(session.teamId, session.notes) });
+  }
   for (const change of changes.sort((a, b) => Number(a.status === "cancelled") - Number(b.status === "cancelled"))) {
     const item = { teamId: change.teamId, date: change.originalDate, startTime: change.originalStartTime, endTime: change.originalEndTime };
     const relatesToOriginal = programParticipants([team], item.teamId, item.date, item.startTime).includes(team.id);

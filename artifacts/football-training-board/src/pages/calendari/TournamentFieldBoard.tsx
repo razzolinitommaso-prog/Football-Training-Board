@@ -1,4 +1,4 @@
-import { misplacedTournamentPitches, tournamentFieldSizes, tournamentPitchGrid, type TournamentFieldLayout } from "@workspace/api-zod";
+import { addMixedField, toMixedFields, misplacedTournamentPitches, tournamentFieldSizes, tournamentPitchGrid, type MixedField, type TournamentFieldLayout } from "@workspace/api-zod";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,11 @@ import { Label } from "@/components/ui/label";
 const initialLayout: TournamentFieldLayout = {
   length: 105, width: 68, format: "5", fieldLength: 30, fieldWidth: 20,
   margin: 2, gap: 2, count: 0,
+};
+const formatLabel = (format: MixedField["format"]) => format === "custom" ? "Spazio libero" : `${format} contro ${format}`;
+const formatOptions = Object.keys(tournamentFieldSizes) as MixedField["format"][];
+const formatColors: Record<MixedField["format"], string> = {
+  "3": "bg-[#236c80]", "4": "bg-[#2e748c]", "5": "bg-[#158554]", "7": "bg-[#205d42]", "9": "bg-[#386a37]", "11": "bg-[#356237]", custom: "bg-[#6b6251]",
 };
 
 type PitchEditor = { selected: number; select: (number: number) => void; move: (number: number, x: number, y: number) => void };
@@ -50,7 +55,7 @@ export function TournamentFieldMap({ layout, editor }: { layout: TournamentField
               },
               onLostPointerCapture: () => { drag.current = null; },
             } : {})}
-            className={`absolute overflow-hidden rounded-[2px] border text-white shadow-[0_1px_5px_#082b20] ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : "border-white/90 bg-[#158554]"} ${editor?.selected === number ? "z-10 ring-2 ring-inset ring-amber-300" : ""}`} style={{
+            className={`absolute overflow-hidden rounded-[2px] border text-white shadow-[0_1px_5px_#082b20] ${editor ? "touch-none cursor-grab active:cursor-grabbing" : ""} ${invalid.has(number) ? "border-red-300 bg-red-800" : `border-white/90 ${formatColors[layout.mixedFields?.[index]?.format ?? layout.format]}`} ${editor?.selected === number ? "z-10 ring-2 ring-inset ring-amber-300" : ""}`} style={{
             left: `${pitch.x / layout.length * 100}%`, top: `${pitch.y / layout.width * 100}%`,
             width: `${pitch.width / layout.length * 100}%`, height: `${pitch.height / layout.width * 100}%`,
           }}>
@@ -64,14 +69,15 @@ export function TournamentFieldMap({ layout, editor }: { layout: TournamentField
               ? { left: "40%", width: "20%", height: "5%", [end ? "bottom" : "top"]: 0 }
               : { top: "40%", height: "20%", width: "5%", [end ? "right" : "left"]: 0 }} />)}
             <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-emerald-950 px-1.5 text-[10px] font-semibold sm:text-xs">
-              {pitch.name.replace("Campo ", "")}
+              {pitch.name.replace("Campo ", "")}{layout.mixedFields ? ` · ${layout.mixedFields[index].format === "custom" ? "libero" : layout.mixedFields[index].format + "v" + layout.mixedFields[index].format}` : ""}
             </span>
           </Field>;
         })}
       </div>
       </div>
       <figcaption className="text-sm text-muted-foreground">
-        Impianto {layout.length} × {layout.width} m · Campi 1–{pitches.length} · {layout.fieldLength} × {layout.fieldWidth} m ciascuno
+        Impianto {layout.length} × {layout.width} m · {pitches.length} campi {layout.mixedFields ? "" : `· ${layout.fieldLength} × ${layout.fieldWidth} m ciascuno`}
+        {layout.mixedFields && <div className="mt-1 grid grid-cols-2 gap-1">{layout.mixedFields.map((field, index) => <span key={index}>Campo {index + 1} · {formatLabel(field.format)} · {field.fieldLength} × {field.fieldWidth} m</span>)}</div>}
       </figcaption>
     </figure>
   );
@@ -79,16 +85,27 @@ export function TournamentFieldMap({ layout, editor }: { layout: TournamentField
 
 export default function TournamentFieldBoard({ layout, onChange }: { layout: TournamentFieldLayout | null; onChange: (layout: TournamentFieldLayout | null) => void }) {
   const [selected, setSelected] = useState(1);
+  const [newFormat, setNewFormat] = useState<MixedField["format"]>("5");
   if (!layout) return <Button type="button" variant="outline" onClick={() => onChange(initialLayout)}>Configura lavagna campi</Button>;
   const sizes = tournamentFieldSizes[layout.format];
   const { capacity, pitches } = tournamentPitchGrid(layout);
   const fieldNumber = Math.min(selected, pitches.length);
   const pitch = pitches[fieldNumber - 1];
+  const mixed = layout.mixedFields;
+  const currentField = mixed?.[fieldNumber - 1];
+  const changeField = (number: number, patch: Partial<MixedField>) => {
+    if (mixed) onChange({ ...layout, mixedFields: mixed.map((field, index) => index === number - 1 ? { ...field, ...patch } : field) });
+  };
   const invalid = misplacedTournamentPitches(layout, pitches);
   const updatePitch = (number: number, x: number, y: number, rotated: boolean) => {
-    const width = rotated ? layout.fieldWidth : layout.fieldLength;
-    const height = rotated ? layout.fieldLength : layout.fieldWidth;
+    const field = mixed?.[number - 1] ?? layout;
+    const width = rotated ? field.fieldWidth : field.fieldLength;
+    const height = rotated ? field.fieldLength : field.fieldWidth;
     const bounded = (value: number, edge: number) => Math.max(layout.margin, Math.min(edge, Math.round(value * 100) / 100));
+    if (mixed) {
+      changeField(number, { x: bounded(x, layout.length - layout.margin - width), y: bounded(y, layout.width - layout.margin - height), rotated });
+      return;
+    }
     onChange({ ...layout, placements: [
       ...(layout.placements ?? []).filter(item => item.fieldNumber !== number),
       { fieldNumber: number, x: bounded(x, layout.length - layout.margin - width),
@@ -106,30 +123,36 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
   return (
     <details id="tournament-field-editor" open className="scroll-mt-4 space-y-3 rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">Lavagna campi</summary>
+      {!mixed && <Button type="button" variant="outline" onClick={() => {
+        const fields = toMixedFields(layout);
+        onChange({ ...layout, mixedFields: fields.length ? fields : addMixedField({ ...layout, mixedFields: [] }, "5") });
+      }}>Combina formati e misure diverse</Button>}
+      {!mixed && <Button type="button" variant="outline" onClick={() => { onChange({ ...layout, mixedFields: addMixedField({ ...layout, mixedFields: [] }, layout.format) }); setSelected(1); }}>Nuova disposizione mista</Button>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <label className="space-y-1 text-sm font-medium">
+        {!mixed && <label className="space-y-1 text-sm font-medium">
           Formato
           <select className="block h-10 w-full rounded-md border bg-background px-2" value={layout.format} onChange={event => {
             const format = event.target.value as TournamentFieldLayout["format"];
             const preset = tournamentFieldSizes[format];
             onChange({ ...layout, format, fieldLength: preset.minLength, fieldWidth: preset.minWidth, count: 0, placements: undefined });
           }}>
-            <option value="5">5 contro 5</option><option value="7">7 contro 7</option><option value="9">9 contro 9</option>
+            {formatOptions.map(format => <option key={format} value={format}>{formatLabel(format)}</option>)}
           </select>
-        </label>
-        {fields.map(([key, label, min, max]) => (
+        </label>}
+        {fields.filter(([key]) => !mixed || ["length", "width", "margin", "gap"].includes(key)).map(([key, label, min, max]) => (
           <div key={key} className="space-y-1">
             <Label htmlFor={`tournament-layout-${key}`}>{label}</Label>
             <Input id={`tournament-layout-${key}`} type="number" min={min} max={max} step={key === "count" ? 1 : "any"} required value={layout[key] || (min === 0 ? 0 : "")}
-              onChange={event => onChange({ ...layout, [key]: Number(event.target.value) })} />
+              onFocus={event => event.currentTarget.select()} onChange={event => onChange({ ...layout, [key]: Number(event.target.value) })} />
           </div>
         ))}
       </div>
-      <p className="text-sm text-muted-foreground">
-        Riferimento {layout.format} contro {layout.format}: {sizes.minLength}–{sizes.maxLength} × {sizes.minWidth}–{sizes.maxWidth} m.
+      {!mixed && layout.format !== "custom" && <p className="text-sm text-muted-foreground">
+        Misure orientative {formatLabel(layout.format)}: {sizes.minLength}–{sizes.maxLength} × {sizes.minWidth}–{sizes.maxWidth} m.
         {inRange ? "" : " Le misure inserite sono fuori da questo intervallo."}
-      </p>
-      <p className="text-sm font-medium" role="status">{capacity ? `${capacity} campi nella disposizione calcolata` : "Nessun campo entra con le misure e le distanze inserite"}</p>
+      </p>}
+      <p className="text-sm font-medium" role="status">{pitches.length ? `${pitches.length} ${pitches.length === 1 ? "campo" : "campi"} nella disposizione calcolata${!mixed && capacity > pitches.length ? ` · fino a ${capacity} disponibili` : ""}` : "Nessun campo entra con le misure e le distanze inserite"}</p>
+      {mixed && <div className="flex flex-wrap gap-2"><select aria-label="Formato nuovo campo" className="h-10 rounded-md border bg-background px-2" value={newFormat} onChange={event => setNewFormat(event.target.value as MixedField["format"])}>{formatOptions.map(format => <option key={format} value={format}>{formatLabel(format)}</option>)}</select><Button type="button" disabled={mixed.length >= 50} onClick={() => { const fields = addMixedField(layout, newFormat); onChange({ ...layout, mixedFields: fields }); setSelected(fields.length); }}>Aggiungi campo</Button></div>}
       <TournamentFieldMap layout={layout} editor={{ selected: fieldNumber, select: setSelected,
         move: (number, x, y) => updatePitch(number, x, y, pitches[number - 1].rotated) }} />
       {pitch && <div className="space-y-2">
@@ -157,10 +180,16 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
               }} />
           </label>
         </div>
+        {currentField && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <label className="space-y-1 text-sm">Formato del campo<select className="block h-10 w-full rounded-md border bg-background px-2" value={currentField.format} onChange={event => { const format = event.target.value as MixedField["format"]; const preset = tournamentFieldSizes[format]; changeField(fieldNumber, { format, fieldLength: format === "custom" ? currentField.fieldLength : preset.minLength, fieldWidth: format === "custom" ? currentField.fieldWidth : preset.minWidth }); }}>{formatOptions.map(format => <option key={format} value={format}>{formatLabel(format)}</option>)}</select></label>
+          <label className="space-y-1 text-sm">Lunghezza (m)<Input type="number" min={1} max={150} value={currentField.fieldLength || ""} onChange={event => changeField(fieldNumber, { fieldLength: Number(event.target.value) })} /></label>
+          <label className="space-y-1 text-sm">Larghezza (m)<Input type="number" min={1} max={150} value={currentField.fieldWidth || ""} onChange={event => changeField(fieldNumber, { fieldWidth: Number(event.target.value) })} /></label>
+        </div>}
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={() => updatePitch(fieldNumber,
             pitch.x + (pitch.width - pitch.height) / 2, pitch.y + (pitch.height - pitch.width) / 2, !pitch.rotated)}>Ruota di 90°</Button>
-          {layout.placements?.length ? <Button type="button" variant="outline" onClick={() => onChange({ ...layout, placements: undefined })}>Ripristina disposizione automatica</Button> : null}
+          {mixed && mixed.length > 1 && <Button type="button" variant="outline" onClick={() => { onChange({ ...layout, mixedFields: mixed.slice(0, -1) }); setSelected(mixed.length - 1); }}>Rimuovi ultimo campo</Button>}
+          {!mixed && layout.placements?.length ? <Button type="button" variant="outline" onClick={() => onChange({ ...layout, placements: undefined })}>Ripristina disposizione automatica</Button> : null}
         </div>
       </div>}
       {invalid.size > 0 && <p role="alert" className="text-sm text-destructive">Controlla margini e distanze per {Array.from(invalid).sort((a, b) => a - b).map(number => `Campo ${number}`).join(", ")}.</p>}

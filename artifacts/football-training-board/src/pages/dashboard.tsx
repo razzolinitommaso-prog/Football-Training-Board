@@ -2890,6 +2890,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
               </CardTitle>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director"].includes(nr) && <Button asChild variant="outline" size="sm"><Link href="/disposizione-campi">Disposizione campi</Link></Button>}
               {(!workScope.enabled||!!workScope.section)&&["admin", "presidente", "secretary", "director", "technical_director"].includes(nr) && (
                 <Button asChild variant="outline" size="sm">
                   <Link href={`/${dashboardSection.replace(/_/g, "-")}/calendar`}>Gestisci eventi</Link>
@@ -3842,6 +3843,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
             </div>
           )}
           <DialogFooter>
+            {selectedCalendarItem && ["training", "match", "tournament"].includes(selectedCalendarItem.kind) && ["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director"].includes(nr) && <Button asChild variant="outline"><Link href={`/disposizione-campi?date=${format(selectedCalendarItem.date,"yyyy-MM-dd")}`}>Disposizione campi</Link></Button>}
             {selectedCalendarItem?.kind==="training"&&selectedCalendarItem.teamId&&!['cancelled','moved-original','joined-original'].includes(selectedCalendarItem.trainingStatus??"")&&
               <MemberAvailabilityLink eventKey={`training:${selectedCalendarItem.teamId}-${format(selectedCalendarItem.date,"yyyy-MM-dd-HH:mm")}`}/>}
             {selectedCalendarItem?.kind==="match"&&!selectedCalendarItem.key.endsWith("postponed-original")&&<MemberAvailabilityLink matchId={selectedCalendarItem.match.id}/>}

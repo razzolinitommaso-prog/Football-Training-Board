@@ -23,7 +23,7 @@ import { DisclosureSummary } from "@/components/ui/disclosure-summary";
 import { splitMatchLineup, changeMatchLineupStatus, lineupKeeper } from "@/lib/match-lineup";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useRoute, useSearch } from "wouter";
+import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
@@ -2848,6 +2848,7 @@ function MatchCard({
   const body = onOpenMatch ? null : <>
         <MatchWorkspacePanel active={activePanel("gara")}>
         {workspace && <h2 className="text-xl font-semibold">Gara e ritrovo</h2>}
+        {isHome && ["director", "technical_director", "sporting_director", "coach", "fitness_coach", "athletic_director", "team_manager"].includes(callupViewer.role ?? "") && <Button asChild size="sm" variant="outline"><Link href={`/disposizione-campi?date=${format(matchDate,"yyyy-MM-dd")}`}>Disposizione campi</Link></Button>}
         <div className="flex justify-end"><div className="flex items-center gap-0.5 shrink-0">
             {canDeleteMatch && (
               <AlertDialog>
