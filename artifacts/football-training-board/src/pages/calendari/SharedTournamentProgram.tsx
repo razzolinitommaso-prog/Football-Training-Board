@@ -1,6 +1,7 @@
 import { useGetMyClub } from "@workspace/api-client-react";
 import { parseMatchCalendarPdfFile, parseMatchCalendarPdfFileClone, parseTournamentImageFile, parseTournamentImageFileClone, buildPdfImportSearchTerms } from "@/lib/match-calendar-pdf";
 import { mergeSharedTournamentImport } from "@/lib/shared-tournament-import";
+import { isSharedRoundRobinFixture, recalculateSharedTournament } from "@/lib/shared-tournament-recalculation";
 import { TournamentFixtureDisclosure } from "@/components/calendar/TournamentFixtureDisclosure";
 import { useTournamentSocietyChoice } from "@/components/calendar/use-tournament-society-choice";
 import { canManageFieldLayouts, misplacedTournamentPitches, tournamentPitchGrid, type SharedTournamentPhase, type TournamentInformation, type TournamentPlanning } from "@workspace/api-zod";
@@ -66,7 +67,7 @@ const cleanNames = (names: string[]) => [...new Set(names.map(name => name.trim(
 const teamKey = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase("it");
 function invitedFromProgram(program: Entry[], invited: string[]) {
   const ownNames = new Set(program.flatMap(entry => entry.ownSide === "home" ? [teamKey(entry.homeTeam)] : entry.ownSide === "away" ? [teamKey(entry.awayTeam)] : []));
-  const actual = program.filter(entry => entry.finalsPolicy !== "program-only").flatMap(entry => [entry.homeTeam, entry.awayTeam]);
+  const actual = program.filter(entry => entry.finalsPolicy !== "program-only" || isSharedRoundRobinFixture(entry)).flatMap(entry => [entry.homeTeam, entry.awayTeam]);
   return [...new Map(cleanNames([...invited, ...actual]).filter(name => !ownNames.has(teamKey(name))).map(name => [teamKey(name), name])).values()];
 }
 const programmeDate = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", dateStyle: "full" });
@@ -145,6 +146,8 @@ export default function SharedTournamentProgram({
   const [replacementSource, setReplacementSource] = useState("");
   const [replacementName, setReplacementName] = useState("");
   const [replacementError, setReplacementError] = useState("");
+  const [removeTeams, setRemoveTeams] = useState<string[]>([]);
+  const [recalculation, setRecalculation] = useState<{ result: ReturnType<typeof recalculateSharedTournament>; sourceDraft: Entry[]; sourceInvited: string[] } | null>(null);
   const [view, setView] = useState<"program" | "fields" | "information" | "results" | "callups">("program");
   const [dayFilter,setDayFilter]=useState("");
   const [onlyOwn,setOnlyOwn]=useState(false);
@@ -157,6 +160,19 @@ export default function SharedTournamentProgram({
   const draftFields = cleanNames([...planning.namedFields, ...(planning.layout ? tournamentPitchGrid(planning.layout).pitches.map(pitch => pitch.name) : [])]);
   const teamSuggestions = cleanNames([club?.name || teamName, ...planning.invitedTeams, ...draft.flatMap(entry => [entry.homeTeam, entry.awayTeam])]);
   const participants = invitedFromProgram(draft, planning.invitedTeams);
+  const activeRemoval = removeTeams.filter(name => participants.includes(name));
+  const staleRecalculation = !!recalculation && (recalculation.sourceDraft !== draft || recalculation.sourceInvited !== planning.invitedTeams);
+  function previewRecalculation() {
+    setReplacementError("");
+    try { setRecalculation({ result: recalculateSharedTournament(draft, activeRemoval, planning.invitedTeams), sourceDraft: draft, sourceInvited: planning.invitedTeams }); }
+    catch (error) { setReplacementError(error instanceof Error ? error.message : "Impossibile ricalcolare il programma."); }
+  }
+  function applyRecalculation() {
+    if (!recalculation || staleRecalculation || recalculation.result.program.length > 250) return;
+    setDraft(recalculation.result.program);
+    setPlanning(old => ({ ...old, invitedTeams: recalculation.result.invited }));
+    setRemoveTeams([]); setRecalculation(null); setReplacementSource(""); setReplacementName(""); setReplacementError("");
+  }
   const replacementCount = draft.filter(entry => [entry.homeTeam, entry.awayTeam].some(name => teamKey(name) === teamKey(replacementSource))).length;
   function replaceTeam() {
     const source = teamKey(replacementSource), name = replacementName.trim();
@@ -165,6 +181,7 @@ export default function SharedTournamentProgram({
     setDraft(old => old.map(entry => ({ ...entry, homeTeam: teamKey(entry.homeTeam) === source ? name : entry.homeTeam, awayTeam: teamKey(entry.awayTeam) === source ? name : entry.awayTeam })));
     setPlanning(old => ({ ...old, invitedTeams: cleanNames([...old.invitedTeams.filter(team => teamKey(team) !== source), name]) }));
     setReplacementSource(""); setReplacementName(""); setReplacementError("");
+    setRemoveTeams([]); setRecalculation(null);
   }
   const invalidPlanning = cleanNames(planning.invitedTeams).some(name => name.length > 120) || cleanNames(planning.invitedTeams).length > 100 ||
     cleanNames(planning.namedFields).some(name => name.length > 100) || cleanNames(planning.namedFields).length > 50;
@@ -246,6 +263,7 @@ export default function SharedTournamentProgram({
       if (!result) return;
       setPlanning(old => { const base = open ? old : savedPlanning; return { ...base, invitedTeams: invitedFromProgram(result.program, base.invitedTeams) }; });
       setRevision(result.revision); setDraft(result.program); save.reset();
+      setRemoveTeams([]); setRecalculation(null);
       setImportNotice(`${result.fileName} · ${teamName}: ${result.added} nuove gare, ${result.matched} già presenti.${result.correctedDates ? ` Anno riallineato alle fasi configurate per ${result.correctedDates} gare.` : ""} Verifica l’anteprima e salva per confermare.`);
       setOpen(true);
     },
@@ -263,6 +281,7 @@ export default function SharedTournamentProgram({
     setDraft(structuredClone(query.data.program));
     setPlanning({ ...savedPlanning, invitedTeams: invitedFromProgram(query.data.program, savedPlanning.invitedTeams) });
     setReplacementSource(""); setReplacementName(""); setReplacementError("");
+    setRemoveTeams([]); setRecalculation(null);
     save.reset(); importProgram.reset(); setImportNotice("");
     setEditFields(fields);
     setOpen(true);
@@ -372,7 +391,7 @@ export default function SharedTournamentProgram({
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              save.mutate();
+              if (!recalculation) save.mutate();
             }}
           >
             <div className="grid gap-3 sm:grid-cols-2">
@@ -395,6 +414,23 @@ export default function SharedTournamentProgram({
               </div>
               <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" disabled={!replacementSource || !replacementName.trim() || save.isPending} onClick={replaceTeam}>Sostituisci squadra</Button>{replacementSource && <span className="text-sm text-muted-foreground">{replacementCount} gare da aggiornare</span>}</div>
               {replacementError && <p role="alert" className="text-sm text-destructive">{replacementError}</p>}
+            </section>
+            <section className="space-y-3 rounded-lg border p-3">
+              <h3 className="text-sm font-semibold">Rimuovi squadre e ricalcola gare</h3>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {participants.map(name => <label key={name} className="flex items-center gap-2 rounded-md border px-2 py-2 text-sm"><input type="checkbox" checked={activeRemoval.includes(name)} onChange={event => { setRemoveTeams(old => event.target.checked ? [...old, name] : old.filter(team => team !== name)); setRecalculation(null); }} />{name}</label>)}
+              </div>
+              <Button type="button" variant="outline" disabled={save.isPending || importProgram.isPending || (!draft.length && !activeRemoval.length)} onClick={previewRecalculation}>Anteprima rimozione e ricalcolo{activeRemoval.length ? ` (${activeRemoval.length})` : ""}</Button>
+              {recalculation && <div className="space-y-3 rounded-md border bg-muted/20 p-3">
+                <h4 className="font-medium">Anteprima del nuovo programma</h4>
+                <div className="grid grid-cols-3 gap-2 text-center text-sm"><div><strong>{recalculation.result.kept.length}</strong><p>Gare conservate</p></div><div className="text-destructive"><strong>{recalculation.result.removed.length}</strong><p>Gare da rimuovere</p></div><div className="text-primary"><strong>{recalculation.result.added.length}</strong><p>Nuove gare</p></div></div>
+                {([ ["Gare da rimuovere", recalculation.result.removed], ["Nuovi accoppiamenti", recalculation.result.added], ["Gare conservate", recalculation.result.kept] ] as const).map(([label, entries]) => entries.length > 0 && <details key={label} open={label !== "Gare conservate"} className="space-y-1"><summary className="cursor-pointer text-sm font-medium">{label} · {entries.length}</summary><div className="max-h-48 overflow-auto rounded-md border bg-background">{entries.map(entry => <div key={entry.id} className="border-b px-2 py-1.5 text-sm last:border-b-0"><div className="font-medium">{entry.homeTeam} – {entry.awayTeam}</div><div className="text-xs text-muted-foreground">{entry.date ? `${programmeDate.format(new Date(entry.date))} · ${programmeTime.format(new Date(entry.date))}` : "Data e ora da assegnare"}{entry.field ? ` · ${entry.field}` : ""}{entry.group ? ` · ${entry.group}` : ""}</div></div>)}</div></details>)}
+                {recalculation.result.unassigned > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{recalculation.result.unassigned} nuove gare richiedono data, ora e campo. Completale nell’elenco prima di salvare.</p>}
+                {recalculation.result.hasOtherStages && <p className="text-sm text-muted-foreground">Finali e altri turni non a girone restano da verificare in base alle partecipanti rimaste.</p>}
+                {staleRecalculation && <p role="alert" className="text-sm text-destructive">Il programma è cambiato. Ricalcola l’anteprima.</p>}
+                {recalculation.result.program.length > 250 && <p role="alert" className="text-sm text-destructive">Il programma supera il limite di 250 gare.</p>}
+                <div className="flex flex-wrap gap-2"><Button type="button" disabled={staleRecalculation || recalculation.result.program.length > 250} onClick={applyRecalculation}>Applica anteprima</Button><Button type="button" variant="outline" onClick={() => setRecalculation(null)}>Annulla anteprima</Button></div>
+              </div>}
             </section>
             {invalidPlanning && <p role="alert" className="text-sm text-destructive">Verifica i nomi e il numero di squadre e campi. Puoi inserire fino a 100 invitate e 50 campi manuali.</p>}
             {canManageFieldLayouts(role) ? <TournamentFieldBoard layout={planning.layout} onChange={layout => setPlanning({ ...planning, layout })} /> : planning.layout && <TournamentFieldMap layout={planning.layout} />}
@@ -547,7 +583,7 @@ export default function SharedTournamentProgram({
               >
                 Annulla
               </Button>
-              <Button disabled={save.isPending || importProgram.isPending || outsideDates > 0 || missingPhase > 0 || invalidPlanning || invalidFieldPositions}>
+              <Button disabled={!!recalculation || save.isPending || importProgram.isPending || outsideDates > 0 || missingPhase > 0 || invalidPlanning || invalidFieldPositions}>
                 {save.isPending
                   ? "Salvataggio…"
                   : "Salva programma dell’annata"}

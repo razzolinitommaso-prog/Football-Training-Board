@@ -69,6 +69,13 @@ for (const role of ["secretary", "technical_director"]) {
         await editor.getByRole("button", { name: "Sostituisci squadra", exact: true }).click();
         await expect(editor.locator("summary").filter({ hasText: "Nuova società test" })).toBeVisible();
         await expect(editor.getByLabel("Squadre invitate")).not.toHaveValue(/Rufina/);
+        await editor.getByRole("checkbox", { name: "Nuova società test", exact: true }).check();
+        await editor.getByRole("button", { name: /Anteprima rimozione e ricalcolo/ }).click();
+        await expect(editor.getByRole("heading", { name: "Anteprima del nuovo programma" })).toBeVisible();
+        await expect(editor.getByRole("button", { name: "Salva programma dell’annata" })).toBeDisabled();
+        await editor.getByRole("button", { name: "Applica anteprima" }).click();
+        await expect(editor.getByLabel("Squadre invitate")).not.toHaveValue(/Nuova società test/);
+        await expect(editor.locator("summary").filter({ hasText: "Nuova società test" })).toHaveCount(0);
         await editor.getByRole("button", { name: "Nuova disposizione mista" }).click();
         await editor.getByLabel("Formato nuovo campo").selectOption("3");
         await editor.getByRole("button", { name: "Aggiungi campo" }).click();

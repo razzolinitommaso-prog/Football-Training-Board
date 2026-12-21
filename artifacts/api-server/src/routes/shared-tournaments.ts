@@ -922,7 +922,7 @@ router.put(
       const changedScoredFixture = (state?.program ?? []).some((previous: { id: string; homeTeam: string; awayTeam: string }) => {
         const score = state?.scores?.[previous.id];
         const next = b.program.find(entry => entry.id === previous.id);
-        return score && (score.homeScore != null || score.awayScore != null) && next && (next.homeTeam !== previous.homeTeam || next.awayTeam !== previous.awayTeam);
+        return score && (score.homeScore != null || score.awayScore != null) && (!next || next.homeTeam !== previous.homeTeam || next.awayTeam !== previous.awayTeam);
       });
       if (changedScoredFixture) {
         await client.query("ROLLBACK");
