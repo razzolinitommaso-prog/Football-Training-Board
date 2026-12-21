@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict");
 module.exports=async({pg,base,call,routes})=>{
   const password="local-test-password";
-  await pg.exec("UPDATE clubs SET created_at=now() WHERE id=1; INSERT INTO users(id,email,password_hash,first_name,last_name,created_at) VALUES(901,'president@example.test','local-test-password','Former','President',now()),(902,'accounting@example.test','local-test-password','Finance','Member',now()); INSERT INTO club_memberships(id,user_id,club_id,role,club_section,joined_at) VALUES(901,901,1,'admin','{scuola_calcio}',now()),(902,902,1,'admin','{scuola_calcio}',now());");
+  await pg.exec("UPDATE clubs SET created_at=now() WHERE id=1; INSERT INTO users(id,email,password_hash,first_name,last_name,created_at) VALUES(901,'President@Example.Test','local-test-password','Former','President',now()),(902,'accounting@example.test','local-test-password','Finance','Member',now()); INSERT INTO club_memberships(id,user_id,club_id,role,club_section,joined_at) VALUES(901,901,1,'admin','{scuola_calcio}',now()),(902,902,1,'admin','{scuola_calcio}',now());");
   const admin={"x-role":"admin","x-user":"902"};
   const superadmin={"x-superadmin":"1","x-role":"superadmin"};
   const write=async(path,body,headers=admin,method="POST")=>{
@@ -15,6 +15,8 @@ module.exports=async({pg,base,call,routes})=>{
   const restored=await write(restorePath,{userId:901},superadmin);
   assert.equal(restored.status,200,JSON.stringify(restored));
   assert.equal((await write(restorePath,{userId:902},superadmin)).status,409);
+  const updated=await write("/platform/clubs/1",{name:"Club test",adminEmail:"president@example.test"},superadmin,"PATCH");
+  assert.equal(updated.status,200,JSON.stringify(updated));assert.equal(updated.data.presidentUser.id,901);
   assert.equal((await login("president@example.test","presidente")).data.role,"presidente");
   assert.equal((await login("president@example.test","admin")).status,403);
   assert.equal((await login("accounting@example.test","admin")).data.role,"admin");

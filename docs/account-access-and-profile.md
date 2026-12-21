@@ -86,3 +86,5 @@ Il SuperAdmin crea il primo Presidente dalla scheda della società. La card Pres
 Durante la prova la creazione dei membri richiede una password iniziale e l'accesso è immediato. Gli inviti staff e il reinvio sono sospesi. Un membro precedentemente invitato che dispone già di una password valida può accedere direttamente; se necessario chi ha i permessi di gestione può assegnarne una dalla modifica membro. L'eventuale link dello staff precedente viene chiuso al reset. I flussi di accesso delle famiglie rimangono operativi.
 
 Ogni ruolo assegnabile ha una card di accesso corrispondente. I preparatori e il loro responsabile condividono la card Preparatori. Gli incarichi operativi, inclusi magazziniere, medico, autista e collaboratore, entrano nella propria area societaria con le autorizzazioni già previste. Le verifiche di accesso condividono la stessa associazione ruolo-area sul server e nell'interfaccia.
+
+Il recupero da SuperAdmin riconosce le email storiche anche quando contengono maiuscole, preserva l'identità esistente e rifiuta i recapiti ambigui.

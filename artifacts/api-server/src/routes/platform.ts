@@ -115,7 +115,7 @@ router.post("/platform/clubs", requireSuperAdmin, async (req, res): Promise<void
   }
 
   if (adminEmail) {
-    const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, adminEmail));
+    const [existing] = await db.select().from(usersTable).where(eq(sql`lower(${usersTable.email})`, adminEmail));
     if (existing) { res.status(409).json({ error: "Email admin già in uso" }); return; }
   }
 
@@ -195,6 +195,10 @@ router.patch("/platform/clubs/:id", requireSuperAdmin, async (req, res): Promise
     res.status(400).json({ error: "La password presidente deve avere almeno 6 caratteri" });
     return;
   }
+  const presidentMatches=presidentEmail?await db.select().from(usersTable).where(eq(sql`lower(${usersTable.email})`,presidentEmail)):[];
+  if(presidentMatches.length>1){res.status(409).json({error:"Email Presidente ambigua. Verifica gli account esistenti."});return;}
+  const targetPresident=presidentMatches[0];
+  if(presidentEmail&&!targetPresident&&!presidentPassword){res.status(400).json({error:"Per creare un nuovo presidente serve la password"});return;}
 
   const fields = [
     "name", "legalName", "city", "country", "description", "foundedYear",
@@ -250,7 +254,7 @@ router.patch("/platform/clubs/:id", requireSuperAdmin, async (req, res): Promise
 
   let presidentUser = null;
   if (presidentEmail) {
-    const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.email, presidentEmail));
+    const existingUser = targetPresident;
     if (existingUser) {
       const userUpdates: Record<string, string> = {};
       if (typeof body.adminFirstName==="string"&&body.adminFirstName.trim()) userUpdates.firstName=presidentFirstName;
@@ -260,8 +264,7 @@ router.patch("/platform/clubs/:id", requireSuperAdmin, async (req, res): Promise
       const memberships = await db
         .select()
         .from(clubMembershipsTable)
-        .where(and(eq(clubMembershipsTable.userId, user.id), eq(clubMembershipsTable.clubId, clubId)))
-        ;
+        .where(and(eq(clubMembershipsTable.userId, user.id), eq(clubMembershipsTable.clubId, clubId)));
       const membership=memberships.find(row=>row.role==="presidente")??memberships.find(row=>row.role==="admin");
       if (membership) {
         if(membership.role!=="presidente") await db.update(clubMembershipsTable).set({ role: "presidente" }).where(eq(clubMembershipsTable.id, membership.id));
