@@ -44,6 +44,7 @@ import {
 import { cn } from "@/lib/utils";
 import { withApi } from "@/lib/api-base";
 import { normalizeSessionRole } from "@/lib/session-role";
+import { MemberAvailabilityLink } from "@/components/calendar/MemberAvailabilityLink";
 
 type SecretaryClubFileRow = {
   id: number;
@@ -3839,6 +3840,11 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
             </div>
           )}
           <DialogFooter>
+            {selectedCalendarItem?.kind==="training"&&selectedCalendarItem.teamId&&!['cancelled','moved-original','joined-original'].includes(selectedCalendarItem.trainingStatus??"")&&
+              <MemberAvailabilityLink eventKey={`training:${selectedCalendarItem.teamId}-${format(selectedCalendarItem.date,"yyyy-MM-dd-HH:mm")}`}/>}
+            {selectedCalendarItem?.kind==="match"&&!selectedCalendarItem.key.endsWith("postponed-original")&&<MemberAvailabilityLink matchId={selectedCalendarItem.match.id}/>}
+            {selectedCalendarItem?.kind==="tournament"&&<MemberAvailabilityLink matchId={selectedCalendarItem.matches[0]?.id}/>}
+            {selectedCalendarItem?.kind==="extra"&&selectedCalendarItem.extraEvent&&<MemberAvailabilityLink eventKey={`event:${selectedCalendarItem.extraEvent.id}${format(selectedCalendarItem.date,"yyyy-MM-dd")===selectedCalendarItem.extraEvent.dateFrom?"":`:${format(selectedCalendarItem.date,"yyyy-MM-dd")}`}`}/>}
             <Button type="button" variant="outline" onClick={() => setSelectedCalendarItem(null)}>
               Chiudi
             </Button>

@@ -1,7 +1,7 @@
 import { Link } from "wouter";
 import { trainingLocalDate } from "@workspace/api-zod";
 import { familyApi, parentEventLink, shortDay } from "@/lib/family-actions";
-import type { CalendarAppointment } from "@/lib/calendar-appointments";
+import { eventReplyOpen,type CalendarAppointment } from "@/lib/calendar-appointments";
 import { useState, useEffect } from "react";
 import { Bell, FileText, Trophy, Banknote, MessageSquare, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export default function ParentNotifications() {
     } catch { /* silent */ }
   }
 
-  const pending = events.filter(event => event.familyReplyDeadline && event.familyReplyDeadline >= trainingLocalDate() && !event.familyReply);
+  const pending = events.filter(event => eventReplyOpen(event,trainingLocalDate()) && !event.familyReply);
   const unread = notifications.filter(n => !n.isRead);
 
   if (loading) return (
@@ -81,7 +81,7 @@ export default function ParentNotifications() {
         <h2 className="font-semibold">Adesioni da indicare</h2>
         {pending.map(event => <Link key={event.id} href={parentEventLink(event)} className="block rounded-2xl border bg-card p-4 hover:border-primary">
           <strong>{event.title}</strong>
-          <p className="text-sm text-muted-foreground">Indica se partecipi entro il {shortDay(event.familyReplyDeadline!)}</p>
+          <p className="text-sm text-muted-foreground">Risposta obbligatoria {event.familyReplyDeadline?`entro il ${shortDay(event.familyReplyDeadline)}`:"prima dell’evento"}</p>
         </Link>)}
       </section>}
       {notifications.length === 0 && pending.length === 0 && (

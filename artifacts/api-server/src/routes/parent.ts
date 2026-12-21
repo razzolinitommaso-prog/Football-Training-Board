@@ -757,7 +757,8 @@ router.put("/parent/calendar-extra-events/:id/reply", requireParentSession, asyn
   if (!Number.isSafeInteger(id) || id < 1 || typeof attending !== "boolean") { res.sendStatus(400); return; }
   const [event] = await familyCalendarEvents(clubId, playerId, id);
   if (!event) { res.sendStatus(404); return; }
-  if (!event.familyReplyDeadline || trainingLocalDate() > event.familyReplyDeadline) { res.status(409).json({ error: "Adesioni chiuse per questo evento." }); return; }
+  if ((!event.requiresAvailability&&!event.familyReplyDeadline) || trainingLocalDate() > (event.familyReplyDeadline??event.dateFrom) ||
+    (!event.familyReplyDeadline&&new Date()>=availabilityCalendarTime(`${event.dateFrom}T${event.startTime}`))) { res.status(409).json({ error: "Adesioni chiuse per questo evento." }); return; }
   const counts: Record<string, number> = !attending ? {} : event.category !== "cena" ? { athlete: 1 } : Object.fromEntries(eventPartyKeys.map(key => [key, raw?.[key] ?? 0]));
   const values = Object.values(counts);
   if (!values.every(value => Number.isSafeInteger(value) && value >= 0 && value <= 100) || (attending && !values.some(value => value > 0))) {

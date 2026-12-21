@@ -38,14 +38,14 @@ function availabilityLabel(session: any) {
   const status = session.parentAvailability?.status;
   if (status === "available") return "Disponibile";
   if (status === "unavailable") return "Non disponibile";
-  return "Da indicare";
+  return "Disponibile (automatico)";
 }
 
 function availabilityTone(session: any) {
   const status = session.parentAvailability?.status;
   if (status === "available") return "text-emerald-700 bg-emerald-50 border-emerald-200";
   if (status === "unavailable") return "text-red-700 bg-red-50 border-red-200";
-  return "text-amber-700 bg-amber-50 border-amber-200";
+  return "text-emerald-700 bg-emerald-50 border-emerald-200";
 }
 
 function fmtDeadline(d?: string | null) {
@@ -163,7 +163,7 @@ function TrainingAvailability({ session, onUpdated }: { session: any; onUpdated:
             <Button
               type="button"
               variant="outline"
-              className={`gap-2 ${selectedStatus === "available" ? "border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white" : ""}`}
+              className={`gap-2 ${selectedStatus !== "unavailable" ? "border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white" : "bg-muted text-muted-foreground"}`}
               disabled={saving}
               onClick={() => void save("available")}
             >
@@ -173,7 +173,7 @@ function TrainingAvailability({ session, onUpdated }: { session: any; onUpdated:
             <Button
               type="button"
               variant="outline"
-              className={`gap-2 ${selectedStatus === "unavailable" ? "border-red-500 bg-red-600 text-white hover:bg-red-700 hover:text-white" : ""}`}
+              className={`gap-2 ${selectedStatus === "unavailable" ? "border-red-500 bg-red-600 text-white hover:bg-red-700 hover:text-white" : "bg-muted text-muted-foreground"}`}
               disabled={saving}
               onClick={() => void save("unavailable")}
             >

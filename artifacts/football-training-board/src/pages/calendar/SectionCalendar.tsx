@@ -520,7 +520,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
         locationName: extraLocationName.trim(),
         locationUrl: extraLocationUrl.trim(),
         notes: extraNotes.trim(),
-        ...(extraTargetAudience !== "staff" ? serializeEventFamilyDraft(familyDraft) : {}),
+        ...serializeEventFamilyDraft(familyDraft),
         dateFrom: extraDateFrom,
         dateTo: extraDateTo,
         startTime: extraStartTime,
@@ -906,7 +906,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
       {extraEvents.some(event => Array.isArray((event as OrganizerEvent).familyReplies)) && <details className="rounded-xl border bg-card">
         <DisclosureSummary className="p-4 font-semibold">Adesioni agli eventi</DisclosureSummary>
         <div className="space-y-2 border-t p-3">{(extraEvents as OrganizerEvent[])
-          .filter(event => event.targetAudience !== "staff" && Array.isArray(event.familyReplies))
+          .filter(event => Array.isArray(event.familyReplies))
           .map(event => <OrganizerEventAdhesions key={event.id} event={event} onSaved={() => void qc.invalidateQueries({ queryKey: ["/api/calendar-extra-events"] })} />)}</div>
       </details>}
       <Dialog open={extraDialogOpen} onOpenChange={setExtraDialogOpen}>
@@ -1017,7 +1017,7 @@ export default function SectionCalendar({ section }: { section: Section }) {
             </label>
           </div>
 
-          {extraTargetAudience !== "staff" && <EventFamilyFields value={familyDraft} onChange={setFamilyDraft} dinner={extraCategory === "cena"} latest={extraDateFrom} />}
+          <EventFamilyFields value={familyDraft} onChange={setFamilyDraft} dinner={extraCategory === "cena"&&extraTargetAudience!=="staff"} latest={extraDateFrom} />
 
           <div className="space-y-1">
             <Label>Spazio note</Label>

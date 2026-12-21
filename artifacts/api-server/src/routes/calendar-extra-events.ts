@@ -6,6 +6,7 @@ import { requireAuth } from "../lib/auth";
 import { clubWideAppointment } from "../lib/calendar-appointment-scope";
 import { getAssignedTeamIds, normalizeSessionRole, resolveAllowedClubSections } from "../lib/club-scope";
 import { sendParentNotificationEmail } from "../lib/parent-email";
+import { ensureAvailabilityWorkflow } from "../lib/availability-workflow";
 
 const router: IRouter = Router();
 
@@ -79,16 +80,22 @@ router.get("/calendar-extra-events", requireAuth, async (req, res): Promise<void
     return;
   }
   if (role === "team_manager") {
-    const [membership] = await db.select({ userId: clubMembershipsTable.userId }).from(clubMembershipsTable)
+    const [membership] = await db.select({ userId: clubMembershipsTable.userId,sections:clubMembershipsTable.clubSection }).from(clubMembershipsTable)
       .where(and(eq(clubMembershipsTable.clubId, clubId), eq(clubMembershipsTable.userId, userId),
         eq(clubMembershipsTable.role, "team_manager"))).limit(1);
     if (!membership) { res.status(403).json({ error: "Membro non autorizzato" }); return; }
     await Promise.all([ensureCalendarExtraEventColumns(), ensureFamilyEventStorage()]);
     const event = calendarExtraEventsTable;
+    const assignedTeamIds=await getAssignedTeamIds(userId,clubId);
     const appointments = await db.select({
       id: event.id, title: event.title, dateFrom: event.dateFrom, dateTo: event.dateTo, startTime: event.startTime,
       endTime: event.endTime, frequency: event.frequency, weekdays: event.weekdays, locationName: event.locationName, notes: event.notes,
-    }).from(event).where(and(eq(event.clubId, clubId), clubWideAppointment, ne(event.targetAudience, "parents")));
+    }).from(event).where(and(eq(event.clubId, clubId),ne(event.targetAudience,"parents"),or(clubWideAppointment,
+      sql`${event.memberIds} @> to_jsonb(ARRAY[${userId}::int])`,
+      and(sql`jsonb_array_length(${event.memberIds})=0`,or(
+        assignedTeamIds.length?or(...assignedTeamIds.map(id=>sql`${event.teamIds} @> to_jsonb(ARRAY[${id}::int])`)):undefined,
+        and(sql`jsonb_array_length(${event.teamIds})=0`,eq(event.targetMode,"all"),membership.sections?.length?inArray(event.section,membership.sections):sql`false`)
+      )))));
     res.json(appointments);
     return;
   }
@@ -137,11 +144,20 @@ router.get("/calendar-extra-events", requireAuth, async (req, res): Promise<void
     FROM calendar_event_family_replies r JOIN players p ON p.id=r.player_id AND p.club_id=r.club_id
     WHERE r.club_id=${clubId} AND r.event_id IN (${sql.join(readable.map(event => sql`${event.id}`), sql`,`)})
   `);
-  res.json(filteredRows.map(event => ({ ...event, familyReplies: readable.some(item => item.id === event.id) ? replies.rows.filter(reply => reply.eventId === event.id) : undefined })));
+  await ensureAvailabilityWorkflow();
+  const memberReplies=await db.execute<{eventId:number;occurrence:string;member:string;status:string;reason:string|null}>(sql`
+    SELECT e.id AS "eventId",a.event_key AS occurrence,concat(u.last_name,' ',u.first_name) AS member,a.status,a.reason
+    FROM calendar_extra_events e JOIN member_event_availability a ON a.club_id=e.club_id
+      AND (a.event_key='event:'||e.id OR a.event_key LIKE 'event:'||e.id||':%')
+    JOIN users u ON u.id=a.user_id WHERE e.club_id=${clubId} AND e.id IN (${sql.join(readable.map(event=>sql`${event.id}`),sql`,`)})
+    ORDER BY a.event_key,member`);
+  res.json(filteredRows.map(event => ({ ...event, familyReplies: readable.some(item => item.id === event.id) ? replies.rows.filter(reply => reply.eventId === event.id) : undefined,
+    memberReplies: readable.some(item=>item.id===event.id)?memberReplies.rows.filter(reply=>reply.eventId===event.id):undefined })));
 });
 
 router.post("/calendar-extra-events", requireAuth, async (req, res): Promise<void> => {
   await ensureCalendarExtraEventColumns();
+  await ensureFamilyEventStorage();
   const role = normalizeSessionRole(req.session.role);
   if (!CALENDAR_MANAGE_ROLES.includes(role)) {
     res.status(403).json({ error: "Non autorizzato" });
@@ -165,7 +181,8 @@ router.post("/calendar-extra-events", requireAuth, async (req, res): Promise<voi
   const notes = String(req.body?.notes ?? "").trim();
   const familyPrices = parseEventPrices(req.body?.familyPrices);
   const familyReplyDeadline = req.body?.familyReplyDeadline || null;
-  if (familyReplyDeadline !== null && (typeof familyReplyDeadline !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(familyReplyDeadline) || !Number.isFinite(Date.parse(familyReplyDeadline)) || new Date(familyReplyDeadline).toISOString().slice(0,10) !== familyReplyDeadline || familyReplyDeadline > dateFrom || targetAudience === "staff")) {
+  const requiresAvailability=req.body?.requiresAvailability===true||Boolean(familyReplyDeadline);
+  if (familyReplyDeadline !== null && (typeof familyReplyDeadline !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(familyReplyDeadline) || !Number.isFinite(Date.parse(familyReplyDeadline)) || new Date(familyReplyDeadline).toISOString().slice(0,10) !== familyReplyDeadline || familyReplyDeadline > dateFrom)) {
     res.status(400).json({ error: "Indica una scadenza valida, entro il giorno di inizio dell’evento." }); return;
   }
   if (!familyPrices) { res.status(400).json({ error: "Tariffe evento non valide." }); return; }
@@ -254,12 +271,13 @@ router.post("/calendar-extra-events", requireAuth, async (req, res): Promise<voi
       targetMode,
       targetAudience,
       notifyStaff: notifyStaff ? 1 : 0,
-      notifyParents: notifyParents ? 1 : 0,
+      notifyParents: (notifyParents||(requiresAvailability&&targetAudience!=="staff")) ? 1 : 0,
       locationName: locationName || null,
       locationUrl: locationUrl || null,
       notes: notes || null,
       familyPrices: category === "cena" ? familyPrices : null,
       familyReplyDeadline,
+      requiresAvailability:requiresAvailability?1:0,
       attachmentName: attachmentData ? attachmentName : null,
       attachmentMimeType: attachmentData ? attachmentMimeType : null,
       attachmentData: attachmentData || null,
@@ -277,16 +295,19 @@ router.post("/calendar-extra-events", requireAuth, async (req, res): Promise<voi
     locationUrl ? `Mappe: ${locationUrl}` : "",
     notes,
     attachmentData ? `Allegato: ${attachmentName}` : "",
+    requiresAvailability ? `Risposta obbligatoria: indica se sei disponibile o non disponibile${familyReplyDeadline?` entro il ${familyReplyDeadline.split("-").reverse().join("/")}`:" prima dell’evento"}.` : "",
   ].filter(Boolean).join("\n");
 
-  if (notifyStaff && targetAudience !== "parents") {
+  if ((notifyStaff||requiresAvailability) && targetAudience !== "parents") {
     const recipientTeamIds = targetMode === "selected" ? teamIds : [];
-    const targetUserIds = await resolveStaffRecipients(req.session.clubId!, section, recipientTeamIds, memberIds);
+    const targetUserIds = requiresAvailability&&!memberIds.length&&!teamIds.length&&!playerIds.length&&targetMode==="all"&&["evento_generico","riunione","evento_societario"].includes(category)
+      ? uniquePositiveIds((await db.select({userId:clubMembershipsTable.userId}).from(clubMembershipsTable).where(and(eq(clubMembershipsTable.clubId,req.session.clubId!),ne(clubMembershipsTable.role,"parent")))).map(row=>row.userId))
+      : await resolveStaffRecipients(req.session.clubId!, section, recipientTeamIds, memberIds);
     await db.insert(clubNotificationsTable).values({
       clubId: req.session.clubId!,
       title: `Calendario: ${title}`,
       message,
-      type: targetAudience === "staff" ? "staff_calendar" : "calendar",
+      type: requiresAvailability ? "availability" : targetAudience === "staff" ? "staff_calendar" : "calendar",
       targetAudience: "staff",
       targetRoles: targetUserIds.length > 0 ? [] : ["admin", "presidente", "director", "secretary", "sporting_director", "technical_director", "coach", "fitness_coach", "athletic_director"],
       targetUserIds,
@@ -294,13 +315,13 @@ router.post("/calendar-extra-events", requireAuth, async (req, res): Promise<voi
     } as any);
   }
 
-  if (notifyParents) {
+  if (notifyParents || (requiresAvailability&&targetAudience!=="staff")) {
     const playerConditions = [eq(playersTable.clubId, req.session.clubId!)];
     if (playerIds.length > 0) {
       playerConditions.push(inArray(playersTable.id, playerIds) as any);
     } else if (teamIds.length > 0) {
       playerConditions.push(inArray(playersTable.teamId, teamIds) as any);
-    } else {
+    } else if(!requiresAvailability||!["evento_generico","riunione","evento_societario"].includes(category)||memberIds.length||targetMode!=="all") {
       const teams = await db
         .select({ id: teamsTable.id })
         .from(teamsTable)
@@ -339,6 +360,19 @@ router.post("/calendar-extra-events", requireAuth, async (req, res): Promise<voi
     }
   }
 
+  if(requiresAvailability&&targetAudience!=="staff") {
+    await ensureAvailabilityWorkflow();
+    await db.execute(sql`INSERT INTO availability_family_notices(club_id,player_id,dedupe_key,title,message)
+      SELECT e.club_id,p.id,'event-required:'||e.id,'Risposta obbligatoria all’evento',${message}
+      FROM calendar_extra_events e JOIN players p ON p.club_id=e.club_id
+      WHERE e.id=${created.id} AND e.club_id=${req.session.clubId!} AND p.status IN ('active','pending')
+        AND CASE WHEN jsonb_array_length(e.player_ids)>0 THEN e.player_ids @> to_jsonb(ARRAY[p.id])
+          WHEN jsonb_array_length(e.team_ids)>0 THEN e.team_ids @> to_jsonb(ARRAY[p.team_id])
+          ELSE jsonb_array_length(e.member_ids)=0 AND e.target_mode='all' AND e.target_audience<>'teams'
+            AND (e.section=p.club_section OR e.category IN ('evento_generico','riunione','evento_societario')) END
+      ON CONFLICT DO NOTHING`);
+  }
+
   res.status(201).json(created);
 });
 
@@ -363,10 +397,10 @@ router.patch("/calendar-extra-events/:id/family", requireAuth, async (req, res):
     (event.memberIds?.length && event.createdByUserId !== req.session.userId && !event.memberIds.includes(req.session.userId!))) {
     res.sendStatus(404); return;
   }
-  if (deadline && (deadline > event.dateFrom || event.targetAudience === "staff")) {
-    res.status(400).json({ error:"La scadenza deve essere entro il giorno dell’evento, per un evento visibile ai genitori." }); return;
+  if (deadline && deadline > event.dateFrom) {
+    res.status(400).json({ error:"La scadenza deve essere entro il giorno dell’evento." }); return;
   }
-  const [saved] = await db.update(table).set({ familyReplyDeadline:deadline, familyPrices:event.category === "cena" ? prices : null })
+  const [saved] = await db.update(table).set({ familyReplyDeadline:deadline, requiresAvailability:req.body?.requiresAvailability===true||deadline?1:0, familyPrices:event.category === "cena" ? prices : null })
     .where(and(eq(table.clubId,clubId),eq(table.id,id))).returning({ id:table.id });
   res.json(saved);
 });

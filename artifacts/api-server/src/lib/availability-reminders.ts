@@ -1,7 +1,7 @@
 import { ensureFamilyEventStorage } from "./family-event-storage";
 import { db, pool, teamsTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
-import { availabilityCalendarTime, availabilityDeadline, notifyAvailabilityMembers } from "./availability-workflow";
+import { availabilityCalendarTime, availabilityDeadline, memberAvailabilityDeadline, notifyAvailabilityMembers } from "./availability-workflow";
 import { memberEvents } from "./member-availability-events";
 import { parentTournamentCatalog } from "./parent-tournament-availability";
 import { parentTrainingCalendarForTeam } from "./parent-training-calendar";
@@ -52,18 +52,18 @@ export async function scheduleAvailabilityReminders() {
     for(const entry of training) await db.execute(sql`
       INSERT INTO availability_family_notices(club_id,player_id,dedupe_key,title,message)
       SELECT ${club},${player},${"training:"+entry.id},'Disponibilità per l’allenamento',
-        'Indica se tuo figlio parteciperà all’allenamento.'
+        'Segnala un’eventuale indisponibilità di tuo figlio. In assenza di comunicazioni è previsto presente.'
       WHERE NOT EXISTS(SELECT 1 FROM parent_training_availabilities a WHERE a.club_id=${club} AND a.player_id=${player}
         AND a.occurrence_id=${String(entry.id)} AND a.status IN ('available','unavailable'))
       ON CONFLICT DO NOTHING
     `);
     await db.execute(sql`
       INSERT INTO availability_family_notices(club_id,player_id,dedupe_key,title,message)
-      SELECT e.club_id,p.id,'event:'||e.id||':'||e.family_reply_deadline,'Adesione da indicare','Indica se partecipi a '||e.title||'.'
+      SELECT e.club_id,p.id,'event:'||e.id||':'||coalesce(e.family_reply_deadline,e.date_from),'Adesione da indicare','Risposta obbligatoria: indica se partecipi a '||e.title||'.'
       FROM calendar_extra_events e JOIN players p ON p.club_id=e.club_id AND p.id=${player}
-      WHERE e.club_id=${club} AND e.target_audience<>'staff' AND e.family_reply_deadline IS NOT NULL
+      WHERE e.club_id=${club} AND e.target_audience<>'staff' AND (e.requires_availability=1 OR e.family_reply_deadline IS NOT NULL)
         AND (e.target_audience IN ('all','parents') OR e.notify_parents=1)
-        AND ((e.family_reply_deadline+1)::timestamp AT TIME ZONE 'Europe/Rome') BETWEEN now() AND now()+interval '24 hours'
+        AND ((coalesce(e.family_reply_deadline,e.date_from)+1)::timestamp AT TIME ZONE 'Europe/Rome') BETWEEN now() AND now()+interval '24 hours'
         AND NOT EXISTS(SELECT 1 FROM calendar_event_family_replies r WHERE r.club_id=e.club_id AND r.event_id=e.id AND r.player_id=p.id)
         AND CASE
           WHEN jsonb_array_length(e.player_ids)>0 THEN e.player_ids @> to_jsonb(ARRAY[p.id])
@@ -87,12 +87,12 @@ export async function scheduleAvailabilityReminders() {
   for(const member of members) {
     const {user_id:user,club_id:club}=member;
     const events=await memberEvents(db,club,user);
-    for(const event of events) if(!event.status&&due(event.kind==="training"?event.starts_at:availabilityDeadline(event.starts_at,15),event.starts_at)) {
+    for(const event of events) if(!event.status&&due(memberAvailabilityDeadline(event),event.starts_at)) {
       await db.transaction(async tx=>{
         const {rows}=await tx.execute(sql`INSERT INTO availability_member_reminders(club_id,user_id,reminder_key)
           VALUES(${club},${user},${event.key+":"+event.starts_at.toISOString()}) ON CONFLICT DO NOTHING RETURNING user_id`);
         if(rows.length) await notifyAvailabilityMembers(tx,club,[user],"Promemoria disponibilità",
-          `${event.title}. Apri Disponibilità e sostituzioni per rispondere.`);
+          `${event.title}. ${event.kind==="training"?"Segnala un’eventuale indisponibilità; in assenza di comunicazioni sei previsto presente.":event.reply_required?"Risposta obbligatoria. Apri Disponibilità e sostituzioni per rispondere.":"Apri Disponibilità e sostituzioni per rispondere."}`);
       });
     }
   }

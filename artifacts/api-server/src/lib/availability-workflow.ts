@@ -21,6 +21,15 @@ export function availabilityCalendarTime(value:string) {
   return new Date(value + (parts.find(part=>part.type==="timeZoneName")?.value.slice(3) || "+01:00"));
 }
 
+export function memberAvailabilityDeadline(event:{kind:string;starts_at:Date;reply_required?:boolean;reply_deadline?:string|null}) {
+  if(event.kind==="training") return event.starts_at;
+  if(event.kind==="event"&&event.reply_required) {
+    const deadline=event.reply_deadline ? availabilityDeadline(new Date(event.reply_deadline+"T12:00:00Z"),0) : event.starts_at;
+    return new Date(Math.min(deadline.getTime(),event.starts_at.getTime()));
+  }
+  return availabilityDeadline(event.starts_at,15);
+}
+
 let ready: Promise<unknown> | undefined;
 export function ensureAvailabilityWorkflow() {
   return ready ??= db.transaction(async tx => {
@@ -54,6 +63,11 @@ export function ensureAvailabilityWorkflow() {
       UNIQUE(club_id,event_key,absent_user_id)
     )`);
     await tx.execute(sql`ALTER TABLE member_event_cover ADD COLUMN IF NOT EXISTS duty text`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS availability_member_notice_reads (
+      notification_id integer NOT NULL REFERENCES club_notifications(id) ON DELETE CASCADE,
+      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      read_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(notification_id,user_id)
+    )`);
     await tx.execute(sql`CREATE TABLE IF NOT EXISTS availability_member_reminders (
       club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
       user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,

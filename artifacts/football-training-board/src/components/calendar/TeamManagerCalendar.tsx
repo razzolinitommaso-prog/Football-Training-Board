@@ -7,11 +7,12 @@ import { format, startOfMonth } from "date-fns";
 import { it } from "date-fns/locale";
 import { calendarMonthDays, GeneralCalendarMonth } from "@/components/calendar/GeneralCalendarMonth";
 import { DisclosureSummary } from "@/components/ui/disclosure-summary";
+import { MemberAvailabilityLink } from "./MemberAvailabilityLink";
 
 import { managerTrainingEvents, type ManagerCalendarEvent, type ManagerTrainingCalendar, type ManagerTrainingSession } from "@/lib/team-manager-training-calendar";
 const dateKey = (date: Date) => format(date, "yyyy-MM-dd");
 
-export function TeamManagerCalendar({ events, training = [], trainingCalendar }: { events: ManagerCalendarEvent[]; training?: ManagerTrainingSession[]; trainingCalendar?: ManagerTrainingCalendar | null }) {
+export function TeamManagerCalendar({ events, training = [], trainingCalendar, teamId }: { events: ManagerCalendarEvent[]; training?: ManagerTrainingSession[]; trainingCalendar?: ManagerTrainingCalendar | null; teamId?:number|null }) {
   const { club, user } = useAuth();
   const appointments = useQuery<CalendarAppointment[]>({
     queryKey: ["/api/calendar-extra-events", club?.id, user?.id, "team-manager"],
@@ -66,6 +67,8 @@ export function TeamManagerCalendar({ events, training = [], trainingCalendar }:
         <p className="text-xs text-primary">{event.kind} · {format(new Date(event.date!), "HH:mm")}{event.endTime ? `–${event.endTime}` : ""}</p>
         <h4 className={`mt-1 break-words font-medium ${event.status === "cancelled" ? "text-red-700 dark:text-red-300" : ""}`}>{event.title}</h4>
         <p className="mt-1 break-words text-sm text-muted-foreground">{event.location || "Luogo da definire"}</p>{event.detail && <p className="mt-2 whitespace-pre-line break-words text-sm">{event.detail}</p>}
+        {event.kind==="Allenamento"&&teamId&&!['cancelled','relocated'].includes(event.status??"")&&<div className="mt-3"><MemberAvailabilityLink eventKey={`training:${teamId}-${format(new Date(event.date!),"yyyy-MM-dd-HH:mm")}`}/></div>}
+        {event.kind==="Appuntamento"&&<div className="mt-3"><MemberAvailabilityLink eventKey={`event:${event.id.replace("appointment-","")}${appointments.data?.find(item=>`appointment-${item.id}`===event.id)?.dateFrom===selected?"":`:${selected}`}`}/></div>}
       </article>)}
       {selectedEvents.some(event => event.kind === "Partita") && <details className="rounded-2xl border bg-card">
         <DisclosureSummary className="p-4 font-semibold">Dettaglio partite</DisclosureSummary>
@@ -73,6 +76,7 @@ export function TeamManagerCalendar({ events, training = [], trainingCalendar }:
           {selectedEvents.filter(event => event.kind === "Partita").map(event => <li key={event.id} className="py-3 text-sm">
             <p className="font-semibold">{event.title}</p>
             <p className="text-muted-foreground">{format(new Date(event.date!), "HH:mm")} {event.location && (" · " + event.location)}</p>
+            <MemberAvailabilityLink matchId={Number(event.id.replace("match-",""))}/>
           </li>)}
         </ul>
       </details>}

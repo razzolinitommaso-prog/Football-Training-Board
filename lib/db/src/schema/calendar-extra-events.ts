@@ -23,6 +23,7 @@ export const calendarExtraEventsTable = pgTable("calendar_extra_events", {
   locationUrl: text("location_url"),
   notes: text("notes"),
   familyReplyDeadline: date("family_reply_deadline"),
+  requiresAvailability: integer("requires_availability").notNull().default(0),
   familyPrices: jsonb("family_prices").$type<Partial<Record<"athlete" | "adult" | "guestAdult" | "guestChild", number>>>(),
   attachmentName: text("attachment_name"),
   attachmentMimeType: text("attachment_mime_type"),

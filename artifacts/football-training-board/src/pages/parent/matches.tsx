@@ -133,11 +133,11 @@ export function MatchAvailability({ match, onUpdated }: { match: any; onUpdated:
                 ))}
               </SelectContent>
             </Select>
-            <Button type="button" variant="outline" className="gap-2" disabled={saving} onClick={() => void save("available")}>
+            <Button type="button" variant="outline" className={`gap-2 ${match.parentAvailability?.status==="available"?"bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800":"bg-muted text-muted-foreground"}`} disabled={saving} onClick={() => void save("available")}>
               <CheckCircle className="h-4 w-4" />
               Disponibile
             </Button>
-            <Button type="button" variant="outline" className="gap-2" disabled={saving} onClick={() => void save("unavailable")}>
+            <Button type="button" variant="outline" className={`gap-2 ${match.parentAvailability?.status==="unavailable"?"bg-red-600 text-white border-red-600 hover:bg-red-700":"bg-muted text-muted-foreground"}`} disabled={saving} onClick={() => void save("unavailable")}>
               <XCircle className="h-4 w-4" />
               Non disponibile
             </Button>

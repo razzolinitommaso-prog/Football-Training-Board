@@ -23,6 +23,7 @@ import { withApi } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
 import { AccountTextSize, AppearanceMenu, useBrandBackground } from "./appearance-menu";
 import { TechnicalScopeBar, useTechnicalScope, isScopeAwarePath } from "@/components/technical-scope";
+import { MemberAvailabilityShortcut } from "@/components/dashboard/MemberAvailabilityShortcut";
 
 const ROLE_LABELS: Record<string, string> = {
   admin:              "Amministrazione e contabilità",
@@ -96,6 +97,7 @@ function notificationDestinationUrl(notification: LayoutNotification, userSectio
   const title = String(notification.title ?? "").toLowerCase();
   const type = String(notification.type ?? "").toLowerCase();
   if (type === "extra-time") return "/secretary/extra-time";
+  if (type === "availability") return "/disponibilita";
   if (notification.source === "platform") return "/club/platform-notifications";
   if (title.startsWith("nota giocatore") || title.startsWith("forza disponibilita")) return "/players";
   if (type.includes("calendar") || title.startsWith("calendario:")) {
@@ -536,8 +538,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   dashboard={location === "/parent-dashboard" || location === "/dashboard" || location.endsWith("/dashboard")}
                   settings={location === "/profilo" || location === "/parent/notifications"} />
               )}
-              {role && role !== "parent" && role !== "superadmin" && location !== "/disponibilita" && !isTacticalBoardRoute && (
-                <Link href="/disponibilita" className="mb-3 inline-flex rounded-lg border bg-card px-3 py-2 text-sm font-medium hover:border-primary">Disponibilità e sostituzioni</Link>
+              {role && role !== "parent" && role !== "superadmin" && role !== "team_manager" && (location === "/dashboard" || location.endsWith("/dashboard")) && (
+                <div className="mb-4 max-w-md"><MemberAvailabilityShortcut /></div>
               )}
               {role === "parent" && <ParentChildSwitcher />}
               {isScopeAwarePath(location) && <TechnicalScopeBar />}

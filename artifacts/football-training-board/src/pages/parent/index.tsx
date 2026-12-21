@@ -10,6 +10,7 @@ import { parentPaymentStatus } from "@/lib/payment-summary";
 import { parentEventLink, shortDay } from "@/lib/family-actions";
 import { trainingLocalDate } from "@workspace/api-zod";
 import { withApi } from "@/lib/api-base";
+import { eventReplyOpen } from "@/lib/calendar-appointments";
 
 async function apiFetch(path: string) {
   const res = await fetch(withApi(`/api${path}`), { credentials: "include" });
@@ -55,6 +56,12 @@ export default function ParentDashboard() {
       if (import.meta.env.DEV) console.error(error);
     }).finally(() => setLoading(false));
   }, []);
+
+  useEffect(()=>{
+    let active=true;
+    const timer=window.setInterval(()=>{void apiFetch("/parent/calendar-extra-events").then(events=>{if(active)setExtraEvents(events);}).catch(()=>{});},30_000);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[]);
 
   const totalPlayers = teams.reduce((sum, t) => sum + (t.players?.length ?? 0), 0);
   const today = trainingLocalDate();
@@ -107,7 +114,8 @@ export default function ParentDashboard() {
     : certificateNotice || renewalReminder ? "warning" : undefined;
   const upcomingTraining = training.filter(t => !["cancelled", "relocated"].includes(t.status) && new Date(t.scheduledAt) >= now).slice(0, 1)[0];
   const upcomingMatch = matches.filter(m => new Date(m.date) >= now).slice(0, 1)[0];
-  const pendingEventReplies = extraEvents.filter(event => event.familyReplyDeadline && event.familyReplyDeadline >= trainingLocalDate() && !event.familyReply).length;
+  const pendingEvents = extraEvents.filter(event => eventReplyOpen(event,trainingLocalDate())&&!event.familyReply);
+  const pendingEventReplies = pendingEvents.length;
   const upcomingExtraEvent = extraEvents
     .map((event) => ({ ...event, at: new Date(`${event.dateFrom}T${event.startTime || "00:00"}:00`) }))
     .filter((event) => event.at >= now)
@@ -151,6 +159,8 @@ export default function ParentDashboard() {
         <DashboardShortcut href="/parent/extra-time" icon={Timer} title="Extra Time" summary="Listino, prenotazioni e lista d’attesa" />
         <DashboardShortcut href="/parent/matches" icon={Trophy} title="Partite" summary="Calendario e disponibilità"
           iconColor="text-amber-700 dark:text-amber-400" />
+        <DashboardShortcut href={pendingEvents.length===1?parentEventLink(pendingEvents[0]):"/parent/notifications"} icon={CalendarDays} title="Disponibilità eventi"
+          summary={pendingEventReplies?`${pendingEventReplies} risposte obbligatorie da indicare`:"Adesioni e impegni"} tone={pendingEventReplies?"warning":undefined} pulse={pendingEventReplies>0}/>
       </nav>
 
       {(unreadNotifications.length > 0 || pendingEventReplies > 0) && (

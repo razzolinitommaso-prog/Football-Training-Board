@@ -1,4 +1,5 @@
 import { memberEvents } from "../lib/member-availability-events";
+import { ensureFamilyEventStorage } from "../lib/family-event-storage";
 import { ensureTrainingCalendarOverridesTable } from "../lib/training-calendar-storage";
 import { Router } from "express";
 import { db } from "@workspace/db";
@@ -6,7 +7,7 @@ import { sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { resolveAllowedClubSections } from "../lib/club-scope";
 import { ensureParentTournamentAvailability } from "../lib/parent-tournament-availability";
-import { availabilityCoverManagers, availabilityDeadline, availabilityManagers, consumeAvailabilityUnlock, ensureAvailabilityWorkflow, notifyAvailabilityMembers, requestAvailabilityUnlock } from "../lib/availability-workflow";
+import { availabilityCoverManagers, memberAvailabilityDeadline, availabilityManagers, consumeAvailabilityUnlock, ensureAvailabilityWorkflow, notifyAvailabilityMembers, requestAvailabilityUnlock } from "../lib/availability-workflow";
 
 const router = Router();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -17,11 +18,42 @@ router.use("/availability-workflow", requireAuth, async (req,res,next)=>{
   await ensureAvailabilityWorkflow();
   await ensureParentTournamentAvailability();
   await ensureTrainingCalendarOverridesTable();
+  await ensureFamilyEventStorage();
   next();
 });
 
 const scopeSql = (sections:string[]|undefined) => sections === undefined ? sql`true` :
   sections.length ? sql`t.club_section IN (${sql.join(sections.map(section=>sql`${section}`),sql`,`)})` : sql`false`;
+
+const noticeScope=(club:number,user:number)=>sql`n.club_id=${club} AND n.type='availability' AND n.target_user_ids @> to_jsonb(ARRAY[${user}::int])`;
+
+router.get("/availability-workflow/event",async(req,res)=>{
+  const key=typeof req.query.key==="string"&&req.query.key.length<=1000 ? req.query.key : undefined;
+  const matchId=Number(req.query.matchId);
+  if(!key&&(!Number.isSafeInteger(matchId)||matchId<=0)){res.sendStatus(400);return;}
+  const [event]=await memberEvents(db,req.session.clubId!,req.session.userId!,key,key?undefined:matchId);
+  res.json(event?{...event,deadline:memberAvailabilityDeadline(event)}:null);
+});
+
+router.get("/availability-workflow/notices",async(req,res)=>{
+  const club=req.session.clubId!, user=req.session.userId!;
+  const from=sql`FROM club_notifications n LEFT JOIN availability_member_notice_reads r ON r.notification_id=n.id AND r.user_id=${user} WHERE ${noticeScope(club,user)}`;
+  const {rows:[count]}=await db.execute<{count:number}>(sql`SELECT count(*)::int AS count ${from} AND r.read_at IS NULL`);
+  const pendingEvents=(await memberEvents(db,club,user,undefined,undefined,true)).filter(event=>event.reply_required&&!event.status&&event.starts_at>new Date());
+  if(req.query.summary==="1") {res.json({unread:count.count,pending:pendingEvents.length});return;}
+  const {rows}=await db.execute(sql`SELECT n.id,n.title,n.message,n.created_at,r.read_at ${from} ORDER BY (r.read_at IS NOT NULL),n.created_at DESC,n.id DESC LIMIT 100`);
+  res.json({unread:count.count,notices:rows,pending:pendingEvents.length,pendingEvents});
+});
+
+router.patch("/availability-workflow/notices/:id",async(req,res)=>{
+  const club=req.session.clubId!,user=req.session.userId!,id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(400);return;}
+  const {rows}=await db.execute(sql`INSERT INTO availability_member_notice_reads(notification_id,user_id)
+    SELECT n.id,${user} FROM club_notifications n WHERE ${noticeScope(club,user)} AND n.id=${id}
+    ON CONFLICT(notification_id,user_id) DO UPDATE SET read_at=availability_member_notice_reads.read_at RETURNING read_at`);
+  if(!rows.length){res.sendStatus(404);return;}
+  res.json(rows[0]);
+});
 
 async function coverageManagers(tx:Pick<Tx,"execute">,club:number) {
   const { rows }=await tx.execute<{user_id:number}>(sql`SELECT DISTINCT m.user_id FROM club_memberships m
@@ -45,7 +77,10 @@ router.get("/availability-workflow", async(req,res)=>{
   const club=req.session.clubId!, user=req.session.userId!, role=req.session.role!;
   const manager=availabilityCoverManagers.includes(role);
   const sections=manager ? await resolveAllowedClubSections(req,undefined) : [];
+  const focus=typeof req.query.focus==="string"&&req.query.focus.length<=1000?req.query.focus:undefined;
   const events = await memberEvents(db,club,user);
+  if(focus&&!events.some(event=>event.key===focus)) events.push(...await memberEvents(db,club,user,focus));
+  const {rows:teams}=await db.execute<{id:number;name:string;club_section:string}>(sql`SELECT id,name,club_section FROM teams WHERE club_id=${club}`);
   const coverQuery=sql`SELECT c.*,concat(u.first_name,' ',u.last_name) AS candidate_name,
       concat(absent.first_name,' ',absent.last_name) AS absent_name FROM member_event_cover c JOIN users absent ON absent.id=c.absent_user_id
       LEFT JOIN teams t ON t.id=c.team_id LEFT JOIN users u ON u.id=c.candidate_id
@@ -63,7 +98,8 @@ router.get("/availability-workflow", async(req,res)=>{
     db.execute(sql`${coverQuery} AND c.state='closed' ORDER BY c.starts_at DESC LIMIT 100`),
     manager ? activeCandidates(db,club,null) : [],
   ]);
-  res.json({ events:events.map(event=>({...event,deadline:event.kind==="training"?event.starts_at:availabilityDeadline(event.starts_at,15)})),
+  const visibleTeamIds=new Set([...events.flatMap(event=>event.team_ids??(event.team_id?[event.team_id]:[])),...cover.rows.map(row=>Number(row.team_id)),...closedCover.rows.map(row=>Number(row.team_id)),...requests.rows.map(row=>Number(row.team_id))]);
+  res.json({ events:events.map(event=>({...event,deadline:memberAvailabilityDeadline(event)})),teams:teams.filter(team=>visibleTeamIds.has(team.id)),
     requests:requests.rows, cover:cover.rows, closedCover:closedCover.rows, candidates, manager });
 });
 
@@ -79,7 +115,7 @@ router.patch("/availability-workflow/reply",async(req,res)=>{
       const [event]=await memberEvents(tx,club,user,key);
       const now=new Date();
       if(!event||now>=event.starts_at) throw new AvailabilityError(409,"Evento non modificabile.");
-      const late=event.kind!=="training"&&now>availabilityDeadline(event.starts_at,15);
+      const late=event.kind!=="training"&&now>memberAvailabilityDeadline(event);
       const target={clubId:club,kind:"member" as const,key,subjectId:user};
       if(action==="unlock") {
         if(!late) throw new AvailabilityError(409,"La risposta è ancora modificabile.");
@@ -111,6 +147,11 @@ router.patch("/availability-workflow/reply",async(req,res)=>{
           `${duty} · ${event.title} · ${event.starts_at.toLocaleString("it-IT",{timeZone:"Europe/Rome"})}. Conferma subito la disponibilità.`);
         if(!candidate&&rows.length) await notifyAvailabilityMembers(tx,club,await coverageManagers(tx,club),
           "Incarico scoperto",`${duty} · ${event.title}. Scegli un sostituto in Disponibilità e sostituzioni.`);
+      }
+      if(status==="unavailable"&&!event.team_id) {
+        const {rows:[member]}=await tx.execute<{name:string}>(sql`SELECT concat(first_name,' ',last_name) AS name FROM users WHERE id=${user}`);
+        await notifyAvailabilityMembers(tx,club,(await coverageManagers(tx,club)).filter(id=>id!==user),"Indisponibilità segnalata",
+          `${member?.name || "Il membro"} · ${event.title} · ${event.starts_at.toLocaleString("it-IT",{timeZone:"Europe/Rome"})} · ${reason}`);
       }
       if(status==="available") {
         const {rows}=await tx.execute<{candidate_id:number|null}>(sql`UPDATE member_event_cover SET state='closed'

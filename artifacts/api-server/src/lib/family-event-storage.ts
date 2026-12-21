@@ -9,7 +9,7 @@ let storage: Promise<unknown> | undefined;
 export function ensureFamilyEventStorage() {
   return storage ??= db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(73319842)`);
-    await tx.execute(sql`ALTER TABLE calendar_extra_events ADD COLUMN IF NOT EXISTS family_prices jsonb, ADD COLUMN IF NOT EXISTS family_reply_deadline date`);
+    await tx.execute(sql`ALTER TABLE calendar_extra_events ADD COLUMN IF NOT EXISTS family_prices jsonb, ADD COLUMN IF NOT EXISTS family_reply_deadline date, ADD COLUMN IF NOT EXISTS requires_availability integer NOT NULL DEFAULT 0`);
     await tx.execute(sql`
       CREATE TABLE IF NOT EXISTS calendar_event_family_replies (
         club_id integer NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,

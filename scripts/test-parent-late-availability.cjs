@@ -92,6 +92,39 @@ module.exports=async({pg,base,call,routes})=>{
     assert.equal((await workflow("/reply","PATCH",{key:"match:9005",status:"available"},coach)).status,200);
     assert.equal((await pg.query("SELECT state FROM member_event_cover WHERE id=$1",[vacancy.id])).rows[0].state,"closed");
     assert.ok((await notices()).some(notice=>notice.title==="Indisponibilità revocata"&&notice.message.includes("Gara senza collaboratore")));
+    const managerNotices=await workflow("/notices","GET");
+    assert.equal(managerNotices.status,200,JSON.stringify(managerNotices));
+    const notice=managerNotices.data.notices.find(item=>item.title==="Indisponibilità revocata");
+    assert.ok(notice&&!notice.read_at);
+    assert.equal((await workflow(`/notices/${notice.id}`,"PATCH",{},coach)).status,404);
+    assert.equal((await workflow(`/notices/${notice.id}`,"PATCH",{})).status,200);
+    const readNotice=(await workflow("/notices","GET")).data.notices.find(item=>item.id===notice.id);
+    assert.ok(readNotice.read_at);
+    await pg.exec(`INSERT INTO calendar_extra_events(id,club_id,section,category,title,date_from,date_to,start_time,end_time,frequency,target_mode,target_audience,member_ids,requires_availability)
+      VALUES(9001,1,'scuola_calcio','riunione','Riunione obbligatoria',(now() AT TIME ZONE 'Europe/Rome')::date+1,(now() AT TIME ZONE 'Europe/Rome')::date+2,'18:00','19:00','everyday','all','staff','[3]',1)`);
+    const coachNotices=await workflow("/notices","GET",undefined,coach);
+    assert.equal(coachNotices.status,200,JSON.stringify(coachNotices));
+    assert.equal(coachNotices.data.pendingEvents.filter(event=>event.title==="Riunione obbligatoria").length,2);
+    const focused=coachNotices.data.pendingEvents.find(event=>event.key.startsWith("event:9001:")&&event.kind==="event");
+    assert.equal((await workflow(`/event?key=${encodeURIComponent(focused.key)}`,"GET",undefined,coach)).data.key,focused.key);
+    assert.equal((await workflow(`/event?key=${encodeURIComponent(focused.key)}`,"GET",undefined,collaborator)).data,null);
+    assert.equal((await workflow("/reply","PATCH",{key:focused.key,status:"available"},coach)).status,200);
+    assert.equal((await workflow("/notices?summary=1","GET",undefined,coach)).data.pending,1);
+    assert.equal((await workflow("/event?matchId=9004","GET",undefined,coach)).data.key,"match:9004");
+    await pg.exec(`INSERT INTO training_sessions(id,club_id,team_id,title,scheduled_at,duration_minutes,status,session_kind)
+      VALUES(9001,1,11,'Seduta preparata',((now() AT TIME ZONE 'Europe/Rome')::date+1+time '17:30') AT TIME ZONE 'Europe/Rome',90,'scheduled','regular');
+      INSERT INTO calendar_extra_events(id,club_id,section,category,title,date_from,date_to,start_time,end_time,frequency,target_mode,target_audience,requires_availability)
+      VALUES(9002,1,'scuola_calcio','evento_generico','Evento famiglie obbligatorio',(now() AT TIME ZONE 'Europe/Rome')::date+1,(now() AT TIME ZONE 'Europe/Rome')::date+1,'18:00','19:00','everyday','all','parents',1)`);
+    const trainingDay=(await pg.query("SELECT ((now() AT TIME ZONE 'Europe/Rome')::date+1)::text AS day")).rows[0].day;
+    const trainingKey=`training:11-${trainingDay}-17:30`;
+    assert.equal((await workflow(`/event?key=${encodeURIComponent(trainingKey)}`,"GET",undefined,coach)).data.key,trainingKey);
+    const familyEvents=await call("/parent/calendar-extra-events");
+    assert.ok(familyEvents.data.some(event=>event.id===9002&&event.requiresAvailability===1&&!event.familyReplyDeadline));
+    const familyResponse=await fetch(`${base}/parent/calendar-extra-events/9002/reply`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({attending:false})});
+    assert.equal(familyResponse.status,200,await familyResponse.text());
+    const coachCalendar=await workflow("","GET",undefined,coach);
+    assert.ok(coachCalendar.data.teams.some(team=>team.id===11&&team.club_section==="scuola_calcio"));
+    console.log("PASS dedicated availability inbox, independent acknowledgement, required recurring occurrence, exact calendar links and team metadata.");
     console.log("PASS member revocation: manager and substitute notices, closed replacements visible and read-only, no duplicate on retry, uncovered vacancy closed.");
     await routes.ensureParentFamilyLinks();
     await routes.ensureParentTrainingAvailabilityTable();
