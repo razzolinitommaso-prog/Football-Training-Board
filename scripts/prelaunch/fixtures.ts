@@ -262,6 +262,12 @@ export async function mockResponse(
     const teams=names.map((name,index)=>({...team,id:11+index,name,category:name.split(' ').slice(0,-2).join(' '),ageGroup:name.includes('1°')?'1° anno':'2° anno'}));
     return Response.json(p==='/api/teams'?teams:{sections:['scuola_calcio'],teams});
   }
+  if(scenario==="team-display-order"&&p==="/api/team-photos") {
+    return Response.json(Array.from({length:7},(_,i)=>({teamId:11+i,seasonId:1,seasonName:"2026/2027",photoId:i===3?91:null,canEdit:true})));
+  }
+  if(scenario==="team-display-order"&&p==="/api/team-photos/14/image/91") {
+    return Response.json({dataUrl:"data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#418452"/><rect width="960" height="190" fill="#bedcf3"/><path d="M40 190h880v370H40z M480 190v370" fill="none" stroke="#fff" stroke-width="8"/></svg>')});
+  }
   if(scenario?.startsWith("home-parent")){
     if(p==="/api/clubs/public/search")return Response.json(scenario==="home-parent-ambiguous"?[{id:999,name:'Società di collaudo',city:'Firenze'},{id:1000,name:'Società di collaudo',city:'Prato'}]:[{id:999,name:'Società di collaudo',city:'Firenze'}]);
     if(p==="/api/clubs/public/verify")return Response.json({id:999,name:'Società di collaudo'});

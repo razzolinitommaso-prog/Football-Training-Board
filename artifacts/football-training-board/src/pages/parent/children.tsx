@@ -126,7 +126,7 @@ export default function ParentChildren() {
                   <Trophy className="size-5" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words font-semibold">{team.name}</span>
+                  <span className="block break-words font-semibold">{team.id>0?"Rosa giocatori":team.name}</span>
                   <span className="block text-sm text-muted-foreground">
                     {[description, joint ? "Rosa congiunta" : "", `${team.players.length} ${team.players.length === 1 ? "atleta" : "atleti"}`].filter(Boolean).join(" · ")}
                   </span>

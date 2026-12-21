@@ -48,13 +48,11 @@ const fs = require("node:fs"),
       "@": src,
     },
   });
-  const assets = path.join(src, "../dist/public/assets"),
-    css = fs.readFileSync(
-      path.join(
-        assets,
-        fs.readdirSync(assets).find((n) => n.endsWith(".css")),
-      ),
-    );
+  const assets = path.join(src, "../dist/public/assets");
+  const html = fs.readFileSync(path.join(assets,"../index.html"),"utf8");
+  const mainCss = [...html.matchAll(/href="(?:\/|\.\/)?assets\/([^"]+\.css)"/g)].map(match=>match[1]);
+  const cssFiles = fs.readdirSync(assets).filter(name=>name.endsWith(".css"));
+  const css = Buffer.concat([...new Set([...mainCss,...cssFiles])].map(name=>fs.readFileSync(path.join(assets,name))));
   // Exercise the actual attachment route, with a synthetic session and no DB.
   const apiRequire=createRequire(path.join(root,"artifacts/api-server/package.json"));
   const exportBundle=path.join(root,".tools/prelaunch/download-api.cjs");

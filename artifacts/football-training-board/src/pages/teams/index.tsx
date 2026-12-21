@@ -15,7 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, UsersRound, Trash2, ChevronRight, Users, UserCheck, FileDown, ShieldOff, Clock, PlusCircle, Pencil } from "lucide-react";
+import { Plus, Search, UsersRound, Trash2, Users, UserCheck, FileDown, ShieldOff, Clock, PlusCircle, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -963,11 +963,11 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
             const showAgeGroup = Boolean(team.ageGroup && normalizeTeamLabel(team.ageGroup) !== normalizeTeamLabel(underLabel));
 
             return (
-              <Card key={team.id} className="overflow-hidden group hover:shadow-lg transition-all border-border/50">
-                <CardContent className="p-0">
-                  <TeamPhoto teamId={team.id} name={displayName} compact/>
-                  <div className="p-6">
-                    <div className="flex justify-between items-start mb-4">
+              <Card key={team.id} className="flex flex-col overflow-hidden rounded-xl border-border/70 shadow-sm transition-shadow hover:shadow-md">
+                <CardContent className="flex h-full flex-col p-0">
+                  <TeamPhoto teamId={team.id} name={displayName} compact titleHref={`${sectionPlayersPath(team.clubSection)}?teamId=${team.id}`}/>
+                  <div className="p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3">
                         {canEditTeam && (
                           <Checkbox
@@ -982,9 +982,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                             aria-label={`Seleziona ${displayName}`}
                           />
                         )}
-                        <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-xl">
-                          {displayName.substring(0, 2).toUpperCase()}
-                        </div>
+                        {canEditTeam&&<span className="text-xs text-muted-foreground">Seleziona</span>}
                       </div>
                       <div className="flex gap-1">
                         {canEditTeam && (
@@ -1010,19 +1008,13 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                       </div>
                     </div>
 
-                    <Link href={`${sectionPlayersPath(team.clubSection)}?teamId=${team.id}`} className="block group/link">
-                      <h3 className="text-xl font-bold font-display group-hover/link:text-primary transition-colors flex items-center gap-2">
-                        {displayName}
-                        <ChevronRight className="w-4 h-4 opacity-0 -translate-x-2 group-hover/link:opacity-100 group-hover/link:translate-x-0 transition-all" />
-                      </h3>
-                    </Link>
                     {showAlias && (
                       <p className="mt-1 text-xs text-muted-foreground">
                         Alias parser: {aliasName}
                       </p>
                     )}
 
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       {team.clubSection && (
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
                           team.clubSection === "scuola_calcio"
@@ -1047,7 +1039,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                         </div>
                         <div className="space-y-1">
                           {coaches.map(s => (
-                            <div key={s.userId} className="flex items-center gap-2 text-sm">
+                            <div key={s.userId} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                               <span className="text-base leading-none">{STAFF_ROLE_ICONS[s.role] ?? "👤"}</span>
                               <span className="font-medium text-foreground">{s.name}</span>
                               <span className="text-xs text-muted-foreground">· {staffRoleLabel(s.role, t)}</span>
@@ -1059,7 +1051,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                   </div>
 
                   {(team as any).trainingSchedule?.length > 0 && (
-                    <div className="px-6 pb-5 pt-1 border-t mt-4">
+                    <div className="border-t px-4 py-4 sm:px-5">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2.5">
                         <Clock className="w-3.5 h-3.5" />
                         Giorni e orari di allenamento
@@ -1079,7 +1071,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                     </div>
                   )}
 
-                  <div className="bg-muted/30 px-6 py-4 border-t flex flex-wrap gap-3 justify-between items-center text-sm">
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t bg-muted/30 px-4 py-4 text-sm sm:px-5">
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <Users className="w-4 h-4" />
                       <span>{team.playerCount} {t.playerCount}</span>
