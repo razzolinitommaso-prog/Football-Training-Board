@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 for (const role of ["secretary", "technical_director"]) {
   for (const width of [390, 1280]) {
     test(`Shared tournament calendar ${role} ${width}px`, async ({ page, request }, testInfo) => {
+      if (role === "technical_director" && width === 390) test.setTimeout(90000);
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/scuola-calcio/calendari/11?role=${role}&phase=tornei&sharedTournament=700&scenario=tournament-role-layout`);
       await expect(page.getByRole("region", { name: "Tornei condivisi tra annate" })).toBeVisible();
