@@ -68,8 +68,8 @@ export function TournamentFieldMap({ layout, editor, highlighted }: { layout: To
             {[false, true].map(end => <div key={String(end)} className="absolute border border-white/90 bg-emerald-950/70" style={pitch.rotated
               ? { left: "40%", width: "20%", height: "5%", [end ? "bottom" : "top"]: 0 }
               : { top: "40%", height: "20%", width: "5%", [end ? "right" : "left"]: 0 }} />)}
-            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-emerald-950 px-1.5 text-[10px] font-semibold sm:text-xs">
-              {pitch.name.replace("Campo ", "")}{layout.mixedFields ? ` · ${layout.mixedFields[index].format === "custom" ? "libero" : layout.mixedFields[index].format + "v" + layout.mixedFields[index].format}` : ""}
+            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-emerald-950 px-1.5 text-[10px] font-semibold sm:text-xs">
+              {pitch.name.replace("Campo ", "")}
             </span>
           </Field>;
         })}

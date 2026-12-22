@@ -37,6 +37,7 @@ test("Individual pitch measurements from the automatic layout", async ({ page })
   await expect(editor.getByLabel("Lunghezza (m)", { exact: true })).toHaveValue("28");
   await expect(editor.getByLabel("Larghezza (m)", { exact: true })).toHaveValue("19");
   const next = await Promise.all([1, 2, 3, 4].map(geometry));
+  for (const number of [1,2,3,4]) await expect(field(number)).toHaveText(String(number));
   expect(next[0]).toEqual(previous[0]); expect(next[1]).toEqual(previous[1]); expect(next[3]).toEqual(previous[3]);
   expect(next[2].left).toBe(previous[2].left); expect(next[2].top).toBe(previous[2].top);
   expect(next[2].width).not.toBe(previous[2].width); expect(next[2].height).not.toBe(previous[2].height);
