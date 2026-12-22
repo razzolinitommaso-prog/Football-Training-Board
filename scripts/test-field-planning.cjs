@@ -37,7 +37,9 @@ module.exports = async ({pg,base,call}) => {
   assert.equal((await call(`/field-planning/activity?date=${date}&teamId=11&startTime=15:00`,{"x-role":"team_manager"})).data.plans.length,1);
   assert.equal((await call(`/field-planning/activity?date=${date}&matchId=501`,{"x-role":"parent","x-club":"2","x-child":"201"})).data.plans.length,0);
   assert.equal((await get(parent)).status,403);
-  assert.equal((await write("PUT","/field-planning",ds,plan)).status,409);
+  const conflict = await write("PUT","/field-planning",ds,plan);
+  assert.equal(conflict.status,409);
+  assert.equal(JSON.parse(conflict.data).actions[0].href,`/disposizione-campi?date=${date}#field-plan-${current.id}`);
   assert.equal((await write("PUT","/field-planning",ds,{...current,assignments:plan.assignments.map(a=>({...a,fieldNumbers:[1]}))})).status,400);
   assert.equal((await get({"x-role":"director","x-club":"2"})).data.plans.length,0);
   assert.equal((await write("DELETE",`/field-planning/${current.id}?revision=${current.revision}`,ds)).status,200);

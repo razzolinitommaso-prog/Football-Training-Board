@@ -11,7 +11,9 @@ import { buildTextPdfBlob, tournamentPdfLogo } from "@/lib/callup-pdf";
 import { downloadExport } from "@/lib/export-download";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useSearch } from "wouter";
+import { ActionableAlert, type AlertAction } from "@/components/ActionableAlert";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { withApi } from "@/lib/api-base";
 import { Button } from "@/components/ui/button";
@@ -54,7 +56,7 @@ async function request<T>(
       : {}),
   });
   const data = await r.json();
-  if (!r.ok) throw Error(data.error ?? "Operazione non riuscita");
+  if (!r.ok) throw Object.assign(Error(data.error ?? "Operazione non riuscita"), { data });
   return data;
 }
 const localInput = (date: string) => {
@@ -126,6 +128,8 @@ export default function SharedTournamentProgram({
   callupsPanel?: React.ReactNode;
 }) {
   const { club, user, role } = useAuth();
+  const search = useSearch();
+  const [,navigate] = useLocation();
   const tournamentSocietyChoice = useTournamentSocietyChoice();
   const { data: myClub, isLoading: clubLoading } = useGetMyClub();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -143,6 +147,9 @@ export default function SharedTournamentProgram({
   const [open, setOpen] = useState(false),
     [draft, setDraft] = useState<Entry[]>([]);
   const [planning, setPlanning] = useState<TournamentPlanning>(emptyPlanning);
+  const [paused,setPaused] = useState(false);
+  const resumeToken = `${id}-${teamId}`;
+  const resumeKey = `ftb:resume-tournament:${club?.id}:${user?.id}:${role}:${resumeToken}`;
   const [replacementSource, setReplacementSource] = useState("");
   const [replacementName, setReplacementName] = useState("");
   const [replacementError, setReplacementError] = useState("");
@@ -217,6 +224,7 @@ export default function SharedTournamentProgram({
     } finally { setExporting(false); }
   }
   const save = useMutation({
+    meta: { inlineActionableError: true },
     mutationFn: () =>
       request(`/api/shared-tournaments/${id}/program`, "PUT", {
         teamId,
@@ -268,9 +276,16 @@ export default function SharedTournamentProgram({
       setOpen(true);
     },
   });
-  const outsideDates = draft.filter(entry => { const date = new Date(entry.date); if (!Number.isFinite(date.getTime())) return true;
-    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(date); return day < startDate || day > (endDate ?? startDate); }).length;
-  const missingPhase = phases.length ? draft.filter(entry => !phases.some(phase => phase.id === entry.tournamentPhaseId)).length : 0;
+  const outsideDateEntries = draft.filter(entry => { const date = new Date(entry.date); if (!Number.isFinite(date.getTime())) return true;
+    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(date); return day < startDate || day > (endDate ?? startDate); });
+  const missingPhaseEntries = phases.length ? draft.filter(entry => !phases.some(phase => phase.id === entry.tournamentPhaseId)) : [];
+  const outsideDates = outsideDateEntries.length, missingPhase = missingPhaseEntries.length;
+  function focusProgramField(id: string) {
+    const control = document.getElementById(id);
+    if (!control) return;
+    const details = control.closest("details"); if (details) details.open = true;
+    control.scrollIntoView({block:"center",behavior:"smooth"}); control.focus({preventScroll:true});
+  }
   const change = (index: number, patch: Partial<Entry>) =>
     setDraft((old) =>
       old.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)),
@@ -286,9 +301,38 @@ export default function SharedTournamentProgram({
     setEditFields(fields);
     setOpen(true);
   }
+  function resumeProgram() { setPaused(false); save.reset(); setOpen(true); }
+  function openErrorAction(action: AlertAction) {
+    if (!action.href) return;
+    if (action.kind === "tournament-results" && resultsPanel) {
+      setOpen(false); setPaused(true); setView("results"); return;
+    }
+    const params = new URLSearchParams(action.href.split("?")[1] ?? "");
+    params.set("resumeTournament",resumeToken);
+    try { sessionStorage.setItem(resumeKey,JSON.stringify({draft,planning,revision,importNotice})); } catch { /* same-page state remains available */ }
+    setOpen(false); setPaused(true);
+    navigate(`${basePath}?${params}`);
+  }
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (params.get("tournamentView") === "results" && resultsPanel) setView("results");
+    if (params.get("resumeTournament") !== resumeToken || params.has("openMatchId") || !query.data) return;
+    try {
+      const saved = sessionStorage.getItem(resumeKey);
+      if (saved) {
+        const snapshot = JSON.parse(saved) as {draft:Entry[];planning:TournamentPlanning;revision:number;importNotice:string};
+        setDraft(snapshot.draft);setPlanning(snapshot.planning);setRevision(snapshot.revision);setImportNotice(snapshot.importNotice);
+        sessionStorage.removeItem(resumeKey);
+      }
+      if (saved || paused) resumeProgram();
+    } catch { if (paused) resumeProgram(); }
+    params.delete("resumeTournament");
+    navigate(`${basePath}?${params}`,{replace:true});
+  },[search,query.data,resumeKey]);
   return (
     <div className="space-y-3">
       {tournamentSocietyChoice.dialog}
+      {paused && !open && <Button type="button" variant="outline" onClick={resumeProgram}>Torna alla modifica del programma</Button>}
       <nav className="flex flex-wrap gap-2" aria-label="Sezioni del torneo">
         {([ ["program", "Programma"], ["fields", "Lavagna campi"], ["callups","Convocazioni"], ["results","Risultati"], ["information", "Info e documenti"] ] as const).filter(([key])=>key!=="callups"||callupsPanel).filter(([key])=>key!=="results"||resultsPanel).map(([key, label]) => (
           <Button key={key} type="button" size="sm" aria-pressed={view === key} variant={view === key ? "default" : "outline"} onClick={() => setView(key)}>{label}</Button>
@@ -384,8 +428,8 @@ export default function SharedTournamentProgram({
           </DialogHeader>
           {importNotice && <p role="status" className="rounded-lg border bg-muted/20 p-3 text-sm">{importNotice}</p>}
           <p className="text-sm font-medium">{draft.length} gare nel programma · {draft.filter(entry => entry.ownSide !== "none").length} gare dell’annata</p>
-          {outsideDates > 0 && <p role="alert" className="text-sm text-destructive">{outsideDates} gare fuori dalle date del torneo. Verifica le date delle gare o aggiorna i dati comuni del torneo, includendo gennaio se previsto.</p>}
-          {missingPhase > 0 && <p role="alert" className="text-sm text-amber-700">Scegli la fase del torneo per {missingPhase} gare prima di salvare.</p>}
+          {outsideDates > 0 && <div role="alert" className="space-y-1 text-sm text-destructive"><p>{outsideDates} gare fuori dalle date del torneo. Verifica le date delle gare o aggiorna i dati comuni del torneo.</p><Button type="button" size="sm" variant="outline" onClick={()=>focusProgramField(`program-date-${outsideDateEntries[0].id}`)}>Correggi data della gara</Button></div>}
+          {missingPhase > 0 && <div role="alert" className="space-y-1 text-sm text-amber-700"><p>Scegli la fase del torneo per {missingPhase} gare prima di salvare.</p><Button type="button" size="sm" variant="outline" onClick={()=>focusProgramField(`program-tournament-phase-${missingPhaseEntries[0].id}`)}>Scegli fase della gara</Button></div>}
           {importProgram.isError && <p role="alert" className="text-sm text-destructive">{importProgram.error.message}</p>}
           <form
             className="space-y-4"
@@ -482,6 +526,7 @@ export default function SharedTournamentProgram({
                     <Label>Fase del torneo</Label>
                     <ScrollableSelect
                       className="w-full"
+                      id={`program-tournament-phase-${entry.id}`}
                       aria-label={"Fase del torneo gara " + (i + 1)}
                       value={entry.tournamentPhaseId ?? "__choose__"}
                       onValueChange={(value) =>
@@ -570,11 +615,7 @@ export default function SharedTournamentProgram({
             >
               + Aggiungi gara o finale
             </Button>
-            {save.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                {save.error.message}
-              </p>
-            )}
+            {save.isError && <ActionableAlert error={save.error} onAction={openErrorAction}/>}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"

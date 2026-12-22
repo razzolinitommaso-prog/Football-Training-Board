@@ -156,8 +156,9 @@ router.put("/field-planning", async (req, res) => {
     const { rows } = await client.query<FieldSpacePlan>(planSelect, [req.session.clubId, plan.date]);
     const previous = rows.find(p => p.id === plan.id);
     if (plan.id && (!previous || previous.revision !== plan.revision)) { await client.query("ROLLBACK"); res.status(409).json({ error: "Disposizione aggiornata. Ricarica la pagina." }); return; }
-    if (rows.some(p => p.id !== plan.id && overlap(plan.startTime, plan.endTime, p.startTime, p.endTime) && (facilityKey(p.facility) === facilityKey(plan.facility) || p.assignments.some(a => plan.assignments.some(b => a.activityKey === b.activityKey))))) {
-      await client.query("ROLLBACK"); res.status(409).json({ error: "Esiste già una disposizione sovrapposta per questo impianto o attività" }); return;
+    const conflictingPlans = rows.filter(p => p.id !== plan.id && overlap(plan.startTime, plan.endTime, p.startTime, p.endTime) && (facilityKey(p.facility) === facilityKey(plan.facility) || p.assignments.some(a => plan.assignments.some(b => a.activityKey === b.activityKey))));
+    if (conflictingPlans.length) {
+      await client.query("ROLLBACK"); res.status(409).json({ error: "Esiste già una disposizione sovrapposta per questo impianto o attività", actions: conflictingPlans.map(p => ({label:"Apri disposizione sovrapposta",detail:`${p.facility} · ${p.startTime}–${p.endTime}`,href:`/disposizione-campi?date=${plan.date}#field-plan-${p.id}`})) }); return;
     }
     const values = [req.session.clubId, plan.date, plan.facility, plan.startTime, plan.endTime, JSON.stringify(plan.layout), JSON.stringify(plan.assignments), req.session.userId];
     if (plan.id) await client.query(`UPDATE field_space_plans SET facility=$3,start_time=$4,end_time=$5,layout=$6::jsonb,assignments=$7::jsonb,updated_by=$8,revision=revision+1,updated_at=now() WHERE club_id=$1 AND plan_date=$2 AND id=$9`, [...values, plan.id]);

@@ -1,6 +1,23 @@
 import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
+test("Tournament blocking notice opens match and restores draft", async ({page}) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({width:390,height:900});
+  await page.goto("/scuola-calcio/calendari/11?role=technical_director&phase=tornei&sharedTournament=700&scenario=tournament-role-layout&actionable=1");
+  await page.getByRole("button",{name:"Compila programma manualmente"}).click();
+  const editor=page.getByRole("dialog",{name:/Programma/});
+  await editor.getByLabel("Squadre invitate").fill("Bozza da conservare");
+  await editor.getByRole("button",{name:"Salva programma dell’annata"}).click();
+  await expect(editor.getByRole("alert")).toContainText("BARBERINO CALCIO 1927");
+  await editor.getByRole("button",{name:"Apri scheda partita"}).click();
+  await expect(page).toHaveURL(/openMatchId=901/);
+  await expect(editor).toBeHidden();
+  await page.getByRole("button",{name:/Torna al calendario/}).click();
+  await expect(editor).toBeVisible();
+  await expect(editor.getByLabel("Squadre invitate")).toHaveValue("Bozza da conservare");
+});
+
 test("Individual pitch measurements from the automatic layout", async ({ page }) => {
   test.setTimeout(90000);
   await page.setViewportSize({ width: 390, height: 900 });

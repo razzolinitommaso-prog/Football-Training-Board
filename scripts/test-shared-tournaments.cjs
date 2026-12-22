@@ -362,6 +362,13 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
       409,
       "Cannot remove prepared match",
     );
+    const actionable = await call(`/shared-tournaments/${id}/program`, "PUT", { teamId: 11, program: [] }, {"x-role":"technical_director"});
+    assert.equal(actionable.status,409);
+    assert.equal(actionable.data.actions[0].matchId,fixtureId);
+    assert.match(actionable.data.actions[0].href,new RegExp(`openMatchId=${fixtureId}`));
+    assert.match(actionable.data.actions[0].detail,/convocazioni.*schieramenti/);
+    const officeBlocked = await call(`/shared-tournaments/${id}/program`, "PUT", { teamId: 11, program: [] }, {"x-role":"secretary"});
+    assert.equal(officeBlocked.status,409);assert.equal(officeBlocked.data.actions[0].href,undefined);
     assert.equal(
       (
         await call(`/shared-tournaments/${id}/program`, "PUT", {

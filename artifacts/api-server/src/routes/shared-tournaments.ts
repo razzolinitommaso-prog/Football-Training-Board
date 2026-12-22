@@ -823,6 +823,7 @@ router.put(
       const activeIds = new Set(
         b.program.filter((e) => e.ownSide !== "none").map((e) => e.id),
       );
+      const blockingGames: { detail: string; label: string; href?: string; kind: string; matchId: number }[] = [];
       for (const match of existing) {
         const entry = b.program.find(
           (e) => e.id === (match.entry_id ?? `match-${match.id}`),
@@ -846,15 +847,20 @@ router.put(
             match.pre_match_notes ||
             match.post_match_notes
           ) {
-            await client.query("ROLLBACK");
-            res.status(409).json({
-              error:
-                "Una gara modificata o rimossa contiene convocazioni, schieramenti o resoconti: gestiscila prima dalla sua scheda partita",
-            });
-            return;
+            const reasons = [related.rowCount ? "convocazioni" : "", match.match_plan ? "schieramenti / piano gara" : "", match.result ? "risultato" : "", match.pre_match_notes ? "note pre-gara" : "", match.post_match_notes ? "note post-gara" : ""].filter(Boolean);
+            const section = match.result || match.post_match_notes ? "resoconto" : match.match_plan ? "schieramenti" : related.rowCount ? "convocati" : "gara";
+            const allowed = ["admin", "director", "sporting_director", "technical_director"].includes(normalizeSessionRole(req.session.role));
+            blockingGames.push({ kind: "match", matchId: match.id, label: "Apri scheda partita", detail: `${match.opponent} · ${new Date(match.date).toLocaleString("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" })} · ${reasons.join(", ")}`, ...(allowed ? { href: `/calendari/${b.teamId}?phase=tornei&sharedTournament=${id}&openMatchId=${match.id}&matchView=${section}` } : {}) });
           }
         }
-        if (!entry || !activeIds.has(entry.id)) {
+      }
+      if (blockingGames.length) {
+        await client.query("ROLLBACK");
+        res.status(409).json({ error: "Una o più gare modificate o rimosse contengono dati già registrati. Verifica le schede interessate prima di salvare.", actions: blockingGames });
+        return;
+      }
+      for (const match of existing) {
+        if (!activeIds.has(match.entry_id ?? `match-${match.id}`)) {
           await client.query("DELETE FROM matches WHERE id=$1 AND club_id=$2", [
             match.id,
             req.session.clubId,
@@ -919,14 +925,14 @@ router.put(
         "SELECT id,scores,program FROM tournament_states WHERE club_id=$1 AND team_id=$2 AND normalized_competition=$3 FOR UPDATE",
         [req.session.clubId, b.teamId, norm],
       );
-      const changedScoredFixture = (state?.program ?? []).some((previous: { id: string; homeTeam: string; awayTeam: string }) => {
+      const changedScoredFixtures = (state?.program ?? []).filter((previous: { id: string; homeTeam: string; awayTeam: string }) => {
         const score = state?.scores?.[previous.id];
         const next = b.program.find(entry => entry.id === previous.id);
         return score && (score.homeScore != null || score.awayScore != null) && (!next || next.homeTeam !== previous.homeTeam || next.awayTeam !== previous.awayTeam);
       });
-      if (changedScoredFixture) {
+      if (changedScoredFixtures.length) {
         await client.query("ROLLBACK");
-        res.status(409).json({ error: "Una delle gare ha già un risultato registrato. Verifica prima il risultato nella sezione Risultati." });
+        res.status(409).json({ error: "Una o più gare hanno già un risultato registrato. Verifica prima i risultati.", actions: changedScoredFixtures.map((entry: { id: string; homeTeam: string; awayTeam: string }) => ({ kind: "tournament-results", label: "Apri risultati", detail: `${entry.homeTeam} – ${entry.awayTeam}`, href: `/calendari/${b.teamId}?phase=tornei&sharedTournament=${id}&tournamentView=results` })) });
         return;
       }
       const scores = Object.fromEntries(

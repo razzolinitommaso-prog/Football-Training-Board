@@ -1,5 +1,7 @@
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AlertActions, errorActions } from "@/components/ActionableAlert";
+import { toast } from "@/hooks/use-toast";
 import { Router as WouterRouter } from "wouter";
 import App from "./App";
 import { AuthProvider } from "@/hooks/use-auth";
@@ -13,7 +15,11 @@ import "./index.css";
 import { ThemeProvider } from "next-themes";
 import { TechnicalScopeProvider } from "@/components/technical-scope";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({ mutationCache: new MutationCache({ onError: (error, _variables, _context, mutation) => {
+  const actions = errorActions(error);
+  if (!actions.length || mutation.meta?.inlineActionableError) return;
+  setTimeout(() => toast({ title: error instanceof Error ? error.message : "Operazione non riuscita", description: <AlertActions actions={actions} />, variant: "destructive" }),0);
+} }) });
 
 if (typeof window !== "undefined") {
   const originalFetch = window.fetch.bind(window);

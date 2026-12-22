@@ -160,7 +160,7 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
         <p className="text-sm text-muted-foreground">Trascina un campo sulla lavagna oppure imposta le sue coordinate in metri.</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <label className="space-y-1 text-sm font-medium">Campo da modificare
-            <select className="block h-10 w-full rounded-md border bg-background px-2" value={fieldNumber} onChange={event => setSelected(Number(event.target.value))}>
+            <select aria-label="Campo da modificare" className="block h-10 w-full rounded-md border bg-background px-2" value={fieldNumber} onChange={event => setSelected(Number(event.target.value))}>
               {pitches.map((item, index) => <option key={item.name} value={index + 1}>{item.name}</option>)}
             </select>
           </label>
@@ -197,7 +197,7 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
           {!mixed && layout.placements?.length ? <Button type="button" variant="outline" onClick={() => onChange({ ...layout, placements: undefined })}>Ripristina disposizione automatica</Button> : null}
         </div>
       </div>}
-      {invalid.size > 0 && <p role="alert" className="text-sm text-destructive">Controlla margini e distanze per {Array.from(invalid).sort((a, b) => a - b).map(number => `Campo ${number}`).join(", ")}.</p>}
+      {invalid.size > 0 && <div role="alert" className="space-y-2 text-sm text-destructive"><p>Controlla margini e distanze per {Array.from(invalid).sort((a, b) => a - b).map(number => `Campo ${number}`).join(", ")}.</p><div className="flex flex-wrap gap-2">{Array.from(invalid).sort((a,b)=>a-b).map(number=><Button key={number} type="button" size="sm" variant="outline" onClick={()=>{setSelected(number);document.querySelector<HTMLSelectElement>("#tournament-field-editor select[aria-label='Campo da modificare']")?.focus();}}>Correggi Campo {number}</Button>)}</div></div>}
       <Button type="button" variant="outline" onClick={() => onChange(null)}>Rimuovi lavagna</Button>
     </details>
   );

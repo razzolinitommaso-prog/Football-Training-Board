@@ -6,13 +6,14 @@ import { withApi } from "@/lib/api-base";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import TournamentFieldBoard, { TournamentFieldMap } from "@/pages/calendari/TournamentFieldBoard";
+import { ActionableAlert } from "@/components/ActionableAlert";
 
 type Day = { activities: FieldSpaceActivity[]; plans: FieldSpacePlan[] };
 type Draft = Omit<FieldSpacePlan, "layout"> & { layout: TournamentFieldLayout | null };
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(withApi(`/api${path}`), { method, credentials: "include", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(data.error ?? "Operazione non riuscita. Riprova.");
+  if (!response.ok) throw Object.assign(Error(data.error ?? "Operazione non riuscita. Riprova."), { data });
   return data;
 }
 const sections: Record<string,string> = { scuola_calcio: "Scuola Calcio", settore_giovanile: "Settore Giovanile", prima_squadra: "Prima Squadra" };
@@ -29,7 +30,7 @@ export default function FieldPlanning() {
   const key = ["field-planning", club?.id, user?.id, role, date];
   const query = useQuery({ queryKey: key, queryFn: () => request<Day>(`/field-planning?date=${date}`), enabled: !!club && !!date });
   const refresh = () => { setDraft(null); setError(""); client.invalidateQueries({ queryKey: key }); client.invalidateQueries({ queryKey:["field-activity"] }); };
-  const save = useMutation({ mutationFn: (plan: FieldSpacePlan) => request("/field-planning", "PUT", plan), onSuccess: refresh, onError: (e: Error) => setError(e.message) });
+  const save = useMutation({ meta:{inlineActionableError:true}, mutationFn: (plan: FieldSpacePlan) => request("/field-planning", "PUT", plan), onSuccess: refresh, onError: (e: Error) => setError(e.message) });
   const remove = useMutation({ mutationFn: (plan: FieldSpacePlan) => request(`/field-planning/${plan.id}?revision=${plan.revision}`, "DELETE"), onSuccess: refresh, onError: (e: Error) => setError(e.message) });
   const events = query.data?.activities ?? [];
   const planEvents = draft ? events.filter(event => event.startTime < draft.endTime && (!event.endTime || event.endTime > draft.startTime) && (event.endTime || event.startTime >= draft.startTime)) : [];
@@ -50,7 +51,7 @@ export default function FieldPlanning() {
     </div>
     {query.isLoading && <p role="status">Caricamento attività…</p>}
     {query.isError && <p role="alert" className="text-destructive">{query.error.message}</p>}
-    {error && <p role="alert" className="text-destructive">{error}</p>}
+    {error && (save.error?.message===error ? <ActionableAlert error={save.error} onAction={action=>{const target=action.href?.split("#")[1];if(!target)return;const scroll=()=>document.getElementById(target)?.scrollIntoView({block:"center",behavior:"smooth"});if(document.getElementById(target))scroll();else void query.refetch().then(()=>requestAnimationFrame(scroll));}}/> : <p role="alert" className="text-destructive">{error}</p>)}
     {draft && <section className="space-y-4 rounded-xl border bg-card p-3 sm:p-5">
       <h2 className="text-lg font-semibold">{draft.id ? "Modifica disposizione" : "Nuova disposizione"}</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -70,7 +71,7 @@ export default function FieldPlanning() {
       <div className="flex flex-wrap gap-2"><Button disabled={save.isPending} onClick={() => {const parsed = FieldSpacePlanSchema.safeParse(draft); if (!parsed.success || !draft.layout || !pitches.length || misplacedTournamentPitches(draft.layout).size) { setError("Controlla impianto, orari e disposizione dei campi."); return; } save.mutate(parsed.data);}}>Salva disposizione</Button><Button variant="outline" onClick={() => setDraft(null)}>Annulla</Button></div>
     </section>}
     <section className="space-y-3"><h2 className="text-lg font-semibold">Disposizioni della giornata</h2>
-      {query.data?.plans.map(plan => <article key={plan.id} className="space-y-3 rounded-xl border bg-card p-3 sm:p-5">
+      {query.data?.plans.map(plan => <article key={plan.id} id={`field-plan-${plan.id}`} className="space-y-3 rounded-xl border bg-card p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">{plan.facility}</h3><p className="text-sm text-muted-foreground">{plan.startTime}–{plan.endTime}</p></div>{manage && <div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => { setDraft(plan); setError(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Modifica</Button><Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => { if (window.confirm("Annullare questa disposizione?")) remove.mutate(plan); }}>Annulla disposizione</Button></div>}</div>
         <TournamentFieldMap layout={plan.layout} />
         {plan.assignments.map(assignment => <div key={assignment.activityKey} className="flex flex-wrap justify-between gap-2 border-t pt-2 text-sm"><span>{events.find(event => event.key === assignment.activityKey)?.title ?? "Attività modificata o annullata"}</span><div className="text-right"><strong>{assignment.fieldNumbers.map(number => `Campo ${number}`).join(", ")}</strong>{(assignment.lockerRoom || events.find(event => event.key===assignment.activityKey)?.lockerRoom) && <p className="text-muted-foreground">Spogliatoio {assignment.lockerRoom || events.find(event=>event.key===assignment.activityKey)?.lockerRoom}</p>}</div></div>)}

@@ -240,6 +240,7 @@ export async function mockResponse(
   }]);
   if (scenario === "tournament-role-layout" && p === "/api/shared-tournaments/700/program") {
     if (init?.method === "PUT") {
+      if (pageParams.has("actionable")) return Response.json({ error: "Una o più gare contengono dati già registrati.", actions: [{kind:"match",matchId:901,label:"Apri scheda partita",detail:"BARBERINO CALCIO 1927 · convocazioni",href:"/calendari/11?phase=tornei&sharedTournament=700&openMatchId=901&matchView=gara"}] }, {status:409});
       const { program, planning } = JSON.parse(String(init.body));
       tournamentProgramme = { program, planning, revision: tournamentProgramme.revision + 1 };
       return Response.json({ ok: true });
