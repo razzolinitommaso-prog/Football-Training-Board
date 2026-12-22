@@ -1,6 +1,40 @@
 import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
+test("Individual pitch measurements from the automatic layout", async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/scuola-calcio/calendari/11?role=technical_director&phase=tornei&sharedTournament=700&scenario=tournament-role-layout");
+  await page.getByRole("button", { name: "Compila programma manualmente" }).click();
+  const editor = page.getByRole("dialog", { name: /Programma/ });
+  await editor.getByRole("button", { name: "Configura lavagna campi" }).click();
+  await editor.getByLabel("Campi da usare", { exact: false }).fill("4");
+  const field = (number: number) => editor.getByRole("button", { name: `Seleziona Campo ${number}`, exact: true });
+  const geometry = (number: number) => field(number).evaluate(element => { const { left, top, width, height } = (element as HTMLElement).style; return { left, top, width, height }; });
+  const previous = await Promise.all([1, 2, 3, 4].map(geometry));
+  await editor.getByLabel("Campo da modificare").selectOption("3");
+  await editor.getByLabel("Lunghezza (m)", { exact: true }).fill("28");
+  await editor.getByLabel("Lunghezza (m)", { exact: true }).press("Enter");
+  await editor.getByLabel("Larghezza (m)", { exact: true }).fill("19");
+  await editor.getByLabel("Larghezza (m)", { exact: true }).press("Tab");
+  await expect(editor.getByLabel("Lunghezza (m)", { exact: true })).toHaveValue("28");
+  await expect(editor.getByLabel("Larghezza (m)", { exact: true })).toHaveValue("19");
+  const next = await Promise.all([1, 2, 3, 4].map(geometry));
+  expect(next[0]).toEqual(previous[0]); expect(next[1]).toEqual(previous[1]); expect(next[3]).toEqual(previous[3]);
+  expect(next[2].left).toBe(previous[2].left); expect(next[2].top).toBe(previous[2].top);
+  expect(next[2].width).not.toBe(previous[2].width); expect(next[2].height).not.toBe(previous[2].height);
+  await editor.getByLabel("Campo da modificare").selectOption("1");
+  await expect(editor.getByLabel("Lunghezza (m)", { exact: true })).toHaveValue("30");
+  await expect(editor.getByLabel("Larghezza (m)", { exact: true })).toHaveValue("20");
+  await editor.getByRole("button", { name: "Salva programma dell’annata" }).click();
+  await expect(editor).toBeHidden();
+  await page.getByRole("button", { name: "Lavagna campi", exact: true }).click();
+  await page.getByRole("button", { name: "Modifica lavagna e numero campi" }).click();
+  await editor.getByLabel("Campo da modificare").selectOption("3");
+  await expect(editor.getByLabel("Lunghezza (m)", { exact: true })).toHaveValue("28");
+  await expect(editor.getByLabel("Larghezza (m)", { exact: true })).toHaveValue("19");
+});
+
 for (const role of ["secretary", "technical_director"]) {
   for (const width of [390, 1280]) {
     test(`Shared tournament calendar ${role} ${width}px`, async ({ page, request }, testInfo) => {

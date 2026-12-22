@@ -92,9 +92,10 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
   const fieldNumber = Math.min(selected, pitches.length);
   const pitch = pitches[fieldNumber - 1];
   const mixed = layout.mixedFields;
-  const currentField = mixed?.[fieldNumber - 1];
+  const currentField = mixed?.[fieldNumber - 1] ?? layout;
   const changeField = (number: number, patch: Partial<MixedField>) => {
-    if (mixed) onChange({ ...layout, mixedFields: mixed.map((field, index) => index === number - 1 ? { ...field, ...patch } : field) });
+    const fields = mixed ?? toMixedFields(layout);
+    onChange({ ...layout, mixedFields: fields.map((field, index) => index === number - 1 ? { ...field, ...patch } : field) });
   };
   const invalid = misplacedTournamentPitches(layout, pitches);
   const updatePitch = (number: number, x: number, y: number, rotated: boolean) => {
@@ -180,11 +181,15 @@ export default function TournamentFieldBoard({ layout, onChange }: { layout: Tou
               }} />
           </label>
         </div>
-        {currentField && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <p className="text-sm font-medium">Misure di {pitch.name}</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <label className="space-y-1 text-sm">Formato del campo<select className="block h-10 w-full rounded-md border bg-background px-2" value={currentField.format} onChange={event => { const format = event.target.value as MixedField["format"]; const preset = tournamentFieldSizes[format]; changeField(fieldNumber, { format, fieldLength: format === "custom" ? currentField.fieldLength : preset.minLength, fieldWidth: format === "custom" ? currentField.fieldWidth : preset.minWidth }); }}>{formatOptions.map(format => <option key={format} value={format}>{formatLabel(format)}</option>)}</select></label>
-          <label className="space-y-1 text-sm">Lunghezza (m)<Input type="number" min={1} max={150} value={currentField.fieldLength || ""} onChange={event => changeField(fieldNumber, { fieldLength: Number(event.target.value) })} /></label>
-          <label className="space-y-1 text-sm">Larghezza (m)<Input type="number" min={1} max={150} value={currentField.fieldWidth || ""} onChange={event => changeField(fieldNumber, { fieldWidth: Number(event.target.value) })} /></label>
-        </div>}
+          {([ ["fieldLength", "Lunghezza (m)"], ["fieldWidth", "Larghezza (m)"] ] as const).map(([key,label]) => <label key={key} className="min-w-0 space-y-1 text-sm">{label}<Input key={`${fieldNumber}-${key}-${currentField[key]}`} type="number" min={1} max={150} step="any" defaultValue={currentField[key]} onFocus={event => event.currentTarget.select()} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} onBlur={event => {
+            const value = event.currentTarget.valueAsNumber;
+            event.currentTarget.value = String(currentField[key]);
+            if (Number.isFinite(value) && value >= 1 && value <= 150 && value !== currentField[key]) changeField(fieldNumber, { [key]: value });
+          }}/></label>)}
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={() => updatePitch(fieldNumber,
             pitch.x + (pitch.width - pitch.height) / 2, pitch.y + (pitch.height - pitch.width) / 2, !pitch.rotated)}>Ruota di 90°</Button>
