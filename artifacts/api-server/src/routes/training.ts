@@ -1059,6 +1059,11 @@ router.get("/dashboard/stats", requireAuth, async (req, res): Promise<void> => {
     .from(clubMembershipsTable)
     .where(eq(clubMembershipsTable.clubId, clubId));
 
+  if (role === "admin") {
+    res.json(GetDashboardStatsResponse.parse({ totalTeams: teamsCount?.count ?? 0, totalPlayers: playersCount?.count ?? 0, totalMembers: membersCount?.count ?? 0, upcomingTrainingSessions: 0, recentTrainingSessions: [] }));
+    return;
+  }
+
   const trainingBase = effectiveTeamIds !== undefined
     ? effectiveTeamIds.length > 0
       ? and(eq(trainingSessionsTable.clubId, clubId), inArray(trainingSessionsTable.teamId, effectiveTeamIds))

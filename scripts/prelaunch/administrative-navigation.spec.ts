@@ -11,3 +11,10 @@ test("Amministrazione e contabilità hides technical navigation", async ({ page 
   await expect(page.getByText("Sedute in calendario", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Preparazione delle sedute", { exact: true })).toHaveCount(0);
 });
+
+test("Amministrazione e contabilità cannot open technical routes directly", async ({ page }) => {
+  for (const route of ["/training", "/training/convocazioni", "/attendance", "/exercises", "/campionati", "/scuola-calcio/training", "/settore-giovanile/campionati", "/prima-squadra/calendari/1", "/programmazione-gare", "/tactical-board"]) {
+    await page.goto(`${route}?role=admin`);
+    await expect(page.getByRole("heading", { name: "Accesso non disponibile" })).toBeVisible();
+  }
+});

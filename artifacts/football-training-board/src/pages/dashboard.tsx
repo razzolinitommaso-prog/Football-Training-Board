@@ -522,9 +522,9 @@ export default function Dashboard({ sectionOverride }: DashboardProps = {}) {
   const dashboardSectionsKey = dashboardSections.join("|");
   const dashboardMembersAreClubWide = dashboardIsClubWide;
   const canPrepareFromDashboardCalendar = nr === "coach" || nr === "fitness_coach" || nr === "athletic_director" || nr === "technical_director";
-  const canEditTrainingCalendar = ["admin", "presidente", "director", "technical_director"].includes(nr);
+  const canEditTrainingCalendar = ["presidente", "director", "technical_director"].includes(nr);
   const canSuspendTraining = canEditTrainingCalendar || nr === "secretary" || nr === "sporting_director";
-  const canEditDashboardCalendar = nr === "secretary" || nr === "sporting_director" || nr === "admin" || nr === "director" || nr === "presidente";
+  const canEditDashboardCalendar = nr === "secretary" || nr === "sporting_director" || nr === "director" || nr === "presidente";
 
   const { data: stats, isLoading } = useGetDashboardStats({
     query: {
@@ -801,7 +801,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
     queryKey: ["/api/training-sessions", clubIdNum, user?.id, nr, "dashboard-preparation"],
     queryFn: () =>
       fetchJsonOrThrow<DashboardTrainingSession[]>("/api/training-sessions?includePreparation=1"),
-    enabled: Boolean(user),
+    enabled: Boolean(user) && nr !== "admin",
   });
 
   const { data: dashboardMatchesData = [], isPending: matchesPending, isError: matchesError } = useQuery<DashboardMatch[]>({
@@ -2824,7 +2824,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
             />}
           </>
         )}
-        <OverviewCard
+        {nr !== "admin" && <><OverviewCard
           title="Tornei"
           value={overviewMetric(dashboardMatchSummary.tornei, matchDataState)}
           description="tornei registrati"
@@ -2839,7 +2839,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
           icon={Handshake}
           tone="sky"
           onClick={() => openDashboardPhaseCalendar("amichevoli", "Amichevoli")}
-        />
+        /></>}
       </UnifiedOverview>
       {canViewUnavailablePlayersAlert(nr) && <AvailabilityCard players={unavailablePlayers} path={dashboardPlayersPath} role={nr} error={!!unavailableAlertError} retry={()=>void retryUnavailableAlert()} reason={value=>reasonLabel(value,t)} />}
 
@@ -3399,7 +3399,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                               {date ? `${format(date, "d MMM", { locale: itLocale })} · ${matchTimeLabel(date)}` : "Orario da completare"}
                             </p>
                           </div>
-                          {match.teamId ? (
+                          {match.teamId && nr !== "admin" ? (
                             <Button
                               type="button"
                               size="sm"
@@ -3893,8 +3893,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
 
 
       {/* ── Calendari Partite (stessa vista per segreteria, DT, presidenza, DG, admin) ── */}
-      {(nr === "admin" ||
-        nr === "director" ||
+      {(nr === "director" ||
         nr === "secretary" ||
         nr === "sporting_director" ||
         nr === "presidente" ||

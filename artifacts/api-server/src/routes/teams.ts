@@ -295,6 +295,10 @@ router.post("/teams", requireAuth, async (req, res): Promise<void> => {
   }
 
   const teamData = teamPayloadForSession(parsed.data, req);
+  if (req.session.role === "admin" && ["trainingSchedule", "seasonTrainingStartDate", "officialTrainingEndDate"].some(key => Object.prototype.hasOwnProperty.call(teamData, key))) {
+    res.status(403).json({ error: "Modifica programma allenamenti riservata ai profili autorizzati" });
+    return;
+  }
 
   if((teamData.trainingSchedule as any[])?.some(slot=>slot.validFrom||slot.validUntil||slot.jointTeamId)){res.status(400).json({error:"I programmi congiunti si configurano dopo la creazione della squadra"});return;}
   const [team] = await db.transaction(async tx=>{
@@ -412,6 +416,10 @@ router.patch("/teams/:id", requireAuth, async (req, res): Promise<void> => {
   }
 
   const teamData = teamPayloadForSession(parsed.data, req);
+  if (req.session.role === "admin" && ["trainingSchedule", "seasonTrainingStartDate", "officialTrainingEndDate"].some(key => Object.prototype.hasOwnProperty.call(teamData, key))) {
+    res.status(403).json({ error: "Modifica programma allenamenti riservata ai profili autorizzati" });
+    return;
+  }
   if (!canManageTeams(req) && !(canEditTeamSchedule(req) && isScheduleOnlyUpdate(teamData))) {
     res.status(403).json({ error: "Non autorizzato a modificare squadre" });
     return;

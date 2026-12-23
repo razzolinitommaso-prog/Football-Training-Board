@@ -4,6 +4,7 @@ import playerEventRequestsRouter from "./player-event-requests";
 import warehouseFinanceRouter from "./warehouse-finance";
 import exportDownloadsRouter from "./export-downloads";
 import { enforceSocietyAccess } from "../lib/society-access";
+import { restrictAdministrativeTechnicalApi } from "../lib/administrative-technical-access";
 import societyManagementRouter from "./society-management";
 import playerFinanceRouter from "./player-finance";
 import parentTournamentsRouter from "./parent-tournaments";
@@ -51,6 +52,7 @@ import { refreshClubPaymentAvailability } from "../lib/payment-availability";
 
 const router: IRouter = Router();
 router.use(enforceSocietyAccess);
+router.use(restrictAdministrativeTechnicalApi);
 router.use(societyManagementRouter);
 router.use(webPushRouter);
 router.use(availabilityWorkflowRouter);

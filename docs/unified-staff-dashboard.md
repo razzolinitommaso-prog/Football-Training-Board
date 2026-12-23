@@ -63,3 +63,5 @@ nell’ambito selezionato. Il filtro Pagamenti scaduti elenca ciascun
 giocatore una sola volta e mostra il motivo della segnalazione.
 
 L'area Amministrazione e contabilità (`admin`) mostra la navigazione e le scorciatoie societarie, amministrative e contabili. Sedute di allenamento, convocazioni, stazioni, campionati e classifiche e registro presenze sono esclusi dal suo menu e dalle relative card tecniche del cruscotto. I calendari societari e le funzioni amministrative esistenti continuano a essere disponibili.
+
+Per il ruolo Amministrazione e contabilità, le sezioni tecniche sono bloccate anche tramite URL diretto e API (risposta 403). Il calendario generale conserva date e luoghi delle gare, senza convocazioni, schieramenti o resoconti tecnici. Le autorizzazioni degli altri ruoli restano invariate.

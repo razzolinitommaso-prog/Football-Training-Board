@@ -101,6 +101,7 @@ function DashboardRedirect() {
 function ProtectedAppRoutes() {
   const {role,isLoading}=useAuth();
   const [location]=useLocation();
+  if (!isLoading && role === "admin" && /^\/(?:(?:scuola-calcio|settore-giovanile|prima-squadra)\/)?(?:training|attendance|exercises|tactical-board|campionati|programmazione-gare|partite|matches|calendari)(?:\/|$)/i.test(location)) return <AppLayout><div className="p-6 space-y-3"><h1 className="text-2xl font-semibold">Accesso non disponibile</h1><p>Questa funzione è riservata ai profili tecnici autorizzati.</p><Link className="text-sm font-medium text-primary underline" href="/dashboard">Torna al cruscotto</Link></div></AppLayout>;
   if(["warehouse_keeper","maintenance","groundskeeper","driver","physiotherapist","doctor","communications","event_manager","administrative_manager","other","collaborator"].includes(role??"")&&location!=="/profilo"&&!(role==="warehouse_keeper"&&location==="/magazzino-ordini")) return <AppLayout><div className="p-6 space-y-3"><h1 className="text-2xl font-semibold">Area incarico societario</h1>{role === "warehouse_keeper" && <Link className="text-sm font-medium text-primary underline" href="/magazzino-ordini">Apri ordini Kit dalle famiglie</Link>}<p>Il tuo incarico è registrato nella società. Per lavorare in altre aree esci ed effettua un nuovo accesso con un profilo abilitato.</p></div></AppLayout>;
   if (!isLoading && role === "team_manager" && location !== "/profilo" && location !== "/disponibilita" && !teamManagerPaths.includes(location)) return <Redirect to="/dirigenti" />;
   return (

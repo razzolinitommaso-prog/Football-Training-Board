@@ -276,7 +276,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
   const queryClient = useQueryClient();
   const canExport = nr === "admin" || nr === "secretary" || nr === "director" || nr === "technical_director";
   const isAssignedStaffRole = nr === "coach" || nr === "fitness_coach" || nr === "athletic_director";
-  const canEditSchedule = nr === "admin" || nr === "coach" || nr === "director" || nr === "secretary";
+  const canEditSchedule = nr === "coach" || nr === "director" || nr === "secretary";
   const canEditTeam = nr === "admin" || nr === "presidente" || nr === "director" || nr === "secretary" || nr === "sporting_director";
   const canChooseTeamSection = !effectiveSection && canEditTeam;
   const teams = allTeams.filter(t => (!effectiveSection || t.clubSection === effectiveSection) && (!technicalScope.enabled || technicalScope.teams.some(team=>team.id===t.id) && (!technicalScope.teamId || t.id===technicalScope.teamId)));
@@ -416,23 +416,23 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
 
   function normalizeTeamFormData(data: z.infer<typeof teamSchema>, forcePageSection = false) {
     const clubSection = forcePageSection && effectiveSection ? effectiveSection : data.clubSection;
+    const { seasonTrainingStartDate, officialTrainingEndDate, ...teamFields } = data;
     return {
-      ...data,
+      ...teamFields,
       name: storedTeamAlias({ ...data, clubSection }),
       ageGroup: data.ageGroup?.trim() || null,
       category: data.category.trim(),
       clubSection,
-      seasonTrainingStartDate: data.seasonTrainingStartDate || null,
-      officialTrainingEndDate: data.officialTrainingEndDate || null,
+      ...(nr === "admin" ? {} : { seasonTrainingStartDate: seasonTrainingStartDate || null, officialTrainingEndDate: officialTrainingEndDate || null }),
     };
   }
 
   function saveEditTeam(data: z.infer<typeof teamSchema>) {
     if (!editTeam) return;
     const managed=!!editTeam.trainingSchedule?.some((slot:TeamTrainingSlot)=>slot.validFrom||slot.validUntil||slot.jointTeamId)||allTeams.some(team=>team.trainingSchedule?.some(slot=>slot.jointTeamId===editTeam.id));
-    if (!managed&&!assertScheduleAvailable(editScheduleRows, editTeam.id)) return;
+    if (nr !== "admin" && !managed&&!assertScheduleAvailable(editScheduleRows, editTeam.id)) return;
     if (import.meta.env.DEV) console.log("[saveEditTeam] id=", editTeam.id, "editScheduleRows=", editScheduleRows, "formData=", data);
-    updateTeamMutation.mutate({ id: editTeam.id, data: { ...normalizeTeamFormData(data), ...(managed?{}:{trainingSchedule: normalizeScheduleRows(editScheduleRows)}) } });
+    updateTeamMutation.mutate({ id: editTeam.id, data: { ...normalizeTeamFormData(data), ...(managed || nr === "admin" ? {} : {trainingSchedule: normalizeScheduleRows(editScheduleRows)}) } });
   }
 
   function addEditScheduleRow() {
@@ -694,8 +694,8 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
               <DialogTitle>{t.createNewTeam}</DialogTitle>
             </DialogHeader>
             <form onSubmit={form.handleSubmit((data) => {
-              if (!assertScheduleAvailable(createScheduleRows, null)) return;
-              createMutation.mutate({ data: { ...normalizeTeamFormData(data, true), trainingSchedule: normalizeScheduleRows(createScheduleRows) } });
+              if (nr !== "admin" && !assertScheduleAvailable(createScheduleRows, null)) return;
+              createMutation.mutate({ data: { ...normalizeTeamFormData(data, true), ...(nr === "admin" ? {} : {trainingSchedule: normalizeScheduleRows(createScheduleRows)}) } });
             })} className="space-y-4 pt-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -755,7 +755,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                   />
                 </div>
               )}
-              <div className="space-y-3 border-t pt-4">
+              {nr !== "admin" && <div className="space-y-3 border-t pt-4">
                 <div className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-primary" />
                   <span className="text-sm font-semibold">Orari di allenamento</span>
@@ -820,7 +820,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                   <PlusCircle className="w-3.5 h-3.5" />
                   Aggiungi seduta
                 </Button>
-              </div>
+              </div>}
 
               <DialogFooter className="pt-4">
                 <Button type="submit" disabled={createMutation.isPending} className="w-full sm:w-auto">
@@ -1182,7 +1182,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2">
+            {nr !== "admin" && <div className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="edit-seasonTrainingStartDate">Inizio stagione sportiva</Label>
                 <Input id="edit-seasonTrainingStartDate" type="date" {...editForm.register("seasonTrainingStartDate")} />
@@ -1197,9 +1197,9 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                   <p className="text-xs text-muted-foreground">Fine stagione: {activeSeason.endDate}</p>
                 )}
               </div>
-            </div>
+            </div>}
 
-            <div className="space-y-3 border-t pt-4">
+            {nr !== "admin" && <div className="space-y-3 border-t pt-4">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-primary" />
                 <span className="text-sm font-semibold">Orari di allenamento</span>
@@ -1278,7 +1278,7 @@ export default function TeamsList({ section }: TeamsListProps = {}) {
                 <PlusCircle className="w-4 h-4" />
                 Aggiungi seduta
               </Button>
-            </div>
+            </div>}
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="ghost" onClick={() => setEditTeam(null)}>Annulla</Button>

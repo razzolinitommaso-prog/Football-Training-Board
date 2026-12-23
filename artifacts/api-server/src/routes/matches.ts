@@ -787,6 +787,10 @@ router.get("/matches", requireAuth, async (req, res): Promise<void> => {
     .leftJoin(teamsTable, and(eq(teamsTable.id, matchesTable.teamId), eq(teamsTable.clubId, matchesTable.clubId)))
     .where(and(...conditions)).orderBy(desc(matchesTable.date));
   const enriched = await Promise.all(matches.map(async ({ match, teamName, callupCount }) => ({...await enrichMatch(match,teamName),callupCount})));
+  if (req.session.role === "admin") {
+    res.json(enriched.map(({matchPlan, preMatchNotes, postMatchNotes, result, callupCount, ...schedule}) => schedule));
+    return;
+  }
   res.json(req.session.role === "secretary" ? enriched.map(({matchPlan, preMatchNotes, postMatchNotes, result, ...schedule})=>schedule) : enriched);
 });
 
