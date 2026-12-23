@@ -61,3 +61,5 @@ Nella Situazione amministrativa, i ruoli abilitati ai pagamenti vedono
 il rapporto fra iscritti con almeno un movimento scaduto e iscritti
 nell’ambito selezionato. Il filtro Pagamenti scaduti elenca ciascun
 giocatore una sola volta e mostra il motivo della segnalazione.
+
+L'area Amministrazione e contabilità (`admin`) mostra la navigazione e le scorciatoie societarie, amministrative e contabili. Sedute di allenamento, convocazioni, stazioni, campionati e classifiche e registro presenze sono esclusi dal suo menu e dalle relative card tecniche del cruscotto. I calendari societari e le funzioni amministrative esistenti continuano a essere disponibili.

@@ -216,7 +216,6 @@ export function UnifiedOverview({
     return () => window.cancelAnimationFrame(frame);
   }, [alertFilter, dataState.players]);
   const technical = [
-    "admin",
     "director",
     "technical_director",
     "coach",
@@ -307,7 +306,7 @@ export function UnifiedOverview({
             href: "/training",
           },
         ]
-      : [
+      : role === "admin" ? [] : [
           {
             title: "Gare in calendario",
             value: overviewMetric(matchCount, dataState.matches),
@@ -469,7 +468,7 @@ export function UnifiedOverview({
               </>
             )}
           </Panel>
-        ) : (
+        ) : role === "admin" ? null : (
           <Panel
             title="Supporto gare"
             icon={CalendarDays}

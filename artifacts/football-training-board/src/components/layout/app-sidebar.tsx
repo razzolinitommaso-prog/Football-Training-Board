@@ -240,10 +240,11 @@ export function AppSidebar({ rolePreview, onRolePreviewChange, roleLabels }: {
       { label: "Cruscotto", url: `${basePath}/dashboard`, icon: LayoutDashboard },
       ...SEZIONE_SUB_ITEMS
       .filter(s => s.roles.includes(role || "") && s.url !== "matches"
+        && !(role === "admin" && ["training", "training/convocazioni", "exercises", "attendance"].includes(s.url))
         && !(role === "presidente" && ["training", "exercises"].includes(s.url))
         && !(role === "secretary" && ["teams", "matches", "attendance"].includes(s.url)))
       .map(s => ({ ...s, url: `${basePath}/${s.url}` })),
-      ...(CHAMPIONSHIP_SUB_ITEM.roles.includes(role || "")
+      ...(role !== "admin" && CHAMPIONSHIP_SUB_ITEM.roles.includes(role || "")
         ? [{ ...CHAMPIONSHIP_SUB_ITEM, url: `${basePath}/${CHAMPIONSHIP_SUB_ITEM.url}` }]
         : []),
     ];

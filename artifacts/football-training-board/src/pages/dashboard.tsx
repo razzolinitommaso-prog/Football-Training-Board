@@ -2784,7 +2784,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
           ? workScope.teams.find(team => team.id === workScope.teamId)?.name ?? "Annata"
           : workScope.section ? technicalSections[workScope.section] : "Tutti i settori autorizzati"}
       >
-        {dashboardShowsSchoolSeasonPhases && (
+        {nr !== "admin" && dashboardShowsSchoolSeasonPhases && (
           <>
             <OverviewCard
               title="Fase autunnale"
@@ -2804,7 +2804,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
             />
           </>
         )}
-        {dashboardShowsChampionshipPhases && (
+        {nr !== "admin" && dashboardShowsChampionshipPhases && (
           <>
             <OverviewCard
               title={nr === "secretary" ? "Calendario campionato" : dashboardSingleSection === "settore_giovanile" ? "Campionato e classifica" : "Campionato"}
@@ -2824,7 +2824,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
             />}
           </>
         )}
-        <OverviewCard
+        {nr !== "admin" && <><OverviewCard
           title="Tornei"
           value={overviewMetric(dashboardMatchSummary.tornei, matchDataState)}
           description="tornei registrati"
@@ -2839,7 +2839,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
           icon={Handshake}
           tone="sky"
           onClick={() => openDashboardPhaseCalendar("amichevoli", "Amichevoli")}
-        />
+        /></>}
       </UnifiedOverview>
       {canViewUnavailablePlayersAlert(nr) && <AvailabilityCard players={unavailablePlayers} path={dashboardPlayersPath} role={nr} error={!!unavailableAlertError} retry={()=>void retryUnavailableAlert()} reason={value=>reasonLabel(value,t)} />}
 
@@ -2907,7 +2907,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
                 teams={dashboardTeams}
                 onClose={() => setTrainingClosureOpen(false)}
               />}
-              {nr!=="secretary"&&<Button asChild variant="outline" size="sm"><Link href="/attendance">Presenze</Link></Button>}
+              {nr!=="secretary"&&nr!=="admin"&&<Button asChild variant="outline" size="sm"><Link href="/attendance">Presenze</Link></Button>}
               <Button type="button" variant="outline" size="icon" aria-label="Mese precedente" className="h-8 w-8" onClick={() => setDashboardCalendarMonth((m) => subMonths(m, 1))}>
                 <ChevronLeft className="w-4 h-4" />
               </Button>
@@ -4099,7 +4099,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
         </Card>
       )}
 
-      {nr !== "secretary" && nr !== "sporting_director" && (
+      {nr !== "secretary" && nr !== "sporting_director" && nr !== "admin" && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 shadow-md border-border/50">
           <CardHeader className="flex flex-row items-center justify-between pb-2">

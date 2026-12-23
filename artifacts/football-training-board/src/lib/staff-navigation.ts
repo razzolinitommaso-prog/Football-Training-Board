@@ -12,7 +12,6 @@ import {
 /** Navigation mirrors existing role capabilities; selections never grant a capability. */
 export function staffNavigation(role: string) {
   const technical = [
-    "admin",
     "director",
     "technical_director",
     "coach",
@@ -48,8 +47,8 @@ export function staffNavigation(role: string) {
     });
   if (technical)
     items.push({ label: "Stazioni", url: "/exercises", icon: BookOpen });
-  items.push({ label: "Campionati e classifiche", url: "/campionati", icon: BarChart3 });
-  if (role !== "secretary") {
+  if (role !== "admin") items.push({ label: "Campionati e classifiche", url: "/campionati", icon: BarChart3 });
+  if (role !== "secretary" && role !== "admin") {
     items.push({ label: "Presenze", url: "/attendance", icon: CalendarCheck });
   }
   if (
