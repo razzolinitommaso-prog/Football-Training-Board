@@ -2824,7 +2824,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
             />}
           </>
         )}
-        {nr !== "admin" && <><OverviewCard
+        <OverviewCard
           title="Tornei"
           value={overviewMetric(dashboardMatchSummary.tornei, matchDataState)}
           description="tornei registrati"
@@ -2839,7 +2839,7 @@ function teamCalendarPath(team?: Pick<DashboardTeam, "id" | "clubSection"> | nul
           icon={Handshake}
           tone="sky"
           onClick={() => openDashboardPhaseCalendar("amichevoli", "Amichevoli")}
-        /></>}
+        />
       </UnifiedOverview>
       {canViewUnavailablePlayersAlert(nr) && <AvailabilityCard players={unavailablePlayers} path={dashboardPlayersPath} role={nr} error={!!unavailableAlertError} retry={()=>void retryUnavailableAlert()} reason={value=>reasonLabel(value,t)} />}
 
