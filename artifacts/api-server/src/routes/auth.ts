@@ -177,7 +177,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   res.status(201).json({ ...response, clubAccessCode: accessCode, clubParentCode: parentCode, authToken: sessionAuthToken(req) });
 });
 
-router.post("/auth/login", async (req, res): Promise<void> => {
+router.post("/auth/login", limitAuthAttempts(20), async (req, res): Promise<void> => {
   try {
     const requestedAreaKeyFromBody =
       typeof (req.body as { area?: unknown })?.area === "string"
@@ -223,7 +223,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     } catch {
       validPassword = false;
     }
-    if (!validPassword) {
+    if (!validPassword && !user.passwordHash.startsWith("$")) {
       validPassword = password === user.passwordHash;
     }
     if (!validPassword) {
@@ -391,21 +391,24 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   }
 });
 
-function limitActivationAttempts(max: number): RequestHandler {
-  let minute = 0;
+function limitAuthAttempts(max: number): RequestHandler {
+  let resetAt = 0;
   const counts = new Map<string, number>();
   return (req, res, next) => {
-    const now = Math.floor(Date.now() / 60_000);
-    if (now !== minute) { minute = now; counts.clear(); }
+    const now = Date.now();
+    if (now >= resetAt) {
+      resetAt = now + 60_000;
+      counts.clear();
+    }
     const ip = req.ip ?? "";
     const count = (counts.get(ip) ?? 0) + 1;
-    if (count > max) { res.set("Retry-After", "60").sendStatus(429); return; }
+    if (count > max) { res.set("Retry-After", String(Math.ceil((resetAt - now) / 1000))).sendStatus(429); return; }
     counts.set(ip, count);
     next();
   };
 }
 
-router.post("/auth/activation/status", limitActivationAttempts(40), async (req, res): Promise<void> => {
+router.post("/auth/activation/status", limitAuthAttempts(40), async (req, res): Promise<void> => {
   const match = findActivation(req.body?.token);
   if (!match) { res.sendStatus(404); return; }
   res.set("Cache-Control", "no-store");
@@ -416,7 +419,7 @@ router.post("/auth/activation/status", limitActivationAttempts(40), async (req, 
   res.json({ kind: invite.kind, clubId: invite.clubId, choosePassword: invite.kind === "parent" || !invite.existingAccount });
 });
 
-router.post("/auth/activation", limitActivationAttempts(15), async (req, res): Promise<void> => {
+router.post("/auth/activation", limitAuthAttempts(15), async (req, res): Promise<void> => {
   res.set("Cache-Control", "no-store");
   await ensureParentDelegateSecurityColumns();
   const password = req.body?.password;
@@ -428,7 +431,7 @@ router.post("/auth/activation", limitActivationAttempts(15), async (req, res): P
   res.json(result);
 });
 
-router.post("/auth/parent-sign-in", limitActivationAttempts(12), async (req, res): Promise<void> => {
+router.post("/auth/parent-sign-in", limitAuthAttempts(12), async (req, res): Promise<void> => {
   res.set("Cache-Control","no-store");
   const { contact, password, clubId } = req.body ?? {};
   const recipient = typeof contact === "string" && contact.length <= 254 ? activationContact(contact, contact) : null;
@@ -474,7 +477,7 @@ router.post("/auth/parent-sign-in", limitActivationAttempts(12), async (req, res
   await startParentSession(req, res, club, delegate, initial, reset);
 });
 
-router.post("/auth/parent-login", async (req, res): Promise<void> => {
+router.post("/auth/parent-login", limitAuthAttempts(12), async (req, res): Promise<void> => {
   const { clubCode, parentCode, delegateCode } = req.body as { clubCode?: string; parentCode?: string; delegateCode?: string };
 
   const cleanedDelegateCode = normalizeParentAccessCode(delegateCode);

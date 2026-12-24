@@ -27,7 +27,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     );
     fs.writeFileSync(
       path.join(dir, "auth.ts"),
-      `export function requireAuth(req:any,res:any,next:any){if(req.headers['x-anonymous']){res.status(401).json({error:'No session'});return;}next();}export {createAuthToken,requireSuperAdmin} from '../../artifacts/api-server/src/lib/auth.ts';`,
+      `export function requireAuth(req:any,res:any,next:any){if(req.headers['x-anonymous']){res.status(401).json({error:'No session'});return;}next();}export {createAuthToken,requireSuperAdmin,requireRole} from '../../artifacts/api-server/src/lib/auth.ts';`,
     );
     fs.writeFileSync(
       path.join(dir, "email.ts"),
@@ -67,12 +67,15 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (process.argv.includes("--family-actions")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as familyKitOrders} from '../../artifacts/api-server/src/routes/family-kit-orders';export {default as calendarEvents} from '../../artifacts/api-server/src/routes/calendar-extra-events';");
     }
+    if (process.argv.includes("--phase-one-access")) {
+      fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {boardsRouter} from '../../artifacts/api-server/src/routes/boards-routers';export {sessionSecret} from '../../artifacts/api-server/src/lib/auth.ts';");
+    }
     const bundle = path.join(dir, "bundle.cjs");
     if(process.argv.includes("--school-lnd"))fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {championshipRecentResults} from '../../artifacts/football-training-board/src/lib/championship-recent-results';");
     if (process.argv.includes("--member-services")) {
       fs.appendFileSync(path.join(dir,"entry.ts"),"\nexport {default as memberServices} from '../../artifacts/api-server/src/routes/member-services';export * as memberModels from '../../lib/api-zod/src/member-services';export * as memberChart from '../../artifacts/football-training-board/src/lib/member-expense-chart';");
     }
-    if (process.argv.includes("--family-actions") || process.argv.includes("--player-event-requests") || process.argv.includes("--extra-time") || process.argv.includes("--payment-desk") || process.argv.includes("--withdrawals") || process.argv.includes("--document-files") || process.argv.includes("--societies")) {
+    if (process.argv.includes("--family-actions") || process.argv.includes("--player-event-requests") || process.argv.includes("--extra-time") || process.argv.includes("--payment-desk") || process.argv.includes("--withdrawals") || process.argv.includes("--document-files") || process.argv.includes("--societies") || process.argv.includes("--phase-one-access")) {
       fs.appendFileSync(path.join(dir, "entry.ts"), "\nexport {default as secretary} from '../../artifacts/api-server/src/routes/secretary';");
     }
     if (process.argv.includes("--fitness-results") || process.argv.includes("--motor-tests")) {
@@ -231,6 +234,7 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
     if (routes.platform) app.use("/api", routes.platform);
     app.use("/api", routes.restrictTeamManagerApi, routes.exportDownloads, routes.requireCurrentParentAccess, routes.parent, routes.manager, routes.rules, routes.matches, routes.players, routes.training, routes.attendance, routes.exercises, routes.trainingRosters, routes.auth, routes.championships, routes.teams);
     if (routes.secretary) app.use("/api", routes.secretary);
+    if (routes.boardsRouter) app.use("/api/boards", routes.boardsRouter);
     if (routes.playerArchive) app.use("/api", routes.playerArchive);
     app.use("/api",routes.accountProfile);
     if (routes.eventRequests) app.use("/api", routes.eventRequests);
@@ -251,6 +255,10 @@ const { PGlite } = require(process.argv[2] || "@electric-sql/pglite");
         return { status: response.status, data: response.headers.get("content-type")?.includes("json") ? await response.json() : await response.text() };
       };
 
+    if (process.argv.includes("--phase-one-access")) {
+      await require("./test-phase-one-access.cjs")({ pg, base, call, routes, bcrypt: req("bcryptjs") });
+      return;
+    }
     if (process.argv.includes("--training-work-group-access")) {
       await pg.exec("INSERT INTO training_roster_groups(id,club_id,name,kind,anchor_team_id,criterion,birth_year,archived) VALUES(801,1,'Gruppo prova','work',11,'year',2019,false)");
       const secretary = { "x-role": "secretary" };

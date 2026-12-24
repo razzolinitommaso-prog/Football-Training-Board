@@ -56,8 +56,12 @@ type AuthTokenPayload = {
   exp: number;
 };
 
-function authTokenSecret() {
-  return process.env.SESSION_SECRET || process.env.AUTH_TOKEN_SECRET || "secret";
+export function sessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (process.env.NODE_ENV === "production" && (!secret?.trim() || secret.trim().toLowerCase() === "secret")) {
+    throw new Error("SESSION_SECRET must be configured for production");
+  }
+  return secret || process.env.AUTH_TOKEN_SECRET || "secret";
 }
 
 function base64Url(value: string | Buffer) {
@@ -65,7 +69,7 @@ function base64Url(value: string | Buffer) {
 }
 
 function signPayload(payload: string) {
-  return crypto.createHmac("sha256", authTokenSecret()).update(payload).digest("base64url");
+  return crypto.createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
 }
 
 export function createAuthToken(payload: Omit<AuthTokenPayload, "exp">, maxAgeMs = 7 * 24 * 60 * 60 * 1000): string {

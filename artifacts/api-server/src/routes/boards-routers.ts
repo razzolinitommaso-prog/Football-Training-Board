@@ -1,8 +1,7 @@
 import { Router } from "express";
 import { and, desc, eq } from "drizzle-orm";
-import { db } from "@workspace/db";
-import { tacticalBoardsTable } from "@workspace/db/schema";
-import { requireAuth } from "../lib/auth";
+import { db, tacticalBoardsTable } from "@workspace/db";
+import { requireAuth, requireRole } from "../lib/auth";
 
 export const boardsRouter = Router();
 
@@ -42,7 +41,7 @@ function canEditBoards(role?: string | null): boolean {
   return BOARD_EDIT_ROLES.includes(role ?? "");
 }
 
-boardsRouter.get("/", requireAuth, async (req, res): Promise<void> => {
+boardsRouter.get("/", requireRole(...BOARD_EDIT_ROLES), async (req, res): Promise<void> => {
   const clubId = req.session.clubId!;
   const rows = await db
     .select()
@@ -53,7 +52,7 @@ boardsRouter.get("/", requireAuth, async (req, res): Promise<void> => {
   res.json(rows.map(boardResponse));
 });
 
-boardsRouter.get("/:id", requireAuth, async (req, res): Promise<void> => {
+boardsRouter.get("/:id", requireRole(...BOARD_EDIT_ROLES), async (req, res): Promise<void> => {
   const id = parseBoardId(req.params.id);
   if (!Number.isFinite(id)) {
     res.status(400).json({ message: "Invalid board id" });

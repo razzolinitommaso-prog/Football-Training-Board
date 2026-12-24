@@ -1170,6 +1170,7 @@ router.post("/players", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.get("/players/:id", requireAuth, async (req, res): Promise<void> => {
+  if (req.session.role === "parent") { res.sendStatus(403); return; }
   const params = GetPlayerParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -1191,6 +1192,7 @@ router.get("/players/:id", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.get("/players/:id/activity-summary", requireAuth, async (req, res): Promise<void> => {
+  if (req.session.role === "parent") { res.sendStatus(403); return; }
   const params = GetPlayerParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });

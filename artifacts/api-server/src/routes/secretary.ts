@@ -24,7 +24,7 @@ import {
   warehouseItemsTable,
 } from "@workspace/db";
 import { eq, and, desc, gte, lte, asc, getTableColumns, inArray, notInArray, sql } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireRole } from "../lib/auth";
 import { extraTimeCatalog, extraTimeShareCents, trainingLocalDate, archivedPlayerStatuses } from "@workspace/api-zod";
 import { ensureExtraTimeStorage } from "../lib/extra-time-storage";
 import { reconcilePaymentAvailability } from "../lib/payment-availability";
@@ -38,6 +38,7 @@ import {
 } from "../lib/warehouse-kit";
 
 const router: IRouter = Router();
+const requireRegistrationAccess = requireRole("admin", "secretary", "sporting_director");
 
 const PAYMENT_VIEW_ROLES = new Set(["admin", "presidente", "director", "secretary"]);
 const PAYMENT_EDIT_ROLES = new Set(["secretary"]);
@@ -197,7 +198,7 @@ async function getScopedPlayerIds(req: Request, clubId: number): Promise<number[
   return rows.map(r => r.id);
 }
 
-router.get("/registrations", requireAuth, async (req, res): Promise<void> => {
+router.get("/registrations", requireRegistrationAccess, async (req, res): Promise<void> => {
   const clubId = req.session.clubId!;
   let where: any = eq(registrationsTable.clubId, clubId);
   const scopedPlayerIds = await getScopedPlayerIds(req, clubId);
@@ -211,17 +212,30 @@ router.get("/registrations", requireAuth, async (req, res): Promise<void> => {
   res.json(await withPlayerName(records));
 });
 
-router.post("/registrations", requireAuth, async (req, res): Promise<void> => {
+router.post("/registrations", requireRegistrationAccess, async (req, res): Promise<void> => {
   const { playerId, seasonId, status, registrationDate, notes } = req.body;
-  if (!playerId) { res.status(400).json({ error: "playerId required" }); return; }
+  const clubId = req.session.clubId!;
+  const playerKey = Number(playerId);
+  const seasonKey = seasonId == null ? null : Number(seasonId);
+  if (!Number.isSafeInteger(playerKey) || playerKey <= 0 || (seasonKey !== null && (!Number.isSafeInteger(seasonKey) || seasonKey <= 0))) {
+    res.status(400).json({ error: "Giocatore o stagione non validi" }); return;
+  }
+  const scope = await getScopedPlayerIds(req, clubId);
+  const [player] = await db.select({ id: playersTable.id }).from(playersTable)
+    .where(and(eq(playersTable.id, playerKey), eq(playersTable.clubId, clubId)));
+  const [season] = seasonKey === null ? [] : await db.select({ id: seasonsTable.id }).from(seasonsTable)
+    .where(and(eq(seasonsTable.id, seasonKey), eq(seasonsTable.clubId, clubId)));
+  if (!player || (scope && !scope.includes(playerKey)) || (seasonKey !== null && !season)) {
+    res.sendStatus(404); return;
+  }
   const [record] = await db.insert(registrationsTable).values({
-    clubId: req.session.clubId!, playerId: Number(playerId), seasonId: seasonId ?? null,
+    clubId, playerId: playerKey, seasonId: seasonKey,
     status: status ?? "pending", registrationDate: registrationDate ?? null, notes: notes ?? null,
   }).returning();
   res.status(201).json(record);
 });
 
-router.patch("/registrations/:id", requireAuth, async (req, res): Promise<void> => {
+router.patch("/registrations/:id", requireRegistrationAccess, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id));
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { status, registrationDate, notes } = req.body;
@@ -229,16 +243,20 @@ router.patch("/registrations/:id", requireAuth, async (req, res): Promise<void> 
   if (status !== undefined) updates.status = status;
   if (registrationDate !== undefined) updates.registrationDate = registrationDate;
   if (notes !== undefined) updates.notes = notes;
+  const scope = await getScopedPlayerIds(req, req.session.clubId!);
+  const playerFilter = scope ? (scope.length ? inArray(registrationsTable.playerId, scope) : sql`false`) : undefined;
   const [record] = await db.update(registrationsTable).set(updates)
-    .where(and(eq(registrationsTable.id, id), eq(registrationsTable.clubId, req.session.clubId!))).returning();
+    .where(and(eq(registrationsTable.id, id), eq(registrationsTable.clubId, req.session.clubId!), playerFilter)).returning();
   if (!record) { res.status(404).json({ error: "Not found" }); return; }
   res.json(record);
 });
 
-router.delete("/registrations/:id", requireAuth, async (req, res): Promise<void> => {
+router.delete("/registrations/:id", requireRegistrationAccess, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id));
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await db.delete(registrationsTable).where(and(eq(registrationsTable.id, id), eq(registrationsTable.clubId, req.session.clubId!)));
+  const scope = await getScopedPlayerIds(req, req.session.clubId!);
+  const playerFilter = scope ? (scope.length ? inArray(registrationsTable.playerId, scope) : sql`false`) : undefined;
+  await db.delete(registrationsTable).where(and(eq(registrationsTable.id, id), eq(registrationsTable.clubId, req.session.clubId!), playerFilter));
   res.sendStatus(204);
 });
 

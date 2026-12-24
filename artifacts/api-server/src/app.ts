@@ -8,7 +8,7 @@ import session from "express-session";
 import cookieParser from "cookie-parser";
 import connectPgSimple from "connect-pg-simple";
 import routes from "./routes";
-import { attachBearerSession } from "./lib/auth";
+import { attachBearerSession, sessionSecret } from "./lib/auth";
 import { requireCurrentParentAccess } from "./lib/parent-delegate-access";
 const PgSession = connectPgSimple(session);
 
@@ -92,7 +92,7 @@ app.use(
       pruneSessionInterval: 60 * 60,
       createTableIfMissing: true,
     }),
-    secret: process.env.SESSION_SECRET ?? "secret",
+    secret: sessionSecret(),
     resave: false,
     saveUninitialized: false,
     cookie: {
