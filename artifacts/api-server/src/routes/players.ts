@@ -7,7 +7,7 @@ import { supplementalTrainingTeam } from "../lib/training-roster-policy";
 import { playerMatchAttendance } from "../lib/player-match-attendance";
 import { motorTestHistory, ensureMotorTestStorage } from "../lib/motor-test-storage";
 import { ensurePlayerMeasurementStorage, refreshPlayerMeasurements, reconcileExistingPlayerMeasurements } from "../lib/player-measurements";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { randomInt, randomUUID } from "node:crypto";
 import { ensureParentDelegateSecurityColumns, ensureParentFamilyLinks } from "../lib/parent-delegate-access";
 import {
@@ -1169,6 +1169,12 @@ router.post("/players", requireAuth, async (req, res): Promise<void> => {
   res.status(201).json(GetPlayerResponse.parse(enriched));
 });
 
+async function playerReadScope(req: Request, player: typeof playersTable.$inferSelect) {
+  const scope = await getPlayerMeasurementTeamScope(req);
+  return scope === null || canAccessPlayerMeasurements(scope, player.teamId)
+    || canAccessPlayerMeasurements(scope, extractSupplementalTeamId(player.notes));
+}
+
 router.get("/players/:id", requireAuth, async (req, res): Promise<void> => {
   if (req.session.role === "parent") { res.sendStatus(403); return; }
   const params = GetPlayerParams.safeParse(req.params);
@@ -1187,6 +1193,7 @@ router.get("/players/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  if (!(await playerReadScope(req, player))) { res.sendStatus(404); return; }
   const enriched = await enrichPlayer(player, req.session.role);
   res.json(GetPlayerResponse.parse(enriched));
 });
@@ -1210,6 +1217,7 @@ router.get("/players/:id/activity-summary", requireAuth, async (req, res): Promi
     return;
   }
 
+  if (!(await playerReadScope(req, player))) { res.sendStatus(404); return; }
   const now = new Date();
   const clubTeams = await db.select().from(teamsTable).where(eq(teamsTable.clubId, clubId));
   const team = clubTeams.find(item => item.id === player.teamId);
@@ -1666,6 +1674,7 @@ router.patch("/players/:id", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.get("/players/:id/parent-delegates", requireAuth, async (req, res): Promise<void> => {
+  if (!PLAYER_MANAGE_ROLES.includes(normalizeSessionRole(req.session.role))) { res.sendStatus(403); return; }
   const params = GetPlayerParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });

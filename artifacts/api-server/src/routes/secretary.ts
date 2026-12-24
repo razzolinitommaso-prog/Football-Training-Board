@@ -29,7 +29,7 @@ import { extraTimeCatalog, extraTimeShareCents, trainingLocalDate, archivedPlaye
 import { ensureExtraTimeStorage } from "../lib/extra-time-storage";
 import { reconcilePaymentAvailability } from "../lib/payment-availability";
 import { preservePaymentKitRows, readPaymentKitRow, removePaymentKitRow, syncPaymentKitRow, type PaymentKitArticle } from "../lib/payment-kit";
-import { normalizeSessionRole, resolveAllowedClubSections } from "../lib/club-scope";
+import { normalizeSessionRole, resolveAllowedClubSections, getPlayerMeasurementTeamScope } from "../lib/club-scope";
 import { calendarStaffMessage, encodeCalendarCommunication, readCalendarAudience } from "../lib/parent-calendar-communication";
 
 import {
@@ -1227,29 +1227,36 @@ router.delete("/player-payments/:id", requireAuth, async (req, res): Promise<voi
   } catch (error) { if (!sendKitError(res, error)) throw error; }
 });
 
-router.get("/player-documents", requireAuth, async (req, res): Promise<void> => {
+const playerDocumentEditors = ["admin", "presidente", "director", "secretary", "sporting_director", "technical_director"];
+const requirePlayerDocumentEdit = requireRole(...playerDocumentEditors);
+const requirePlayerDocumentRead = requireRole(...playerDocumentEditors, "coach", "fitness_coach", "athletic_director");
+
+router.get("/player-documents", requirePlayerDocumentRead, async (req, res): Promise<void> => {
   const clubId = req.session.clubId!;
-  let where: any = eq(playerDocumentsTable.clubId, clubId);
-  const scopedPlayerIds = await getScopedPlayerIds(req, clubId);
-  if (scopedPlayerIds) {
-    const ids = scopedPlayerIds;
-    where = ids.length > 0
-      ? and(eq(playerDocumentsTable.clubId, clubId), inArray(playerDocumentsTable.playerId, ids))
-      : and(eq(playerDocumentsTable.clubId, clubId), sql`false`);
+  const sectionScope = await getScopedPlayerIds(req, clubId);
+  const teamScope = await getPlayerMeasurementTeamScope(req);
+  if (sectionScope?.length === 0 || teamScope?.size === 0) { res.json([]); return; }
+
+  let playerIds = sectionScope;
+  if (teamScope) {
+    const players = await db.select({ id: playersTable.id, teamId: playersTable.teamId, notes: playersTable.notes })
+      .from(playersTable).where(and(eq(playersTable.clubId, clubId), sectionScope ? inArray(playersTable.id, sectionScope) : undefined));
+    playerIds = players.filter(player => [player.teamId, supplementalTrainingTeam(player.notes)]
+      .some(id => id != null && teamScope.has(id))).map(player => player.id);
   }
-  const records = await db.select().from(playerDocumentsTable).where(where).orderBy(desc(playerDocumentsTable.createdAt));
+  if (playerIds?.length === 0) { res.json([]); return; }
+  const records = await db.select().from(playerDocumentsTable).where(and(
+    eq(playerDocumentsTable.clubId, clubId), playerIds ? inArray(playerDocumentsTable.playerId, playerIds) : undefined,
+  )).orderBy(desc(playerDocumentsTable.createdAt));
   res.json(await withPlayerName(records));
 });
 
-router.post("/player-documents", requireAuth, async (req, res): Promise<void> => {
+router.post("/player-documents", requirePlayerDocumentEdit, async (req, res): Promise<void> => {
   const { playerId, type, validFrom, expiryDate, notes, fileName, fileType, fileData } = req.body;
   const id = Number(playerId);
   const clubId = req.session.clubId!;
   if (!Number.isSafeInteger(id) || id <= 0 || typeof type !== "string" || !type.trim()) {
     res.status(400).json({ error: "Seleziona il giocatore e il tipo di documento." }); return;
-  }
-  if (!["admin", "presidente", "director", "secretary", "sporting_director", "technical_director"].includes(req.session.role ?? "")) {
-    res.status(403).json({ error: "Non autorizzato a caricare documenti giocatore." }); return;
   }
   const [player] = await db.select({ id: playersTable.id }).from(playersTable)
     .where(and(eq(playersTable.clubId, clubId), eq(playersTable.id, id)));
@@ -1269,10 +1276,16 @@ router.post("/player-documents", requireAuth, async (req, res): Promise<void> =>
   res.status(201).json(record);
 });
 
-router.delete("/player-documents/:id", requireAuth, async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id));
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await db.delete(playerDocumentsTable).where(and(eq(playerDocumentsTable.id, id), eq(playerDocumentsTable.clubId, req.session.clubId!)));
+router.delete("/player-documents/:id", requirePlayerDocumentEdit, async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
+  const clubId = req.session.clubId!;
+  const scope = await getScopedPlayerIds(req, clubId);
+  if (scope?.length === 0) { res.sendStatus(204); return; }
+  await db.delete(playerDocumentsTable).where(and(
+    eq(playerDocumentsTable.id, id), eq(playerDocumentsTable.clubId, clubId),
+    scope ? inArray(playerDocumentsTable.playerId, scope) : undefined,
+  ));
   res.sendStatus(204);
 });
 
